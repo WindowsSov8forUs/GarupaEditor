@@ -87,15 +87,10 @@ export async function shareFile(params: ShareFileParams): Promise<PreparedShareF
   return invoke<PreparedShareFile>("share_file", { params });
 }
 
-/** The editor stays mounted under the mobile Simulator overlay: drop the route without a
- * reload so the page the live was started from is still there. */
-export function leaveMobileSimulatorRoute(): void {
+/** The editor stays mounted under the mobile Simulator and static preview overlays: drop the route
+ * without a reload so the page the overlay was opened from is still there. */
+export function leaveMobileOverlayRoute(): void {
   if (typeof window === "undefined") return;
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
-}
-
-export function navigateBackToEditor(): void {
-  if (typeof window === "undefined") return;
-  window.location.replace(`${window.location.pathname}${window.location.search}`);
 }

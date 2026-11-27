@@ -16,7 +16,7 @@ import { decodeAppliedSkinResources, type AppliedSkinResources } from "../skin/r
 import { projectSkinRuntimeResourceMap } from "../skin/resourceSkinProjection";
 import {
   isMobileRuntime,
-  navigateBackToEditor,
+  leaveMobileOverlayRoute,
   readMobileRoutePayload,
   removeMobileRoutePayload,
   shareFile,
@@ -497,7 +497,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
     <StaticPreviewTitleBar title={payload.chartTitle} difficulty={payload.difficulty} level={payload.difficultyLevel} />
     <div className="static-render-back">
       <OriginalBackButton onBack={() => {
-        if (isMobileRoute) navigateBackToEditor();
+        if (isMobileRoute) leaveMobileOverlayRoute();
         else void getCurrentWebviewWindow().close();
       }} />
     </div>

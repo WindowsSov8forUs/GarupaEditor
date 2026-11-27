@@ -27,7 +27,7 @@ import {
 } from "./simulator/transportContracts";
 import {
   isMobileRuntime,
-  leaveMobileSimulatorRoute,
+  leaveMobileOverlayRoute,
   readMobileRoutePayload,
   removeMobileRoutePayload,
 } from "./mobileRuntime";
@@ -179,7 +179,7 @@ function BuiltInSimulatorWindow() {
         },
         async leaveHost() {
           await flushLogs();
-          if (mobile) leaveMobileSimulatorRoute();
+          if (mobile) leaveMobileOverlayRoute();
           else await getCurrentWebviewWindow().close();
         },
       },
@@ -213,7 +213,7 @@ function BuiltInSimulatorWindow() {
       capability: transportFailure === null ? null : "app.simulator.transport-failed",
       boundary: transportFailure,
     });
-    if (mobile) leaveMobileSimulatorRoute();
+    if (mobile) leaveMobileOverlayRoute();
     else await getCurrentWebviewWindow().close();
   }, [mobile, requestId, transportFailure]);
 
