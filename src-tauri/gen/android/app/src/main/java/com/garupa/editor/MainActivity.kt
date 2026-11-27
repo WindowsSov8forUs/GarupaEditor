@@ -80,17 +80,12 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
+    // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (webView.url?.contains("#simulator") == true) {
-          webView.evaluateJavascript(
-            "window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack'}))",
-            null,
-          )
-        } else if (webView.canGoBack()) {
-          webView.goBack()
-        } else {
-          finish()
+        webView.evaluateJavascript("window.__garupaAndroidBack ? window.__garupaAndroidBack() : false") { handled ->
+          if (handled != "true") finish()
         }
       }
     })

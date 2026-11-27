@@ -94,3 +94,30 @@ export function leaveMobileOverlayRoute(): void {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
+
+/**
+ * The Android back key (MainActivity calls window.__garupaAndroidBack): a live takes it as its hardware back; an open
+ * dialog closes as Esc closes it; otherwise the topmost page's 返回 is pressed. False (nothing to go back from: the
+ * title) lets the activity finish.
+ */
+export function installAndroidBackHandler(): void {
+  if (getRuntimePlatform() !== "android") return;
+  (window as unknown as { __garupaAndroidBack?: () => boolean }).__garupaAndroidBack = () => {
+    if (window.location.hash.startsWith("#simulator")) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "BrowserBack" }));
+      return true;
+    }
+    if (document.querySelector(".modal-transition-mask")) {
+      // From the focused element, as a pressed key is: the title only lets through keys from within itself.
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      return true;
+    }
+    const backs = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="返回"]')]
+      .filter(button => !button.disabled && !button.closest("[inert]") && button.checkVisibility());
+    const back = backs[backs.length - 1];
+    if (!back) return false;
+    back.click();
+    return true;
+  };
+}
