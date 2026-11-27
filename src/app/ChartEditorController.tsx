@@ -62,7 +62,7 @@ import { useEditorPointerLifecycle } from "./hooks/useEditorPointerLifecycle";
 import { useEditorSelectionActions } from "./hooks/useEditorSelectionActions";
 import { usePlayfieldRenderers } from "./hooks/usePlayfieldRenderers";
 import { useSelectionAndEditorSync } from "./hooks/useSelectionAndEditorSync";
-import { isMobileRuntime, setMobileSimulatorImmersive, writeMobileRoutePayload } from "./mobileRuntime";
+import { isMobileRuntime, writeMobileRoutePayload } from "./mobileRuntime";
 import { canMirrorSelection, mirrorSelection, type MirrorAxis, type SelectionMirrorContext } from "./selectionMirror";
 import { cleanupSlideChainsHidden, dropNoteIdsFromChains } from "./slideChainCleanup";
 import { parseSlideSegmentId, slideSegmentId, slideSegmentKey, slideSegmentRanges } from "./slideSegments";
@@ -6085,7 +6085,6 @@ function ChartEditorController() {
         if (!writeMobileRoutePayload(requestId, { requestId, descriptor })) {
           throw new Error("移动端播放器数据写入失败。");
         }
-        setMobileSimulatorImmersive(true);
         window.location.hash = targetUrl.hash;
         return;
       }

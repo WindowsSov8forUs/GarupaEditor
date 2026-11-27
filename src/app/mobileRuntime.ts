@@ -87,28 +87,15 @@ export async function shareFile(params: ShareFileParams): Promise<PreparedShareF
   return invoke<PreparedShareFile>("share_file", { params });
 }
 
-export function setMobileSimulatorImmersive(enabled: boolean): void {
-  if (getRuntimePlatform() !== "android") return;
-  const bridge = (window as unknown as {
-    readonly GarupaSimulatorHost?: { setImmersive(value: boolean): void };
-  }).GarupaSimulatorHost;
-  if (bridge === undefined || typeof bridge.setImmersive !== "function") {
-    throw new Error("Android Simulator immersive host bridge is unavailable.");
-  }
-  bridge.setImmersive(enabled);
-}
-
 /** The editor stays mounted under the mobile Simulator overlay: drop the route without a
  * reload so the page the live was started from is still there. */
 export function leaveMobileSimulatorRoute(): void {
   if (typeof window === "undefined") return;
-  if (getRuntimePlatform() === "android") setMobileSimulatorImmersive(false);
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 export function navigateBackToEditor(): void {
   if (typeof window === "undefined") return;
-  if (getRuntimePlatform() === "android") setMobileSimulatorImmersive(false);
   window.location.replace(`${window.location.pathname}${window.location.search}`);
 }
