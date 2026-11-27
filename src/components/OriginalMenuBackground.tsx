@@ -4,6 +4,7 @@ import profile from "../data/originalMenuBackground.json";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 import type { ApplicationResourceSlot } from "../resources/selections";
 import { UiScaleOrigin } from "./UiViewport";
+import { useUiViewport } from "./useUiViewport";
 import "./OriginalMenuBackground.css";
 
 export type MenuBackgroundType = 0 | 1 | 2 | 257 | "editor" | "home";
@@ -14,6 +15,7 @@ interface Layer {
   durationX?: number; durationY?: number; rightX?: boolean; rightY?: boolean;
 }
 const backgrounds: Record<MenuBackgroundType, readonly Layer[]> = profile.backgrounds;
+const BACKGROUND_DESIGN_WIDTH = 1334;
 interface View { type: MenuBackgroundType; revision: number; }
 
 /** CommonBGView: two alternating views; a fade never resets the outgoing UV phase. */
@@ -101,9 +103,14 @@ export function OriginalMenuBackground({ type, onError }: {
     });
   }, [state]);
   useEffect(() => () => { fades.current.forEach(animation => animation?.cancel()); }, []);
+  // The layers are authored 1334 wide (the 16:9 design width): a wider screen (20:9) is covered by scaling the whole
+  // view about the screen's centre, the layers and their scroll unchanged relative to each other.
+  const { logicalWidth } = useUiViewport();
+  const cover = Math.max(1, logicalWidth / BACKGROUND_DESIGN_WIDTH);
   return <div className="original-menu-background" aria-hidden="true">
     {state.views.map((view, index) => <div key={index} ref={element => { elements.current[index] = element; }}
-      className="original-menu-background-view" data-background-type={view?.type}>
+      className="original-menu-background-view" data-background-type={view?.type}
+      style={cover === 1 ? undefined : { transform: `scale(${cover})` }}>
       <UiScaleOrigin centered>
         {view && backgrounds[view.type].map(layer => {
           const durationX = layer.durationX ?? 0, durationY = layer.durationY ?? 0;
