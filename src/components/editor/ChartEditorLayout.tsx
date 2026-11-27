@@ -1983,7 +1983,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
       <BestdoriLoginModal {...bestdoriAccount.modalProps} />
 
-      <LiveInProgressCover song={liveSong} jacketUrl={vm.coverImageSrc} />
+      {/* The desktop live runs in its own window over this one; on mobile it is drawn in this page, which the
+          cover (fixed, above everything) would hide. */}
+      {!mobileRuntime && <LiveInProgressCover song={liveSong} jacketUrl={vm.coverImageSrc} />}
       <ResourceLoadErrorDialog open={launchFailed} onConfirm={() => setLaunchFailed(false)} />
       <MvDownloadDialog open={mvDownloadAnswer !== null} onCancel={() => answerMvDownload(false)}
         onConfirm={() => answerMvDownload(true)} />
