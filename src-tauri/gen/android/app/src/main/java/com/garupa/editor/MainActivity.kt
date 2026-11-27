@@ -1,13 +1,20 @@
 package com.garupa.editor
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+
+private const val MIN_WEBVIEW_MAJOR = 128
 
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
@@ -27,6 +34,7 @@ class MainActivity : TauriActivity() {
       }
     }
     hideSystemBars()
+    warnOutdatedWebView()
   }
 
   // A dialog, the keyboard or a swipe brings the bars back; hide them again on returning.
@@ -39,6 +47,34 @@ class MainActivity : TauriActivity() {
     WindowInsetsControllerCompat(window, window.decorView).apply {
       systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
       hide(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+
+  /*
+   * The page lays itself out with CSS zoom. A WebView older than Chromium 128 reports the rects of zoomed elements
+   * unzoomed while touches stay in screen pixels, so no button of the page can be hit: say so natively (the page's
+   * own dialogs could not be tapped either) and point at the store page of the WebView in use.
+   */
+  private fun warnOutdatedWebView() {
+    val webView = WebViewCompat.getCurrentWebViewPackage(this) ?: return
+    val major = webView.versionName?.substringBefore('.')?.toIntOrNull() ?: return
+    if (major >= MIN_WEBVIEW_MAJOR) return
+    AlertDialog.Builder(this)
+      .setMessage("检测到系统 WebView 版本过低，请前往应用商店更新。")
+      .setCancelable(false)
+      .setNegativeButton("忽略", null)
+      .setPositiveButton("确定") { _, _ -> openStorePage(webView.packageName) }
+      .show()
+  }
+
+  private fun openStorePage(packageName: String) {
+    try {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")))
+    } catch (_: ActivityNotFoundException) {
+      try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName")))
+      } catch (_: ActivityNotFoundException) {
+      }
     }
   }
 
