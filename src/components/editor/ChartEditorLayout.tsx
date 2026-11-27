@@ -177,6 +177,15 @@ function boardPointOf(runtime: any, event: { clientX: number; clientY: number })
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
+/**
+ * A touch also fires the compatibility mouse events, a mousemove at the touch first: it would leave the cursor
+ * preview and the hover frame at the last touch (no mouseleave follows), so the board's hover ignores it.
+ */
+function firesTouchEvents(event: { nativeEvent: Event }): boolean {
+  return (event.nativeEvent as UIEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+    .sourceCapabilities?.firesTouchEvents === true;
+}
+
 /** How far the right column's foot controls sit above its bottom edge, in design px: none, which lines the beat
  * division up with the left column's 游玩. */
 const RIGHT_COLUMN_FOOT_INSET = 0;
@@ -1607,7 +1616,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
                 style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
                 onMouseDown={handleBoardMouseDown}
-                onMouseMove={handleBoardMouseMove}
+                onMouseMove={(event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); }}
                 onMouseLeave={(event) => {
                   hoveredNoteIdRef.current = null;
                   selectionOverlayRef.current?.setHoverFrame(null);
@@ -1633,6 +1642,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   eventBubbleHandlers.remove(hit);
                 }}
                 onMouseMoveCapture={(event) => {
+                  if (firesTouchEvents(event)) return;
                   updateGridHoverFrame(event);
                   const hovering = eventBubbleHitAt(event) !== null;
                   if (event.currentTarget.classList.contains("is-over-event-bubble") !== hovering) {
