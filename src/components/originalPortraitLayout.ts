@@ -9,16 +9,10 @@
 
 export const ORIGINAL_PORTRAIT_HEIGHT = 1024;
 
-/** UserProfileController.loadCharacterPortrait: x = −832·k, k = (max(r, 1) + 1) / 2, r the screen's aspect over
- * 16:9 (StarUIManager.updateScreenSize, unclamped). A wider screen pushes the portrait further left. */
-export function profilePortraitLeft(screenWidth: number, screenHeight: number): number {
-  const ratio = (screenWidth * 9) / (screenHeight * 16);
-  return -832 * ((Math.max(ratio, 1) + 1) / 2);
-}
-
 /** SoloLiveResult's CharaAnchor: its UIAnchor has no container and never runs, so the prefab's x stays at every
- * aspect ratio. */
-export const RESULT_PORTRAIT_LEFT = -788;
+ * aspect ratio. The home page takes it too: the profile page's x (−832·k, pushed left as the screen widens to make
+ * room for its pages) would push the image off a wide screen's left edge. */
+export const PORTRAIT_LEFT = -788;
 
 /** The display image's size when drawn as a portrait: its height the portraits', its width in proportion. */
 export function portraitSize(sourceWidth: number, sourceHeight: number): { width: number; height: number; scale: number } {

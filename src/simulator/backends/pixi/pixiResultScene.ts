@@ -1,7 +1,7 @@
 import { localizeSimulatorText, simulatorTextFonts } from "../../scene/presentationLocalization";
 import { isSerializedTouchRelease } from "../../../components/SerializedButtonInput";
 import { Container, NineSliceSprite, RenderLayer, Sprite, Text, TilingSprite, Texture } from "pixi.js";
-import { portraitSize, RESULT_PORTRAIT_LEFT } from "../../../components/originalPortraitLayout";
+import { PORTRAIT_LEFT, portraitSize } from "../../../components/originalPortraitLayout";
 import headerProfile from "../../../data/simulator/resultHeaderProfile.json";
 import labelLayouts from "../../../data/simulator/resultLabelLayoutProfile.json";
 import { fitNguiWidgetText, type OriginalLabelLayout } from "./hud/nguiTextLayout";
@@ -160,7 +160,7 @@ export class PixiResultScene {
       // SoloLiveResult CharaTexture: left edge at x = −788, vertically centred, at the portraits' height, uncropped.
       const size = portraitSize(displayTexture.width, displayTexture.height);
       const image = new Sprite({ texture: displayTexture, anchor: { x: 0, y: 0.5 } });
-      image.scale.set(size.scale); image.position.set(RESULT_PORTRAIT_LEFT, 0);
+      image.scale.set(size.scale); image.position.set(PORTRAIT_LEFT, 0);
       this.graph.addChild(image);
     }
     this.root.addChild(this.drawOrder);
