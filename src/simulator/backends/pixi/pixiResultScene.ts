@@ -1,7 +1,7 @@
 import { localizeSimulatorText, simulatorTextFonts } from "../../scene/presentationLocalization";
 import { isSerializedTouchRelease } from "../../../components/SerializedButtonInput";
 import { Container, NineSliceSprite, RenderLayer, Sprite, Text, TilingSprite, Texture } from "pixi.js";
-import { createDisplayImageMask, displayImageFit } from "../../../components/displayImageFit";
+import { portraitSize, RESULT_PORTRAIT_LEFT } from "../../../components/originalPortraitLayout";
 import headerProfile from "../../../data/simulator/resultHeaderProfile.json";
 import labelLayouts from "../../../data/simulator/resultLabelLayoutProfile.json";
 import { fitNguiWidgetText, type OriginalLabelLayout } from "./hud/nguiTextLayout";
@@ -125,7 +125,6 @@ export class PixiResultScene {
   private readonly rewardButtons: PixiResultNavigationButtons;
   private readonly practiceReplay: PixiResultNavigationButtons | null;
   private rewardVisible = false;
-  private displayMaskTexture: Texture | null = null;
   /** LiveResultMyScore.setupClearState: fullcomboanimator under COMBO/FullComboAnimationRoot. */
   private readonly fullCombo: { root: Container; main: Container; additive: Container; glow: Sprite } | null;
   private fullComboAnimation: StageClipAnimation | null = null;
@@ -157,17 +156,12 @@ export class PixiResultScene {
     background.height = mediaProfile.background.widgetHeight * layout.ui.backRootPixelsPerUnit;
     this.root.addChild(background, this.graph);
     if (displayTexture !== null) {
-      // The requested local image replaces character art only on the judgment page.
-      const fit = displayImageFit(displayTexture.width, displayTexture.height, 600, 600);
-      const image = new Sprite({ texture: displayTexture });
-      image.scale.set(fit.scale); image.position.set(-640 + fit.x, -260 + fit.y);
-      // Pixi's sprite mask consumes red * alpha. Keep alpha opaque and encode
-      // coverage in red so the shared feather is not multiplied by itself.
-      this.displayMaskTexture = Texture.from(createDisplayImageMask(fit, "red"));
-      const mask = new Sprite({ texture: this.displayMaskTexture, width: fit.width, height: fit.height });
-      mask.position.set(-640, -260);
-      this.graph.addChild(image, mask);
-      image.mask = mask;
+      // The requested local image replaces character art only on the judgment page, placed as the original's
+      // SoloLiveResult CharaTexture: left edge at x = −788, vertically centred, at the portraits' height, uncropped.
+      const size = portraitSize(displayTexture.width, displayTexture.height);
+      const image = new Sprite({ texture: displayTexture, anchor: { x: 0, y: 0.5 } });
+      image.scale.set(size.scale); image.position.set(RESULT_PORTRAIT_LEFT, 0);
+      this.graph.addChild(image);
     }
     this.root.addChild(this.drawOrder);
     this.graph.visible = false;
@@ -402,7 +396,6 @@ export class PixiResultScene {
     this.rewardButtons.dispose(); this.practiceReplay?.dispose();
     this.exitButton.clear(); this.skipPresses.clear(); this.drawOrder.detachAll(); this.headerOrder.detachAll(); this.root.destroy({ children: true });
     this.displayTexture?.destroy(true);
-    this.displayMaskTexture?.destroy(true);
   }
 
   private applyEntry(): void {
