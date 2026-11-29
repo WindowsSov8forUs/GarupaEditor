@@ -261,9 +261,18 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
           mediaScan = counted(fetchOfficialSourceMedia(cachedSourceMedia(previous)));
           // Drain every independent task before publishing or falling back, so
           // failed metadata cannot leave a second scan running in the background.
-          const masterRequests = Promise.allSettled(OFFICIAL_SERVER_ORDER.map(async server => [server,
-            await counted(refreshOfficialMaster(previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined), server)),
-          ] as const));
+          // A server whose master does not download keeps its stored one, or is left out (its own songs missing this
+          // run); the library fails only when no server has one.
+          const masterFailures: string[] = [];
+          const masterRequests = Promise.all(OFFICIAL_SERVER_ORDER.map(async server => {
+            const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
+            try { return [server, await counted(refreshOfficialMaster(stored, server))] as const; }
+            catch (failure) {
+              masterFailures.push(`${server} 主表下载失败：${userFacingErrorMessage(failure)}`);
+              appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
+              return [server, stored] as const;
+            }
+          }));
           const results = await Promise.allSettled([
             masterRequests,
             // Revalidated every start: Bestdori corrects these files between master updates.
@@ -275,14 +284,15 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
             if (result.status === "rejected") throw result.reason;
             return result.value;
           };
-          const masters = Object.fromEntries(unwrap(results[0]).map(unwrap).flatMap(([server, snapshot]) =>
+          const masters = Object.fromEntries(unwrap(results[0]).flatMap(([server, snapshot]) =>
             snapshot ? [[server, snapshot]] : [])) as Partial<Record<MasterServer, OfficialMasterSnapshot>>;
           const indexSource = unwrap(results[1]), bandsSource = unwrap(results[2]), sourceMedia = unwrap(results[3]);
           appLog("info", "official.bestdori-revalidated", { indexNotModified: indexSource.notModified, bandsNotModified: bandsSource.notModified });
           const index = indexSource.value, bands = structuredClone(bandsSource.value);
           const { cn } = masters;
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
-          if (!base) throw new Error("没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）");
+          if (!base) throw new Error(`没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）${masterFailures.length ? `：${masterFailures.join("；")}` : ""}`);
+          if (masterFailures.length) refreshFailure = masterFailures.join("；");
           const capturedAt = Date.now();
           const merged = mergeOfficialMusic(masters, capturedAt);
           const official = { ...base, master: merged.master };
