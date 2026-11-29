@@ -1112,25 +1112,48 @@ export async function fetchBestdoriSongInfo(songId: number): Promise<BestdoriSon
   return parseBestdoriSongInfo(await requestBestdoriJson<unknown>(endpoint, "bestdori song info"));
 }
 
+async function fetchBestdoriJsonInFull(url: string, label: string): Promise<{ etag: string | null; body: unknown }> {
+  if (isTauriRuntimeEnvironment()) {
+    const result = await invokeTauriCommand<{ status: "not-modified" } | { status: "fetched"; etag: string | null; body: unknown }>(
+      "bestdori_fetch_json_conditional", { url, hostScope: "bestdori", etag: null });
+    if (result.status === "not-modified") throw new Error(`${label} 未请求条件下载却得到 304`);
+    return { etag: result.etag, body: result.body };
+  }
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`${label} http status ${response.status}`);
+  return { etag: response.headers.get("ETag"), body: await response.json() };
+}
+
 /**
  * A stored Bestdori JSON file revalidated by its ETag: Bestdori answers 304 while the file is
  * unchanged. Without a stored copy the file is fetched in full.
  */
 export interface StoredBestdoriJson<T> { etag: string | null; value: T }
+/**
+ * Full fetches in flight, by URL: callers without a stored copy share one (the Bestdori catalog and the official
+ * library both read the song index at startup; two full downloads of it compete on a slow link until one times out).
+ */
+const unconditionalBestdoriJson = new Map<string, Promise<{ etag: string | null; body: unknown }>>();
 async function revalidateBestdoriJson<T>(url: string, label: string, stored: StoredBestdoriJson<T> | undefined,
   parse: (value: unknown) => T): Promise<StoredBestdoriJson<T> & { notModified: boolean }> {
-  const etag = stored?.etag ?? null;
+  if (!stored) {
+    let pending = unconditionalBestdoriJson.get(url);
+    if (!pending) {
+      pending = fetchBestdoriJsonInFull(url, label).finally(() => unconditionalBestdoriJson.delete(url));
+      unconditionalBestdoriJson.set(url, pending);
+    }
+    const fetched = await pending;
+    return { etag: fetched.etag, value: parse(fetched.body), notModified: false };
+  }
+  const etag = stored.etag;
   if (isTauriRuntimeEnvironment()) {
     const result = await invokeTauriCommand<{ status: "not-modified" } | { status: "fetched"; etag: string | null; body: unknown }>(
       "bestdori_fetch_json_conditional", { url, hostScope: "bestdori", etag });
-    if (result.status === "not-modified") {
-      if (!stored) throw new Error(`${label} 未请求条件下载却得到 304`);
-      return { ...stored, notModified: true };
-    }
+    if (result.status === "not-modified") return { ...stored, notModified: true };
     return { etag: result.etag, value: parse(result.body), notModified: false };
   }
   const response = await fetch(url, { cache: "no-store", headers: etag ? { "If-None-Match": etag } : {} });
-  if (response.status === 304 && stored && etag) return { ...stored, notModified: true };
+  if (response.status === 304 && etag) return { ...stored, notModified: true };
   if (!response.ok) throw new Error(`${label} http status ${response.status}`);
   return { etag: response.headers.get("ETag"), value: parse(await response.json()), notModified: false };
 }
