@@ -124,6 +124,19 @@ export default function StartupShell() {
     endDownload();
     setPhase(current => current === "ready" ? "title" : current);
   }, [endDownload]);
+  // Blobs no record, workspace record or snapshot refers to any more (revisions replaced since, removed resources)
+  // are removed once a run, a while after startup so the home page is not held behind the resource lock.
+  const collected = useRef(false);
+  useEffect(() => {
+    if (phase !== "ready" || !manager || collected.current) return;
+    const timer = setTimeout(() => {
+      collected.current = true;
+      void manager.collectGarbage().then(result => {
+        if (result.status === "rejected") appLog("warn", "resources.garbage-collection-failed", { failure: result.failure });
+      });
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [phase, manager]);
   const visible = phase === "ready";
   const navigation = useMemo(() => ({ visible, returnToTitle }),
     [visible, returnToTitle]);
