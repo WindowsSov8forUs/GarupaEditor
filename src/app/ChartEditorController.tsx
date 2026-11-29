@@ -5531,8 +5531,26 @@ function ChartEditorController() {
     enabled: true,
     skinAssets,
   });
+  // A medium that cannot be opened does not hold startup: the editor runs without it and asks what to do with it.
   const startupMediaReady = Object.entries(chartMediaResources).every(([key, ref]) =>
-    ref === null || Boolean(chartMediaLease.urls[key as keyof typeof chartMediaLease.urls]));
+    ref === null || Boolean(chartMediaLease.urls[key as keyof typeof chartMediaLease.urls])
+      || key in chartMediaLease.unavailable);
+  const reportedUnavailableMediaRef = useRef("");
+  useEffect(() => {
+    const purposes = Object.keys(chartMediaLease.unavailable) as (keyof typeof chartMediaLease.unavailable)[];
+    const key = purposes.map(purpose => `${purpose}:${chartMediaResources[purpose]?.id ?? ""}`).sort().join("|");
+    if (key === reportedUnavailableMediaRef.current) return;
+    reportedUnavailableMediaRef.current = key;
+    if (purposes.length === 0) return;
+    appLog("warn", "editor.chart-media.unavailable", { unavailable: chartMediaLease.unavailable });
+    const names = { bgm: "音频", cover: "封面", mv: "MV", illustBackground: "自定义背景" } as const;
+    showDialog(`工程的${purposes.map(purpose => names[purpose]).join("、")}文件无法读取，可能已丢失或损坏。\n`
+      + "确定：从工程中移除，之后可在歌曲信息中重新导入。关闭：暂时保留。", "warning", { onConfirm: () => {
+        setChartMediaResources(current => Object.freeze({ ...current,
+          ...Object.fromEntries(purposes.map(purpose => [purpose, null])) }));
+        if (purposes.includes("bgm")) setAudioFileName("");
+      } });
+  }, [chartMediaLease.unavailable, chartMediaResources, showDialog]);
   useStartupReadiness("editor", settingsResourcesReady && !isSkinApplying && isSkinReady
     && isCanvasResourceReady && startupMediaReady,
     settingsResourcesReady && !isSkinApplying ? chartMediaLease.error ?? canvasResourceError
