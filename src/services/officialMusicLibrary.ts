@@ -253,17 +253,22 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       try {
         let bytes: Uint8Array, mediaType: string;
         if (resource.ref.id === metadataDescriptor.ref.id) {
-          mediaScan = fetchOfficialSourceMedia(cachedSourceMedia(previous));
+          // The library's progress (the startup download screen) moves as each of these downloads ends: the masters
+          // take minutes on a slow link, and nothing else reports meanwhile.
+          const downloads = OFFICIAL_SERVER_ORDER.length + 3;
+          let downloaded = 0;
+          const counted = <T,>(task: Promise<T>): Promise<T> => task.finally(() => progress(0.9 * ++downloaded / downloads));
+          mediaScan = counted(fetchOfficialSourceMedia(cachedSourceMedia(previous)));
           // Drain every independent task before publishing or falling back, so
           // failed metadata cannot leave a second scan running in the background.
           const masterRequests = Promise.allSettled(OFFICIAL_SERVER_ORDER.map(async server => [server,
-            await refreshOfficialMaster(previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined), server),
+            await counted(refreshOfficialMaster(previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined), server)),
           ] as const));
           const results = await Promise.allSettled([
             masterRequests,
             // Revalidated every start: Bestdori corrects these files between master updates.
-            fetchBestdoriSongIndex(previous?.index && previous.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined),
-            revalidateBestdoriBandsAll1(previous?.bandsSource),
+            counted(fetchBestdoriSongIndex(previous?.index && previous.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined)),
+            counted(revalidateBestdoriBandsAll1(previous?.bandsSource)),
             mediaScan,
           ] as const);
           const unwrap = <T,>(result: PromiseSettledResult<T>): T => {
@@ -332,7 +337,7 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
               length: extra?.length ?? 0, notes: extra?.notes ?? {}, bpm: extra?.bpm ?? {} };
           }
           if (!Object.keys(songs).length) throw new Error("官方主表未返回可用于当前列表的歌曲");
-          progress(0.2);
+          progress(0.9);
           const previewUrls = Object.fromEntries(Object.entries(sourceMedia.previews).map(([key, values]) => [key, values[0]!.url]));
           const jacketUrls = Object.fromEntries(Object.entries(sourceMedia.jackets).map(([key, values]) => [key, values[0]!.url]));
           metadata = { version: 2, official, masters, indexEtag: indexSource.etag,
