@@ -107,6 +107,7 @@ export default function StartupShell() {
         value => { if (current === generation.current) setIndicatorManager(value); });
       if (current !== generation.current) return;
       running.current = false; prepared.current = true; acknowledged.current = result.warnings.length === 0;
+      if (result.warnings.length) appLog("warn", "application.startup.warnings", { warnings: result.warnings });
       setWarnings(result.warnings); setManager(result.manager);
     } catch (cause) { if (current === generation.current) failed(cause); }
   }, [failed, endDownload]);
