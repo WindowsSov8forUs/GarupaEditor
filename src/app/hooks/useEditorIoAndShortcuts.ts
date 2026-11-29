@@ -1,5 +1,5 @@
 import { availableOfficialMedia } from "../../services/officialMusicSources";
-import { getOfficialMusicLibrary, officialSongIsFullLength, type OfficialDifficulty } from "../../services/officialMusicLibrary";
+import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
 
 import { detectUserMediaType } from "../../resources/userMediaFormat";
 import { ChartProjectionError, projectGarupaChart } from "../../project/projectChartAdapter";
@@ -1368,8 +1368,8 @@ export function useEditorIoAndShortcuts(params: any) {
       })();
       const coverRef = requested
         ? await (async () => {
-            if (!song || !snapshot?.lease) throw new Error("官方封面未在启动时下载完成");
-            const bytes = await snapshot.lease.readBytes(song.jacketSlot, "payload");
+            if (!song) throw new Error("所选官方谱面不在本次启动曲库内");
+            const bytes = await readOfficialMedia(song.jacketSlot);
             const result = await resourceManager.importWorkspaceMedia({ purpose: "cover", fileName: `${song.id}-jacket.png`, mediaType: "image/png", bytes });
             if (result.status === "rejected") throw new ResourceFailureError(result.failure);
             return result.value.ref;
