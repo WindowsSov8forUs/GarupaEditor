@@ -103,7 +103,8 @@ export default function StartupShell() {
     try {
       await connectNativeDownloads();
       const { prepareApplication } = await import("./prepareApplication");
-      const result = await prepareApplication(() => {}, value => { if (current === generation.current) setIndicatorManager(value); });
+      const result = await prepareApplication(ratio => { if (current === generation.current) downloadActivity.reportStage(ratio); },
+        value => { if (current === generation.current) setIndicatorManager(value); });
       if (current !== generation.current) return;
       running.current = false; prepared.current = true; acknowledged.current = result.warnings.length === 0;
       setWarnings(result.warnings); setManager(result.manager);
