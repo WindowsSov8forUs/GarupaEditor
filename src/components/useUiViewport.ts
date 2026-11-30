@@ -15,6 +15,13 @@ function readViewport() {
 
 let snapshot = readViewport();
 const listeners = new Set<() => void>();
+// A resize may report the size before the WebView settles (the Android soft keyboard closing): read it again shortly.
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
+function resizedAndSettled() {
+  resized();
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(resized, 250);
+}
 function resized() {
   const next = readViewport();
   if (snapshot.width === next.width && snapshot.height === next.height && snapshot.scale === next.scale
@@ -23,12 +30,19 @@ function resized() {
   listeners.forEach(listener => listener());
 }
 function subscribe(listener: () => void) {
-  if (!listeners.size) window.addEventListener("resize", resized);
+  if (!listeners.size) {
+    window.addEventListener("resize", resizedAndSettled);
+    window.visualViewport?.addEventListener("resize", resizedAndSettled);
+  }
   listeners.add(listener);
   resized();
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) window.removeEventListener("resize", resized);
+    if (!listeners.size) {
+      window.removeEventListener("resize", resizedAndSettled);
+      window.visualViewport?.removeEventListener("resize", resizedAndSettled);
+      clearTimeout(settleTimer);
+    }
   };
 }
 
