@@ -1,5 +1,6 @@
 import { availableOfficialMedia } from "../../services/officialMusicSources";
 import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
+import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
 
 import { detectUserMediaType } from "../../resources/userMediaFormat";
 import { ChartProjectionError, projectGarupaChart } from "../../project/projectChartAdapter";
@@ -796,10 +797,12 @@ export function useEditorIoAndShortcuts(params: any) {
 
     setIsExportJsonSaving(true);
     try {
-      const savedPath = await invoke<string | null>("save_chart_json_via_dialog", {
-        defaultFileName: fileName,
-        jsonText: garupaChartJsonText,
-      });
+      const savedPath = isMobileRuntime()
+        ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(garupaChartJsonText))
+        : await invoke<string | null>("save_chart_json_via_dialog", {
+          defaultFileName: fileName,
+          jsonText: garupaChartJsonText,
+        });
 
       if (!savedPath) {
         return;
@@ -834,7 +837,9 @@ export function useEditorIoAndShortcuts(params: any) {
         return;
       }
       setIsExportJsonSaving(true);
-      const savedPath = await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
+      const savedPath = isMobileRuntime()
+        ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(jsonText))
+        : await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
       if (savedPath) showDialog(`已导出 Bestdori V2 谱面到 ${savedPath.replace(/\\/g, "/")}`);
     } catch (error) {
       showDialog(`导出 Bestdori V2 谱面失败：\n${userFacingErrorMessage(error)}`, "error");

@@ -121,3 +121,37 @@ export function installAndroidBackHandler(): void {
     return true;
   };
 }
+
+/**
+ * Saves a file where the user picks on Android (the system "save as": MainActivity's GarupaFiles bridge, the storage
+ * access framework), as the desktop's save dialogs do. The bytes go through share_file into the app's cache first;
+ * the activity copies them to the chosen document. Resolves with the saved name, or null when the user cancels.
+ */
+export async function saveFileToDevice(fileName: string, mimeType: string, bytes: Uint8Array): Promise<string | null> {
+  const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
+    .GarupaFiles;
+  if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)));
+  }
+  const prepared = await shareFile({ fileName, mimeType, base64Data: btoa(binary) });
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    pendingSaves.set(id, { resolve, reject });
+    try { bridge.save(id, prepared.path, fileName, mimeType); }
+    catch (error) { pendingSaves.delete(id); reject(error); }
+  });
+}
+type SaveResult = { saved: true; name: string } | { saved: false; error?: string };
+const pendingSaves = new Map<string, { resolve(name: string | null): void; reject(error: Error): void }>();
+if (typeof window !== "undefined") {
+  (window as unknown as { __garupaFileSaved?: (id: string, result: SaveResult) => void }).__garupaFileSaved = (id, result) => {
+    const pending = pendingSaves.get(id);
+    if (!pending) return;
+    pendingSaves.delete(id);
+    if (result.saved) pending.resolve(result.name);
+    else if (result.error) pending.reject(new Error(result.error));
+    else pending.resolve(null);
+  };
+}

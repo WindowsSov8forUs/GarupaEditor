@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntimeEnvironment } from "../../services/bestdori/transport";
-import { isMobileRuntime } from "../mobileRuntime";
+import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
 import { startOperation } from "../../logging/applicationLogger";
 import { userFacingErrorMessage } from "../../services/downloadError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
@@ -28,14 +28,19 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     const project = await captureChartProject(manager, draft);
     const { exportProjectArchive } = await import("../../project/projectArchive");
     const bytes = await exportProjectArchive(manager, project);
+    const fileName = `${project.metadata.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "chart"}.gcp`;
     if (isTauriRuntimeEnvironment() && !isMobileRuntime()) {
       // Raw IPC avoids base64 and JSON number-array expansion for BGM/MV payloads.
       const path = await invoke<string | null>("save_chart_project_via_dialog", bytes);
       if (path) showDialog(`项目已保存到 ${path.replace(/\\/g, "/")}`);
+    } else if (isTauriRuntimeEnvironment()) {
+      // The system "save as": octet-stream, so that it keeps .gcp rather than adding .zip.
+      const name = await saveFileToDevice(fileName, "application/octet-stream", bytes);
+      if (name !== null) showDialog(`项目已保存为 ${name}`);
     } else {
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
       const link = document.createElement("a"); link.href = url;
-      link.download = `${project.metadata.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "chart"}.gcp`;
+      link.download = fileName;
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
   });

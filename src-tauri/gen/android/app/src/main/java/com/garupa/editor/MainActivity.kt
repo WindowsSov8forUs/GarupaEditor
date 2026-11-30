@@ -3,21 +3,100 @@ package com.garupa.editor
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
+import java.io.File
+import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
 
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
+  private var webView: WebView? = null
+
+  /*
+   * Exports (project files, chart JSON, preview images) are saved where the user picks, with the system "save as"
+   * (mobileRuntime.saveFileToDevice): the page writes the file into this app's cache, the bridge asks for a document
+   * and copies the file into it, then reports the saved name (or a cancel) back to the page.
+   */
+  private data class PendingSave(val id: String, val source: File)
+  private var pendingSave: PendingSave? = null
+  private val saveLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val pending = pendingSave ?: return@registerForActivityResult
+    pendingSave = null
+    val uri = result.data?.data
+    if (result.resultCode != RESULT_OK || uri == null) {
+      pending.source.delete()
+      reportSave(pending.id, null, null)
+      return@registerForActivityResult
+    }
+    try {
+      val output = contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入所选位置")
+      output.use { out -> pending.source.inputStream().use { it.copyTo(out) } }
+      reportSave(pending.id, displayName(uri) ?: "", null)
+    } catch (error: Exception) {
+      reportSave(pending.id, null, error.message ?: error.toString())
+    } finally {
+      pending.source.delete()
+    }
+  }
+
+  private inner class FileBridge {
+    @JavascriptInterface
+    fun save(id: String, path: String, name: String, mime: String) {
+      runOnUiThread {
+        val source = File(path).canonicalFile
+        val root = File(applicationInfo.dataDir).canonicalFile
+        if (!source.path.startsWith(root.path + File.separator) || !source.isFile) {
+          reportSave(id, null, "导出文件无效")
+          return@runOnUiThread
+        }
+        if (pendingSave != null) {
+          reportSave(id, null, "已有文件正在保存")
+          return@runOnUiThread
+        }
+        pendingSave = PendingSave(id, source)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE)
+          .setType(mime)
+          .putExtra(Intent.EXTRA_TITLE, name)
+        try {
+          saveLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+          pendingSave = null
+          source.delete()
+          reportSave(id, null, "系统不支持保存文件")
+        }
+      }
+    }
+  }
+
+  private fun reportSave(id: String, name: String?, error: String?) {
+    val result = JSONObject()
+    if (name != null) result.put("saved", true).put("name", name)
+    else {
+      result.put("saved", false)
+      if (error != null) result.put("error", error)
+    }
+    webView?.evaluateJavascript(
+      "window.__garupaFileSaved && window.__garupaFileSaved(${JSONObject.quote(id)}, $result)", null)
+  }
+
+  private fun displayName(uri: Uri): String? =
+    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0) else null
+    }
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // The whole app is full screen, as the original is: the page draws under the system bars and
@@ -80,6 +159,8 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    this.webView = webView
+    webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
     // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
     // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
