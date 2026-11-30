@@ -716,6 +716,14 @@ function ProfileCaption({ text, x, y }: { text: string; x: number; y: number }) 
   </div>;
 }
 
+/** The profile's dark round caption (label_round_black, 136 × 40) in the layout flow, before a control on its row. */
+export function OriginalRoundCaption({ text }: { text: string }) {
+  return <div role="heading" aria-level={3} style={{ position: "relative", flex: "0 0 auto",
+    width: captionRect.width, height: captionRect.height }}>
+    <ProfileCaption text={text} x={0} y={0} />
+  </div>;
+}
+
 const editInputs = {
   name: { background: 662, label: 657, marker: 681, input: 696 },
   artist: { background: 676, label: 725, marker: 706, input: 680 },

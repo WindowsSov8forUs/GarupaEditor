@@ -33,9 +33,11 @@ const CHECK_LEFT = 24;
  * columns × widthMargin wide and rows × heightMargin tall, with the first check circle at its left edge.
  */
 export function OriginalRadioOptions({ options, value, onChange, columns, widthMargin = ORIGINAL_RADIO_WIDTH_MARGIN,
-  ariaLabel, disabled = false }: {
+  ariaLabel, disabled = false, fontSize = 20 }: {
   options: readonly string[]; value: number; onChange(index: number): void; columns: number; widthMargin?: number;
   ariaLabel: string; disabled?: boolean;
+  /** The labels' size (design px); the filter dialog's is 20. */
+  fontSize?: number;
 }) {
   const model = useMemo(() => new OriginalPrefabModel(prefab, { components: {
     [MANAGER_ID]: { radioButtonNameList: options, RawNameFlag: 1, columnCount: columns, widthMargin },
@@ -46,7 +48,7 @@ export function OriginalRadioOptions({ options, value, onChange, columns, widthM
     <div className="original-prefab-origin" style={{ left: CHECK_LEFT - start.x, top: ORIGINAL_RADIO_HEIGHT_MARGIN / 2 + start.y }}>
       <OriginalPrefabView model={model} bindings={{ radios: { [MANAGER_ID]: {
         index: value, disabled, onChange: index => { if (index !== value) onChange(index); },
-        fontSize: 20, labelWidth: widthMargin - 50, labelHeight: 50, labelSpacingX: 1, labelOffset: { x: -8, y: -3 }, maxLineCount: 1,
+        fontSize, labelWidth: widthMargin - 50, labelHeight: 50, labelSpacingX: 1, labelOffset: { x: -8, y: -3 }, maxLineCount: 1,
       } } }} />
     </div>
   </div>;

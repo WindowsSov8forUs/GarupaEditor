@@ -9,6 +9,7 @@ import { OriginalFormSubtitle, OriginalFormNote, OriginalFormInput, OriginalForm
 import { OriginalMarqueeText } from "./OriginalMarquee";
 import { OriginalChoiceDialog } from "./OriginalChoiceDialog";
 import { OriginalRadioOptions } from "./OriginalRadioOptions";
+import { OriginalRoundCaption } from "./OriginalSongDetailParts";
 import { NOTGARUPA_AUTHOR_REQUIRED } from "../services/bestdori/resourceFlows";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { appLog } from "../logging/applicationLogger";
@@ -30,6 +31,9 @@ export const TEST_SERVER_DEFAULT_LIFETIME = 21600;
 const TEST_SERVER_LIFETIME_LABELS = TEST_SERVER_LIFETIMES.map(seconds => `${seconds / 3600} 小时`);
 const TEST_SERVER_VISIBILITY_LABELS = ["公开", "隐藏"];
 const TEST_SERVER_RADIO_WIDTH = 150;
+const TEST_SERVER_RADIO_FONT_SIZE = 25;
+/** A test-server option's row: its caption, then its radios beside it. */
+const TEST_SERVER_ROW_STYLE = { display: "flex", alignItems: "center", gap: 24 } as const;
 const UPLOAD_TARGET_NAMES: Record<ExportModalTab, string> = { upload: " Bestdori", "upload-server": " NotGarupa", "upload-test": "测试服" };
 
 type ExportJsonModalProps = {
@@ -214,7 +218,7 @@ export function ExportJsonModal({
 
   return (
     <>
-    <OriginalTransferDialog open={open} title={only?.title ?? "导出谱面"} onClose={onClose}
+    <OriginalTransferDialog open={open} title={only?.title ?? "导出谱面"} onClose={onClose} fitContent={tab === "upload-test"}
       tabs={only ? undefined : [
               { key: "upload-server", label: "上传至服务器" },
               { key: "upload", label: "上传社区谱面" },
@@ -235,21 +239,21 @@ export function ExportJsonModal({
           )}
 
           {tab === "upload-test" && (
-            <div className="transfer-page">
+            // The radios' hit areas reach past their circles; they must not make the page scroll.
+            <div className="transfer-page transfer-page-static" style={{ overflow: "visible" }}>
               <OriginalFormMessage text="将上传当前谱面、谱面信息与音频到测试服，保留时长到期后由测试服删除。" />
-              <div className="setting-block">
-                <OriginalFormSubtitle text="保留时长" />
+              <div style={TEST_SERVER_ROW_STYLE}>
+                <OriginalRoundCaption text="保留时长" />
                 <OriginalRadioOptions ariaLabel="保留时长" options={TEST_SERVER_LIFETIME_LABELS}
-                  columns={TEST_SERVER_LIFETIMES.length} widthMargin={TEST_SERVER_RADIO_WIDTH}
+                  columns={TEST_SERVER_LIFETIMES.length} widthMargin={TEST_SERVER_RADIO_WIDTH} fontSize={TEST_SERVER_RADIO_FONT_SIZE}
                   value={Math.max(0, TEST_SERVER_LIFETIMES.indexOf(uploadTestLifetime as typeof TEST_SERVER_LIFETIMES[number]))}
                   onChange={index => onUploadTestLifetimeChange(TEST_SERVER_LIFETIMES[index]!)} />
               </div>
-              <div className="setting-block">
-                <OriginalFormSubtitle text="谱面可见性" />
+              <div style={TEST_SERVER_ROW_STYLE}>
+                <OriginalRoundCaption text="谱面可见性" />
                 <OriginalRadioOptions ariaLabel="谱面可见性" options={TEST_SERVER_VISIBILITY_LABELS}
-                  columns={TEST_SERVER_VISIBILITY_LABELS.length} widthMargin={TEST_SERVER_RADIO_WIDTH}
+                  columns={TEST_SERVER_VISIBILITY_LABELS.length} widthMargin={TEST_SERVER_RADIO_WIDTH} fontSize={TEST_SERVER_RADIO_FONT_SIZE}
                   value={uploadTestHidden ? 1 : 0} onChange={index => onUploadTestHiddenChange(index === 1)} />
-                <OriginalFormNote text="隐藏的谱面不出现在测试服列表中，需要在搜索界面准确输入谱面 ID 才能游玩。" />
               </div>
             </div>
           )}
