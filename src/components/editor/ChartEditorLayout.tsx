@@ -1635,6 +1635,14 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   if (eventBubbleHitAt(event)) event.stopPropagation();
                 }}
                 onContextMenuCapture={(event) => {
+                  // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
+                  // delete button); the right click stays the mouse's.
+                  if (mobileRuntime || firesTouchEvents(event)
+                    || (event.nativeEvent as PointerEvent).pointerType === "touch") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
                   const hit = eventBubbleHitAt(event);
                   if (!hit) return;
                   event.preventDefault();
