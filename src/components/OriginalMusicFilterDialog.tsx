@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useUiViewport } from "./useUiViewport";
 import { OriginalSprite } from "./OriginalUi";
@@ -187,6 +187,19 @@ export function OriginalMusicFilterDialog({ open, value, onChange, onSearch, onC
   const searching = mode === "search";
   const displayedTitle = searching ? (title === drawerTitle ? "乐曲搜索" : "谱面搜索") : title;
   const [draft, setDraft] = useState({ id: value.id, keyword: value.keyword, artist: value.artist });
+  // Esc (and the Android back key) closes the drawer before the page behind it goes back, wherever the focus is; a
+  // dialog or popup list over the drawer takes it first.
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector(".modal-transition-mask, [data-original-dialog-overlay]")) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      close.current();
+    };
+    document.addEventListener("keydown", keydown, true);
+    return () => document.removeEventListener("keydown", keydown, true);
+  }, [open]);
   const previousSearch = useRef({ id: value.id, keyword: value.keyword, artist: value.artist, open });
   useLayoutEffect(() => {
     const previous = previousSearch.current;

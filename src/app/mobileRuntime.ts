@@ -97,7 +97,7 @@ export function leaveMobileOverlayRoute(): void {
 
 /**
  * The Android back key (MainActivity calls window.__garupaAndroidBack): a live takes it as its hardware back; an open
- * dialog closes as Esc closes it; otherwise the topmost page's 返回 is pressed. False (nothing to go back from: the
+ * dialog or drawer closes as Esc closes it; otherwise the topmost page's 返回 is pressed. False (nothing to go back from: the
  * title) lets the activity finish.
  */
 export function installAndroidBackHandler(): void {
@@ -107,7 +107,8 @@ export function installAndroidBackHandler(): void {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "BrowserBack" }));
       return true;
     }
-    if (document.querySelector(".modal-transition-mask")) {
+    // A dialog or a side drawer (the filter and editor options) closes on Esc before the page goes back.
+    if (document.querySelector(".modal-transition-mask, .music-filter-drawer")) {
       // From the focused element, as a pressed key is: the title only lets through keys from within itself.
       (document.activeElement ?? document.body).dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
