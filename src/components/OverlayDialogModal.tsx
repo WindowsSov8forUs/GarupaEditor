@@ -38,6 +38,8 @@ function OverlayDialogModalInner({
       layerOffset={100}
       cardClassName="overlay-dialog-card"
       hideCloseAction
+      // Esc (and the Android back key) is the dialog's way out: 关闭 where it has one, 确定 where that is its only button.
+      onClose={() => { if (dialog?.tone === "warning") onCancel(); else onConfirm(); }}
     >
       {(renderedDialog) => {
         const showCancel = renderedDialog.tone === "warning";
