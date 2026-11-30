@@ -1152,6 +1152,13 @@ function ChartEditorController() {
   const syncingHabahiroSkinRef = useRef(false);
   const viewBottomTimeSecRef = useRef<number | null>(null);
   const didInitTimelineScrollRef = useRef(false);
+  // Another project (new, or imported) opens at its start, as the editor's first does; the timeline otherwise keeps the
+  // time it showed, which for another chart is an arbitrary place in it.
+  const [timelineStartVersion, setTimelineStartVersion] = useState(0);
+  const restartTimelineAtStart = useCallback(() => {
+    didInitTimelineScrollRef.current = false;
+    setTimelineStartVersion(version => version + 1);
+  }, []);
   const editorConfigCacheRef = useRef<Partial<Record<EditorConfigCacheKey, EditorConfigCacheValue>>>({});
   const lastEditorConfigTypeRef = useRef<EditorConfigCacheKey | null>(null);
   const isApplyingEditorCacheRef = useRef(false);
@@ -2605,6 +2612,7 @@ function ChartEditorController() {
     project,
     onNewProject: (preserveForPlay = false) => {
       if (preserveForPlay) skipProjectWidthAdjustmentRef.current = true;
+      else restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
     },
     metadata,
@@ -2678,7 +2686,7 @@ function ChartEditorController() {
     pasteAtMousePositionByShortcut,
   });
   const projectFiles = useChartProjectFiles(resourceManager, project, loaded => {
-    restoreProject(loaded); closeImportJsonModal();
+    restoreProject(loaded); restartTimelineAtStart(); closeImportJsonModal();
   }, showDialog);
   // Charts picked for play from the chart list load through the editor state; keep the
   // editor's own chart aside (and out of the session cache) until the play flow ends.
@@ -2883,6 +2891,7 @@ function ChartEditorController() {
     playfieldRef,
     isSkinReady,
     didInitTimelineScrollRef,
+    timelineStartVersion,
     viewBottomTimeSecRef,
     beatDivision,
     boardWidth,
@@ -6141,6 +6150,7 @@ function ChartEditorController() {
   const createSongProject = useCallback((edit: Parameters<typeof applySongInformationEdit>[0]) =>
     applySongInformationEdit(edit, { beforeApply: () => {
       skipProjectWidthAdjustmentRef.current = true;
+      restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
       setSettingsState(DEFAULT_SETTINGS);
       setNotesState([]); setSlideChainsState([]); setBpmEventsState([]); setTimingGroupsState(ensureTimingGroups(null));
@@ -6148,7 +6158,7 @@ function ChartEditorController() {
       setAudioFileName(""); setAudioDurationSec(0);
       clearSelection();
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
-    } }), [applySongInformationEdit, clearSelection]);
+    } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
         settingsResourcesReady,
         projectAudioMissing,
