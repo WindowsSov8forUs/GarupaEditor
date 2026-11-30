@@ -1,6 +1,7 @@
 import { availableOfficialMedia } from "../../services/officialMusicSources";
 import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
 import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
+import { TEST_SERVER_DEFAULT_LIFETIME } from "../../components/ExportJsonModal";
 
 import { detectUserMediaType } from "../../resources/userMediaFormat";
 import { ChartProjectionError, projectGarupaChart } from "../../project/projectChartAdapter";
@@ -405,6 +406,8 @@ export function useEditorIoAndShortcuts(params: any) {
   // and clears it on sign-out or expiry); an upload needs one.
   const [uploadChartAuthor, setUploadChartAuthor] = useState("");
   const [uploadCommunityPostTags, setUploadCommunityPostTags] = useState<BestdoriPostTag[]>([]);
+  const [uploadTestLifetime, setUploadTestLifetime] = useState<number>(TEST_SERVER_DEFAULT_LIFETIME);
+  const [uploadTestHidden, setUploadTestHidden] = useState(false);
   const [importJsonSelectedPath, setImportJsonSelectedPath] = useState("");
   const [importBestdoriV2SelectedPath, setImportBestdoriV2SelectedPath] = useState("");
   const [isExportJsonModalOpen, setIsExportJsonModalOpen] = useState(false);
@@ -1736,6 +1739,8 @@ export function useEditorIoAndShortcuts(params: any) {
         audioFileName: resolveTrimmedString(audioFileName) || "song.mp3",
         audioMimeType: chartMediaLease.mediaTypes.bgm ?? "audio/mpeg",
         difficulty: resolvedDifficulty,
+        lifetime: uploadTestLifetime,
+        hidden: uploadTestHidden,
         onStage: (stage) => {
           const entry = progressByStage[stage];
           if (!entry) {
@@ -1747,7 +1752,8 @@ export function useEditorIoAndShortcuts(params: any) {
 
       const svWarning = result.svDropped ? "\n注意：SV 不支持，已在上传前转换时忽略。" : "";
       completeDownloadProgress("测试服谱面上传完成。");
-      showDialog(`测试服上传成功。\nID: ${result.uid}${svWarning}`);
+      const retention = `保留 ${uploadTestLifetime / 3600} 小时${uploadTestHidden ? "，已隐藏：在测试服搜索界面输入此 ID 游玩" : ""}`;
+      showDialog(`测试服上传成功。\nID: ${result.uid}\n${retention}${svWarning}`);
     } catch (error) {
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(`测试服谱面上传失败：${message}`, 900);
@@ -2190,6 +2196,10 @@ export function useEditorIoAndShortcuts(params: any) {
     setUploadCommunityPostContent,
     setUploadChartAuthor,
     setUploadCommunityPostTags,
+    uploadTestLifetime,
+    setUploadTestLifetime,
+    uploadTestHidden,
+    setUploadTestHidden,
     applyImportJsonText,
     applyImportOfficialChart,
     applyImportCommunityChart,

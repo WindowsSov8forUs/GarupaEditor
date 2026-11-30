@@ -5,9 +5,10 @@ import {
   type BestdoriPostTag,
   type BestdoriPostTagSearchEntry,
 } from "../services/bestdori/api";
-import { OriginalFormTitle, OriginalFormSubtitle, OriginalFormNote, OriginalFormInput, OriginalFormMessage, OriginalFormButton as OriginalButton, originalFormButtonLabelStyle } from "./OriginalFormParts";
+import { OriginalFormSubtitle, OriginalFormNote, OriginalFormInput, OriginalFormMessage, OriginalFormButton as OriginalButton, originalFormButtonLabelStyle } from "./OriginalFormParts";
 import { OriginalMarqueeText } from "./OriginalMarquee";
 import { OriginalChoiceDialog } from "./OriginalChoiceDialog";
+import { OriginalRadioOptions } from "./OriginalRadioOptions";
 import { NOTGARUPA_AUTHOR_REQUIRED } from "../services/bestdori/resourceFlows";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { appLog } from "../logging/applicationLogger";
@@ -23,6 +24,14 @@ const TAG_CANDIDATE_FONT_SIZE = 20;
 
 export type ExportModalTab = "upload-server" | "upload" | "upload-test";
 
+/** The test server's retention choices (seconds), as its own upload page offers them; it deletes a chart after. */
+export const TEST_SERVER_LIFETIMES = [3600, 10800, 21600, 43200, 86400] as const;
+export const TEST_SERVER_DEFAULT_LIFETIME = 21600;
+const TEST_SERVER_LIFETIME_LABELS = TEST_SERVER_LIFETIMES.map(seconds => `${seconds / 3600} 小时`);
+const TEST_SERVER_VISIBILITY_LABELS = ["公开", "隐藏"];
+const TEST_SERVER_RADIO_WIDTH = 150;
+const UPLOAD_TARGET_NAMES: Record<ExportModalTab, string> = { upload: " Bestdori", "upload-server": " NotGarupa", "upload-test": "测试服" };
+
 type ExportJsonModalProps = {
   /** One page alone, without the tab strip, under this title (发布到 Bestdori: the "upload" page). */
   only?: { tab: ExportModalTab; title: string };
@@ -32,6 +41,11 @@ type ExportJsonModalProps = {
   uploadChartAuthor: string;
   onUploadChartAuthorChange: (value: string) => void;
   uploadCommunityPostTags: BestdoriPostTag[];
+  /** 发布到测试服: how long the server keeps the chart (seconds), and whether it is left out of the server's list. */
+  uploadTestLifetime: number;
+  onUploadTestLifetimeChange: (seconds: number) => void;
+  uploadTestHidden: boolean;
+  onUploadTestHiddenChange: (hidden: boolean) => void;
   onClose: () => void;
   onUploadCommunityPostContentChange: (value: string) => void;
   onUploadCommunityPostTagsChange: (value: BestdoriPostTag[]) => void;
@@ -47,6 +61,10 @@ export function ExportJsonModal({
   uploadChartAuthor,
   onUploadChartAuthorChange,
   uploadCommunityPostTags,
+  uploadTestLifetime,
+  onUploadTestLifetimeChange,
+  uploadTestHidden,
+  onUploadTestHiddenChange,
   onClose,
   onUploadCommunityPostContentChange,
   onUploadCommunityPostTagsChange,
@@ -63,7 +81,7 @@ export function ExportJsonModal({
   const [tagCandidatesError, setTagCandidatesError] = useState("");
   const [errorDialog, setErrorDialog] = useState("");
   // 上传 asks first, as 发布到测试服 does: the page it was pressed on, until answered.
-  const [confirmingUpload, setConfirmingUpload] = useState<"upload" | "upload-server" | null>(null);
+  const [confirmingUpload, setConfirmingUpload] = useState<"upload" | "upload-server" | "upload-test" | null>(null);
   // An upload refused before it asks (发布到 NotGarupa without 谱面作者).
   const [uploadNotice, setUploadNotice] = useState("");
   const tagSearchSeqRef = useRef(0);
@@ -218,7 +236,21 @@ export function ExportJsonModal({
 
           {tab === "upload-test" && (
             <div className="transfer-page">
-              <OriginalFormTitle text="上传到测试服" />
+              <OriginalFormMessage text="将上传当前谱面、谱面信息与音频到测试服，保留时长到期后由测试服删除。" />
+              <div className="setting-block">
+                <OriginalFormSubtitle text="保留时长" />
+                <OriginalRadioOptions ariaLabel="保留时长" options={TEST_SERVER_LIFETIME_LABELS}
+                  columns={TEST_SERVER_LIFETIMES.length} widthMargin={TEST_SERVER_RADIO_WIDTH}
+                  value={Math.max(0, TEST_SERVER_LIFETIMES.indexOf(uploadTestLifetime as typeof TEST_SERVER_LIFETIMES[number]))}
+                  onChange={index => onUploadTestLifetimeChange(TEST_SERVER_LIFETIMES[index]!)} />
+              </div>
+              <div className="setting-block">
+                <OriginalFormSubtitle text="谱面可见性" />
+                <OriginalRadioOptions ariaLabel="谱面可见性" options={TEST_SERVER_VISIBILITY_LABELS}
+                  columns={TEST_SERVER_VISIBILITY_LABELS.length} widthMargin={TEST_SERVER_RADIO_WIDTH}
+                  value={uploadTestHidden ? 1 : 0} onChange={index => onUploadTestHiddenChange(index === 1)} />
+                <OriginalFormNote text="隐藏的谱面不出现在测试服列表中，需要在搜索界面准确输入谱面 ID 才能游玩。" />
+              </div>
             </div>
           )}
 
@@ -250,7 +282,7 @@ export function ExportJsonModal({
 
           {tab === "upload-test" && (
             <div className="transfer-actions">
-              <OriginalButton tone="pink" type="button" onClick={onApplyUploadTestServerChart}>
+              <OriginalButton tone="pink" type="button" onClick={() => setConfirmingUpload("upload-test")}>
                 <span className="btn-content">上传</span>
               </OriginalButton>
               <OriginalButton tone="gray" type="button" onClick={onClose}>
@@ -318,8 +350,8 @@ export function ExportJsonModal({
       </OriginalTransferDialog>
       <OverlayDialogModal dialog={open && uploadNotice ? { tone: "error", message: uploadNotice } : null}
       onConfirm={() => setUploadNotice("")} onCancel={() => setUploadNotice("")} />
-    <OriginalChoiceDialog open={confirmingUpload !== null} title={confirmingUpload === "upload-server" ? "发布到 NotGarupa" : "发布到 Bestdori"}
-      message={confirmingUpload === "upload-server" ? "是否将当前谱面发布到 NotGarupa？" : "是否将当前谱面发布到 Bestdori？"}
+    <OriginalChoiceDialog open={confirmingUpload !== null} title={`发布到${UPLOAD_TARGET_NAMES[confirmingUpload ?? "upload"]}`}
+      message={`是否将当前谱面发布到${UPLOAD_TARGET_NAMES[confirmingUpload ?? "upload"]}？`}
       onClose={() => setConfirmingUpload(null)} choices={[
         { label: "取消", action: () => setConfirmingUpload(null) },
         { label: "确定", tone: "pink", action: () => {
@@ -327,6 +359,7 @@ export function ExportJsonModal({
           setConfirmingUpload(null);
           if (target === "upload-server") onApplyUploadNotGarupaServerChart();
           else if (target === "upload") onApplyUploadCommunityChart();
+          else if (target === "upload-test") onApplyUploadTestServerChart();
         } },
       ]} />
     <OverlayDialogModal dialog={open && tagEditor !== null && errorDialog ? { tone: "error", message: errorDialog } : null}

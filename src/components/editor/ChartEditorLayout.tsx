@@ -181,6 +181,8 @@ function boardPointOf(runtime: any, event: { clientX: number; clientY: number })
  * A touch also fires the compatibility mouse events, a mousemove at the touch first: it would leave the cursor
  * preview and the hover frame at the last touch (no mouseleave follows), so the board's hover ignores it.
  */
+/** The publish dialog's title for each target the options drawer opens it on. */
+const PUBLISH_TITLES = { upload: "发布到 Bestdori", "upload-server": "发布到 NotGarupa", "upload-test": "发布到测试服" } as const;
 /** How long a touch on a selected note is held still before it drags (shorter than Android's long-press menu). */
 const TOUCH_DRAG_HOLD_MS = 400;
 /** How far a touch may move during that hold and still become a drag; further, it scrolls. */
@@ -246,6 +248,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     uploadChartAuthor,
+    uploadTestLifetime,
+    setUploadTestLifetime,
+    uploadTestHidden,
+    setUploadTestHidden,
     setUploadChartAuthor,
     setImportJsonText,
     setUploadCommunityPostContent,
@@ -422,9 +428,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   // 新建工程 (menu) over a project in progress: it is replaced once the new one is saved.
   const [confirmingReplaceProject, setConfirmingReplaceProject] = useState(false);
   // 发布到测试服 asks first: it publishes the chart as it is.
-  const [confirmingTestServer, setConfirmingTestServer] = useState(false);
   // Which publishing page the export window opens on: 发布到 Bestdori (upload) or 发布到 NotGarupa (upload-server).
-  const [publishTarget, setPublishTarget] = useState<"upload" | "upload-server">("upload");
+  const [publishTarget, setPublishTarget] = useState<"upload" | "upload-server" | "upload-test">("upload");
   const openSongEdit = (creating: boolean, open: (stack: PageStack) => PageStack) => {
     setSongEditCreating(creating); setSongEditSession(session => session + 1); setPageStack(open);
   };
@@ -2141,14 +2146,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onExportProject={() => { setEditorOptionsOpen(false); void vm.projectFiles.save(); }} exportBusy={vm.projectFiles.busy}
         onExportBestdoriV2={() => { setEditorOptionsOpen(false); void exportBestdoriV2ToFile(); }}
         onEditCode={() => { setEditorOptionsOpen(false); openImportJsonModal(); }}
-        onPublishTestServer={() => { setEditorOptionsOpen(false); setConfirmingTestServer(true); }}
+        onPublishTestServer={() => { setEditorOptionsOpen(false); setPublishTarget("upload-test"); downloadJson(); }}
         onPublishBestdori={() => { setEditorOptionsOpen(false); setPublishTarget("upload"); downloadJson(); }}
         onPublishNotGarupa={() => { setEditorOptionsOpen(false); setPublishTarget("upload-server"); downloadJson(); }} />
-      <OriginalChoiceDialog open={confirmingTestServer} title="发布到测试服" message="是否将当前谱面发布到测试服？"
-        onClose={() => setConfirmingTestServer(false)} choices={[
-          { label: "取消", action: () => setConfirmingTestServer(false) },
-          { label: "确定", tone: "pink", action: () => { setConfirmingTestServer(false); void applyUploadTestServerChart(); } },
-        ]} />
       <OriginalChoiceDialog open={confirmingCreate} title="创建工程" message="是否创建新的谱面工程？"
         onClose={() => setConfirmingCreate(false)} choices={[
           { label: "取消", action: () => setConfirmingCreate(false) },
@@ -2264,8 +2264,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       />
 
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />
-      {/* Opened from the drawer's 发布到 Bestdori or 发布到 NotGarupa: the description and tags, then 上传. */}
-      <ExportJsonModal only={{ tab: publishTarget, title: publishTarget === "upload" ? "发布到 Bestdori" : "发布到 NotGarupa" }}
+      {/* Opened from the drawer's 发布到 Bestdori, 发布到 NotGarupa or 发布到测试服: that page's settings, then 上传. */}
+      <ExportJsonModal only={{ tab: publishTarget, title: PUBLISH_TITLES[publishTarget] }}
         open={isExportJsonModalOpen}
         uploadCommunityPostContent={uploadCommunityPostContent}
         uploadChartAuthor={uploadChartAuthor}
@@ -2274,6 +2274,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onClose={closeExportJsonModal}
         onUploadCommunityPostContentChange={setUploadCommunityPostContent}
         onUploadCommunityPostTagsChange={setUploadCommunityPostTags}
+        uploadTestLifetime={uploadTestLifetime}
+        onUploadTestLifetimeChange={setUploadTestLifetime}
+        uploadTestHidden={uploadTestHidden}
+        onUploadTestHiddenChange={setUploadTestHidden}
         onApplyUploadCommunityChart={() => void applyUploadCommunityChart()}
         onApplyUploadNotGarupaServerChart={() => void applyUploadNotGarupaServerChart()}
         onApplyUploadTestServerChart={() => void applyUploadTestServerChart()}
