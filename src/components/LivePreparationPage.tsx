@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { usePreparationPending } from "./PagePreparation";
 import { useEffect, useRef, useState } from "react";
 import source from "../data/originalSongDetailProfile.json";
@@ -144,7 +145,8 @@ export function LivePreparationPage({ metadata, mode, onModeChange, mvEnabled, h
         </div>}
       </div>
     </div>
-    <DemoPlayDialog open={demoOpen} auto={auto} onClose={() => setDemoOpen(false)}
-      onConfirm={enabled => onModeChange({ ...mode, inputMode: enabled ? "auto" : "manual" })} />
+    {/* Out of the page's design scale, which the dialog's own surface applies again. */}
+    {createPortal(<DemoPlayDialog open={demoOpen} auto={auto} onClose={() => setDemoOpen(false)}
+      onConfirm={enabled => onModeChange({ ...mode, inputMode: enabled ? "auto" : "manual" })} />, document.body)}
   </section></UiPageViewport>;
 }
