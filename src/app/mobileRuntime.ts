@@ -97,8 +97,8 @@ export function leaveMobileOverlayRoute(): void {
 
 /**
  * The Android back key (MainActivity calls window.__garupaAndroidBack): a live takes it as its hardware back; an open
- * dialog or drawer closes as Esc closes it; otherwise the topmost page's 返回 is pressed. False (nothing to go back from: the
- * title) lets the activity finish.
+ * dialog or drawer closes as Esc closes it; in the editor it first takes Esc's steps there; otherwise the topmost page's
+ * 返回 is pressed. False (nothing to go back from: the title) lets the activity finish.
  */
 export function installAndroidBackHandler(): void {
   if (getRuntimePlatform() !== "android") return;
@@ -113,6 +113,14 @@ export function installAndroidBackHandler(): void {
       (document.activeElement ?? document.body).dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       return true;
+    }
+    // In the editor the key first does what Esc does there (drops a Slide start, puts the tool down, drops the
+    // selection, one at a time): a touch screen has no other way to; the page goes back once nothing is left.
+    const board = document.querySelector<HTMLElement>(".playfield-board");
+    if (board && !board.closest("[inert]") && board.checkVisibility()) {
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(escape);
+      if (escape.defaultPrevented) return true;
     }
     const backs = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="返回"]')]
       .filter(button => !button.disabled && !button.closest("[inert]") && button.checkVisibility());
