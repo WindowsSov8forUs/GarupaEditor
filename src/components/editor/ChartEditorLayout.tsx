@@ -241,7 +241,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     downloadJson,
     openStaticRenderWindow,
     openSimulatorWindow,
-    garupaChartJsonText,
     isImportJsonModalOpen,
     importJsonText,
     uploadCommunityPostContent,
@@ -258,7 +257,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     closeImportJsonModal,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     overlayDialog,
     confirmOverlayDialog,
@@ -2268,17 +2266,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />
       {/* Opened from the drawer's 发布到 Bestdori or 发布到 NotGarupa: the description and tags, then 上传. */}
       <ExportJsonModal only={{ tab: publishTarget, title: publishTarget === "upload" ? "发布到 Bestdori" : "发布到 NotGarupa" }}
-        onSaveProject={() => void vm.projectFiles.save()}
-        projectBusy={vm.projectFiles.busy}
         open={isExportJsonModalOpen}
-        jsonText={garupaChartJsonText}
         uploadCommunityPostContent={uploadCommunityPostContent}
         uploadChartAuthor={uploadChartAuthor}
         onUploadChartAuthorChange={setUploadChartAuthor}
         uploadCommunityPostTags={uploadCommunityPostTags}
         onClose={closeExportJsonModal}
-        onSaveAs={() => void saveExportJsonToSelectedPath()}
-        onExportBestdoriV2={() => void exportBestdoriV2ToFile()}
         onUploadCommunityPostContentChange={setUploadCommunityPostContent}
         onUploadCommunityPostTagsChange={setUploadCommunityPostTags}
         onApplyUploadCommunityChart={() => void applyUploadCommunityChart()}

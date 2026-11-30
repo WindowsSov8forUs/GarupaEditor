@@ -423,11 +423,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const downloadLogRef = useRef<string[]>([]);
   const downloadProgressHideTimerRef = useRef<number | null>(null);
 
-  const getExportFileName = (): string => {
-    const baseName = sanitizeFileName(metadata.title);
-    return baseName.toLowerCase().endsWith(".json") ? baseName : `${baseName}.json`;
-  };
-
   const clearDownloadProgressHideTimer = () => {
     if (downloadProgressHideTimerRef.current !== null) {
       window.clearTimeout(downloadProgressHideTimerRef.current);
@@ -772,50 +767,6 @@ export function useEditorIoAndShortcuts(params: any) {
       return;
     }
     setIsExportJsonModalOpen(false);
-  };
-
-  const saveExportJsonToSelectedPath = async () => {
-    appLog("info", "editor.action", { action: "saveExportJsonToSelectedPath" });
-    if (isExportJsonSaving || rejectUnprojectableChart()) {
-      return;
-    }
-
-    const fileName = getExportFileName();
-
-    if (!isTauriRuntimeEnvironment()) {
-      const payload = new Blob([garupaChartJsonText], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(payload);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      return;
-    }
-
-    setIsExportJsonSaving(true);
-    try {
-      const savedPath = isMobileRuntime()
-        ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(garupaChartJsonText))
-        : await invoke<string | null>("save_chart_json_via_dialog", {
-          defaultFileName: fileName,
-          jsonText: garupaChartJsonText,
-        });
-
-      if (!savedPath) {
-        return;
-      }
-
-      showDialog(`已导出到 ${savedPath.replace(/\\/g, "/")}`);
-      setIsExportJsonModalOpen(false);
-    } catch (error) {
-      const message = userFacingErrorMessage(error);
-      showDialog(`导出谱面失败：\n${message}`, "error");
-    } finally {
-      setIsExportJsonSaving(false);
-    }
   };
 
   /** 导出为 Bestdori V2: the chart as Bestdori V2 JSON, saved to a file the user picks. */
@@ -2221,7 +2172,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
   return {
     garupaChartJson,
-    garupaChartJsonText,
     isImportJsonModalOpen,
     importJsonModalLevel,
     importJsonText,
@@ -2253,7 +2203,6 @@ export function useEditorIoAndShortcuts(params: any) {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     undoLastNote,
     redoLastNote,

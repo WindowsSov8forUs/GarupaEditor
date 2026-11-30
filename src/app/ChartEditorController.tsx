@@ -2555,7 +2555,6 @@ function ChartEditorController() {
   }, [buildCurrentUndoSnapshot]);
 
   const {
-    garupaChartJsonText,
     undoLastNote,
     redoLastNote,
     clearAllNotes,
@@ -2591,7 +2590,6 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
@@ -6173,7 +6171,6 @@ function ChartEditorController() {
         downloadJson,
         openStaticRenderWindow,
         openSimulatorWindow,
-        garupaChartJsonText,
         projectFiles,
         isImportJsonModalOpen,
         importJsonModalLevel,
@@ -6207,7 +6204,6 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        saveExportJsonToSelectedPath,
         exportBestdoriV2ToFile,
         overlayDialog,
         confirmOverlayDialog,

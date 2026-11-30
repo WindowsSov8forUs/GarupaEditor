@@ -9,7 +9,6 @@ import { OriginalFormTitle, OriginalFormSubtitle, OriginalFormNote, OriginalForm
 import { OriginalMarqueeText } from "./OriginalMarquee";
 import { OriginalChoiceDialog } from "./OriginalChoiceDialog";
 import { NOTGARUPA_AUTHOR_REQUIRED } from "../services/bestdori/resourceFlows";
-import { isMobileRuntime } from "../app/mobileRuntime";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { appLog } from "../logging/applicationLogger";
 
@@ -22,23 +21,18 @@ const TAG_CANDIDATE_LINE_HEIGHT = 24;
 // The size a small button's own label prints at once shrunk to its 150 × 48 box (measured: 20), so two lines fit.
 const TAG_CANDIDATE_FONT_SIZE = 20;
 
-export type ExportModalTab = "chart-code" | "upload-server" | "upload" | "upload-test";
+export type ExportModalTab = "upload-server" | "upload" | "upload-test";
 
 type ExportJsonModalProps = {
   /** One page alone, without the tab strip, under this title (发布到 Bestdori: the "upload" page). */
   only?: { tab: ExportModalTab; title: string };
-  onSaveProject: () => void;
-  projectBusy: boolean;
   open: boolean;
-  jsonText: string;
   uploadCommunityPostContent: string;
   /** 谱面作者 (发布到 NotGarupa only). */
   uploadChartAuthor: string;
   onUploadChartAuthorChange: (value: string) => void;
   uploadCommunityPostTags: BestdoriPostTag[];
   onClose: () => void;
-  onSaveAs: () => void;
-  onExportBestdoriV2: () => void;
   onUploadCommunityPostContentChange: (value: string) => void;
   onUploadCommunityPostTagsChange: (value: BestdoriPostTag[]) => void;
   onApplyUploadCommunityChart: () => void;
@@ -48,23 +42,19 @@ type ExportJsonModalProps = {
 
 export function ExportJsonModal({
   only,
-  onSaveProject, projectBusy,
   open,
-  jsonText,
   uploadCommunityPostContent,
   uploadChartAuthor,
   onUploadChartAuthorChange,
   uploadCommunityPostTags,
   onClose,
-  onSaveAs,
-  onExportBestdoriV2,
   onUploadCommunityPostContentChange,
   onUploadCommunityPostTagsChange,
   onApplyUploadCommunityChart,
   onApplyUploadNotGarupaServerChart,
   onApplyUploadTestServerChart,
 }: ExportJsonModalProps) {
-  const [tab, setTab] = useState<ExportModalTab>(only?.tab ?? "chart-code");
+  const [tab, setTab] = useState<ExportModalTab>(only?.tab ?? "upload-server");
   // The tag window: 添加标签 (index null) or 编辑标签 (the tag at index); its 文本 is what 添加/保存 applies.
   const [tagEditor, setTagEditor] = useState<{ index: number | null } | null>(null);
   const [tagEditorText, setTagEditorText] = useState("");
@@ -77,7 +67,6 @@ export function ExportJsonModal({
   // An upload refused before it asks (发布到 NotGarupa without 谱面作者).
   const [uploadNotice, setUploadNotice] = useState("");
   const tagSearchSeqRef = useRef(0);
-  const mobileReadOnly = isMobileRuntime();
 
   /** Puts `nextTag` at `index` (null: after the others); a tag the others already have is not repeated. */
   const applyTag = (index: number | null, nextTag: BestdoriPostTag) => {
@@ -110,7 +99,7 @@ export function ExportJsonModal({
 
   useEffect(() => {
     if (open) {
-      setTab(only?.tab ?? "chart-code");
+      setTab(only?.tab ?? "upload-server");
       setTagEditor(null);
       setTagEditorText("");
       setTagCandidates([]);
@@ -121,12 +110,6 @@ export function ExportJsonModal({
       setUploadNotice("");
     }
   }, [open, only?.tab]);
-
-  useEffect(() => {
-    if (mobileReadOnly && tab !== "chart-code") {
-      setTab("chart-code");
-    }
-  }, [mobileReadOnly, tab]);
 
   useEffect(() => {
     if (!open || tagEditor === null) {
@@ -215,29 +198,12 @@ export function ExportJsonModal({
     <>
     <OriginalTransferDialog open={open} title={only?.title ?? "导出谱面"} onClose={onClose}
       tabs={only ? undefined : [
-              { key: "chart-code", label: "导出谱面代码" },
               { key: "upload-server", label: "上传至服务器" },
               { key: "upload", label: "上传社区谱面" },
               { key: "upload-test", label: "上传测试服" },
             ]}
       selected={tab} onSelect={key => setTab(key as ExportModalTab)}>
         <div className="transfer-body">
-          {tab === "chart-code" && (
-            <div className="transfer-page">
-              <OriginalFormTitle text="完整谱面项目" />
-              <OriginalButton onClick={onSaveProject} disabled={projectBusy}>保存完整项目</OriginalButton>
-              <OriginalFormTitle text="谱面代码" />
-              <div className="export-json-field">
-                <OriginalFormInput multiline
-                  aria-label="导出的谱面 JSON 代码"
-                  value={jsonText}
-                  readOnly
-                  spellCheck={false}
-                />
-              </div>
-            </div>
-          )}
-
           {tab === "upload-server" && (
             <div className="transfer-page">
               {uploadSettings("将上传当前谱面、谱面信息、音频与封面，并通过你的 Bestdori 登录确认上传者身份。", true)}
@@ -256,19 +222,6 @@ export function ExportJsonModal({
             </div>
           )}
 
-          {tab === "chart-code" && (
-            <div className="transfer-actions">
-              <OriginalButton tone="pink" type="button" onClick={onSaveAs}>
-                <span className="btn-content">另存为 .json</span>
-              </OriginalButton>
-              <OriginalButton tone="pink" type="button" onClick={onExportBestdoriV2}>
-                <span className="btn-content">导出为 Bestdori V2</span>
-              </OriginalButton>
-              <OriginalButton tone="gray" type="button" onClick={onClose}>
-                <span className="btn-content">关闭</span>
-              </OriginalButton>
-            </div>
-          )}
 
           {tab === "upload" && (
             <div className="transfer-actions">
