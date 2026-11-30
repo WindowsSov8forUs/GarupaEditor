@@ -1106,10 +1106,18 @@ export async function fetchBestdoriOfficialBms(
   return text;
 }
 
-export async function fetchBestdoriSongInfo(songId: number): Promise<BestdoriSongInfo> {
+// A community chart's cover and audio resolve its song apart, at once: they share the one request in flight.
+const songInfoInFlight = new Map<number, Promise<BestdoriSongInfo>>();
+export function fetchBestdoriSongInfo(songId: number): Promise<BestdoriSongInfo> {
   const normalizedSongId = normalizeBestdoriSongId(songId);
-  const endpoint = `https://bestdori.com/api/songs/${normalizedSongId}.json`;
-  return parseBestdoriSongInfo(await requestBestdoriJson<unknown>(endpoint, "bestdori song info"));
+  let pending = songInfoInFlight.get(normalizedSongId);
+  if (!pending) {
+    const endpoint = `https://bestdori.com/api/songs/${normalizedSongId}.json`;
+    pending = requestBestdoriJson<unknown>(endpoint, "bestdori song info").then(parseBestdoriSongInfo)
+      .finally(() => songInfoInFlight.delete(normalizedSongId));
+    songInfoInFlight.set(normalizedSongId, pending);
+  }
+  return pending;
 }
 
 async function fetchBestdoriJsonInFull(url: string, label: string): Promise<{ etag: string | null; body: unknown }> {
