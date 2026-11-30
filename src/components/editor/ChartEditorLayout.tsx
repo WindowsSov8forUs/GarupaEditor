@@ -181,6 +181,11 @@ function boardPointOf(runtime: any, event: { clientX: number; clientY: number })
  * A touch also fires the compatibility mouse events, a mousemove at the touch first: it would leave the cursor
  * preview and the hover frame at the last touch (no mouseleave follows), so the board's hover ignores it.
  */
+/** How long a touch on a selected note is held still before it drags (shorter than Android's long-press menu). */
+const TOUCH_DRAG_HOLD_MS = 400;
+/** How far a touch may move during that hold and still become a drag; further, it scrolls. */
+const TOUCH_DRAG_SLOP = 8;
+
 function firesTouchEvents(event: { nativeEvent: Event }): boolean {
   return (event.nativeEvent as UIEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
     .sourceCapabilities?.firesTouchEvents === true;
@@ -777,6 +782,76 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       window.removeEventListener("resize", updatePlayfieldMeasurements);
     };
   }, [boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
+
+  // Touch: a press held still on a selected note turns into a drag, the mouse's (moving the selection, a Long's or a
+  // Slide node's end with it), fed the touch as mouse events; any other touch, or one that moves before the hold ends,
+  // scrolls the board as before.
+  const selectedNoteIdsRef = useRef(selectedNoteIdSet);
+  selectedNoteIdsRef.current = selectedNoteIdSet;
+  useEffect(() => {
+    const board = playfieldBoardRef.current as HTMLElement | null;
+    if (!board) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pressed: { id: number; x: number; y: number } | null = null;
+    let dragging = false;
+    let last = { x: 0, y: 0 };
+    const mouse = (type: "mousedown" | "mousemove" | "mouseup", x: number, y: number) => {
+      (document.elementFromPoint(x, y) ?? board).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true,
+        view: window, clientX: x, clientY: y, button: 0, buttons: type === "mouseup" ? 0 : 1 }));
+    };
+    const release = () => { clearTimeout(timer); timer = undefined; pressed = null; };
+    const tracked = (event: TouchEvent) => [...event.changedTouches].find(touch => touch.identifier === pressed?.id);
+    const start = (event: TouchEvent) => {
+      release();
+      if (dragging || event.touches.length !== 1) return;
+      const note = (event.target as Element | null)?.closest<HTMLElement>(".note-token.note-hitbox[data-note-id]");
+      if (!note?.dataset.noteId || !selectedNoteIdsRef.current.has(note.dataset.noteId)) return;
+      const touch = event.touches[0]!;
+      pressed = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!pressed) return;
+        dragging = true;
+        last = { x: pressed.x, y: pressed.y };
+        navigator.vibrate?.(15);
+        mouse("mousedown", last.x, last.y);
+      }, TOUCH_DRAG_HOLD_MS);
+    };
+    const move = (event: TouchEvent) => {
+      const touch = tracked(event);
+      if (!touch) return;
+      if (dragging) {
+        // Not the board's own one-finger scroll (useEditorViewportZoom) either.
+        event.preventDefault();
+        event.stopPropagation();
+        last = { x: touch.clientX, y: touch.clientY };
+        mouse("mousemove", last.x, last.y);
+      } else if (pressed && Math.hypot(touch.clientX - pressed.x, touch.clientY - pressed.y) > TOUCH_DRAG_SLOP) {
+        release();
+      }
+    };
+    const end = (event: TouchEvent) => {
+      if (!tracked(event)) return;
+      if (dragging) {
+        // No compatibility mouse events or click after the drag: it ends here.
+        event.preventDefault();
+        dragging = false;
+        mouse("mouseup", last.x, last.y);
+      }
+      release();
+    };
+    board.addEventListener("touchstart", start, { passive: true });
+    board.addEventListener("touchmove", move, { passive: false });
+    board.addEventListener("touchend", end, { passive: false });
+    board.addEventListener("touchcancel", end, { passive: false });
+    return () => {
+      release();
+      board.removeEventListener("touchstart", start);
+      board.removeEventListener("touchmove", move);
+      board.removeEventListener("touchend", end);
+      board.removeEventListener("touchcancel", end);
+    };
+  }, [boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
   const scaledScrollContentHeight = effectiveScrollContentHeight;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
