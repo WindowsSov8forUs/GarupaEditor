@@ -162,6 +162,11 @@ class BrowserPixiGraphicsSurface implements SimulatorGraphicsSurface {
     canvas.style.display = "block";
     canvas.style.position = "relative";
     canvas.style.touchAction = "none";
+    canvas.style.userSelect = "none";
+    canvas.style.setProperty("-webkit-touch-callout", "none");
+    // A finger held on a Long or Slide outlasts the long-press delay: its contextmenu would open the platform's
+    // long-press behaviour (or the editor's own menu) in the middle of play.
+    canvas.addEventListener("contextmenu", event => event.preventDefault());
     host.replaceChildren(canvas);
     return new BrowserPixiGraphicsSurface(app, canvas, host, safeArea, onPresentationReady, onMount);
   }
