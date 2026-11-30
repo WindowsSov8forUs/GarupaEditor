@@ -784,21 +784,25 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   }, [boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
 
   // Touch: a press held still on a selected note turns into a drag, the mouse's (moving the selection, a Long's or a
-  // Slide node's end with it), fed the touch as mouse events; so does one on blank board in multi-select mode, which
-  // drags a marquee. Any other touch, or one that moves before the hold ends, scrolls the board as before.
+  // Slide node's end with it), fed the touch as mouse events; so does one on blank board, which drags a marquee (not
+  // with the Slide, Hidden or paste tool, whose press on blank board is their own), and released unmoved is a click
+  // there as a quick tap is. Any other touch, or one that moves before the hold ends, scrolls the board as before.
   const selectedNoteIdsRef = useRef(selectedNoteIdSet);
   selectedNoteIdsRef.current = selectedNoteIdSet;
-  const { multiSelectModeRef } = vm;
+  const blankHoldMarqueeRef = useRef(false);
+  blankHoldMarqueeRef.current = !(isToolArmed && (tool === "slide" || tool === "hidden" || tool === "paste"));
   useEffect(() => {
     const board = playfieldBoardRef.current as HTMLElement | null;
     if (!board) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pressed: { id: number; x: number; y: number } | null = null;
     let dragging = false;
+    let fromBlank = false;
+    let moved = false;
     let last = { x: 0, y: 0 };
-    const mouse = (type: "mousedown" | "mousemove" | "mouseup", x: number, y: number) => {
+    const mouse = (type: "mousedown" | "mousemove" | "mouseup" | "click", x: number, y: number) => {
       (document.elementFromPoint(x, y) ?? board).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true,
-        view: window, clientX: x, clientY: y, button: 0, buttons: type === "mouseup" ? 0 : 1 }));
+        view: window, clientX: x, clientY: y, button: 0, buttons: type === "mouseup" || type === "click" ? 0 : 1 }));
     };
     const release = () => { clearTimeout(timer); timer = undefined; pressed = null; };
     const tracked = (event: TouchEvent) => [...event.changedTouches].find(touch => touch.identifier === pressed?.id);
@@ -808,7 +812,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       const note = (event.target as Element | null)?.closest<HTMLElement>(".note-token.note-hitbox[data-note-id]");
       const onSelectedNote = Boolean(note?.dataset.noteId && selectedNoteIdsRef.current.has(note.dataset.noteId));
       const onBlank = !(event.target as Element | null)?.closest(".note-token");
-      if (!onSelectedNote && !(onBlank && multiSelectModeRef.current)) return;
+      if (!onSelectedNote && !(onBlank && blankHoldMarqueeRef.current)) return;
+      fromBlank = !onSelectedNote;
+      moved = false;
       const touch = event.touches[0]!;
       pressed = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
       timer = setTimeout(() => {
@@ -827,6 +833,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         // Not the board's own one-finger scroll (useEditorViewportZoom) either.
         event.preventDefault();
         event.stopPropagation();
+        if (Math.hypot(touch.clientX - last.x, touch.clientY - last.y) > TOUCH_DRAG_SLOP) moved = true;
+        if (!moved) return;
         last = { x: touch.clientX, y: touch.clientY };
         mouse("mousemove", last.x, last.y);
       } else if (pressed && Math.hypot(touch.clientX - pressed.x, touch.clientY - pressed.y) > TOUCH_DRAG_SLOP) {
@@ -840,6 +848,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         event.preventDefault();
         dragging = false;
         mouse("mouseup", last.x, last.y);
+        if (fromBlank && !moved) mouse("click", last.x, last.y);
       }
       release();
     };
@@ -854,7 +863,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       board.removeEventListener("touchend", end);
       board.removeEventListener("touchcancel", end);
     };
-  }, [boardWidth, isSkinReady, multiSelectModeRef, playfieldBoardRef]);
+  }, [boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
   const scaledScrollContentHeight = effectiveScrollContentHeight;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
