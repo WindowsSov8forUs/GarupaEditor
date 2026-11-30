@@ -784,10 +784,11 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   }, [boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
 
   // Touch: a press held still on a selected note turns into a drag, the mouse's (moving the selection, a Long's or a
-  // Slide node's end with it), fed the touch as mouse events; any other touch, or one that moves before the hold ends,
-  // scrolls the board as before.
+  // Slide node's end with it), fed the touch as mouse events; so does one on blank board in multi-select mode, which
+  // drags a marquee. Any other touch, or one that moves before the hold ends, scrolls the board as before.
   const selectedNoteIdsRef = useRef(selectedNoteIdSet);
   selectedNoteIdsRef.current = selectedNoteIdSet;
+  const { multiSelectModeRef } = vm;
   useEffect(() => {
     const board = playfieldBoardRef.current as HTMLElement | null;
     if (!board) return;
@@ -805,7 +806,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       release();
       if (dragging || event.touches.length !== 1) return;
       const note = (event.target as Element | null)?.closest<HTMLElement>(".note-token.note-hitbox[data-note-id]");
-      if (!note?.dataset.noteId || !selectedNoteIdsRef.current.has(note.dataset.noteId)) return;
+      const onSelectedNote = Boolean(note?.dataset.noteId && selectedNoteIdsRef.current.has(note.dataset.noteId));
+      const onBlank = !(event.target as Element | null)?.closest(".note-token");
+      if (!onSelectedNote && !(onBlank && multiSelectModeRef.current)) return;
       const touch = event.touches[0]!;
       pressed = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
       timer = setTimeout(() => {
@@ -851,7 +854,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       board.removeEventListener("touchend", end);
       board.removeEventListener("touchcancel", end);
     };
-  }, [boardWidth, isSkinReady, playfieldBoardRef]);
+  }, [boardWidth, isSkinReady, multiSelectModeRef, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
   const scaledScrollContentHeight = effectiveScrollContentHeight;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
