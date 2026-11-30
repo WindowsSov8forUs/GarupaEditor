@@ -5535,20 +5535,23 @@ function ChartEditorController() {
   const startupMediaReady = Object.entries(chartMediaResources).every(([key, ref]) =>
     ref === null || Boolean(chartMediaLease.urls[key as keyof typeof chartMediaLease.urls])
       || key in chartMediaLease.unavailable);
+  // A project always has its audio: none set, or its file unreadable, is asked for on entering the editor (the layout
+  // sends the user to 编辑信息, where it is required). The other media may be removed.
+  const projectAudioMissing = startupMediaReady && (chartMediaResources.bgm === null || "bgm" in chartMediaLease.unavailable);
   const reportedUnavailableMediaRef = useRef("");
   useEffect(() => {
-    const purposes = Object.keys(chartMediaLease.unavailable) as (keyof typeof chartMediaLease.unavailable)[];
+    const purposes = (Object.keys(chartMediaLease.unavailable) as (keyof typeof chartMediaLease.unavailable)[])
+      .filter((purpose): purpose is Exclude<typeof purpose, "bgm"> => purpose !== "bgm");
     const key = purposes.map(purpose => `${purpose}:${chartMediaResources[purpose]?.id ?? ""}`).sort().join("|");
     if (key === reportedUnavailableMediaRef.current) return;
     reportedUnavailableMediaRef.current = key;
     if (purposes.length === 0) return;
     appLog("warn", "editor.chart-media.unavailable", { unavailable: chartMediaLease.unavailable });
-    const names = { bgm: "音频", cover: "封面", mv: "MV", illustBackground: "自定义背景" } as const;
+    const names = { cover: "封面", mv: "MV", illustBackground: "自定义背景" } as const;
     showDialog(`工程的${purposes.map(purpose => names[purpose]).join("、")}文件无法读取，可能已丢失或损坏。\n`
       + "确定：从工程中移除，之后可在歌曲信息中重新导入。关闭：暂时保留。", "warning", { onConfirm: () => {
         setChartMediaResources(current => Object.freeze({ ...current,
           ...Object.fromEntries(purposes.map(purpose => [purpose, null])) }));
-        if (purposes.includes("bgm")) setAudioFileName("");
       } });
   }, [chartMediaLease.unavailable, chartMediaResources, showDialog]);
   useStartupReadiness("editor", settingsResourcesReady && !isSkinApplying && isSkinReady
@@ -6148,6 +6151,7 @@ function ChartEditorController() {
     } }), [applySongInformationEdit, clearSelection]);
   const layoutVm = useStableEvents({
         settingsResourcesReady,
+        projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
         jsonImportRef,
         bestdoriV2ImportRef,

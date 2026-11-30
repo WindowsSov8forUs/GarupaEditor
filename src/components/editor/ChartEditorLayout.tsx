@@ -477,6 +477,16 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     bestdoriSkinCatalogOptions?.resources[kind]?.[value] ?? null;
   const [pageStack, setPageStack] = useState<PageStack>(HOME_STACK);
   const page = topPage(pageStack);
+  // A project always has its audio: the editor, entered without one (none set, or its file unreadable), sends the
+  // user to 编辑信息 to import it, and asks again each time until there is one.
+  const askedForAudio = useRef(false);
+  useEffect(() => {
+    if (page !== "editor" || !vm.projectAudioMissing) { askedForAudio.current = false; return; }
+    if (askedForAudio.current) return;
+    askedForAudio.current = true;
+    vm.showDialog("工程没有可用的音频，请在编辑信息中导入音频。", "info", {
+      onConfirm: () => openSongEdit(false, stack => openDetailPage(stack, "songEdit")) });
+  }, [page, vm.projectAudioMissing]);
   const livePreparationOpen = page === "live";
   // Song select stays below live preparation: its sample and play session continue there.
   const musicSelectionOpen = pageStack.includes("search");
