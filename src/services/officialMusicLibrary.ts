@@ -238,6 +238,24 @@ export function bootstrapOfficialMusic(manager: ApplicationResourceManager, prog
 }
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
+/**
+ * A manager takes one provider per name for good, but each startup attempt (a retry after a failed or incomplete
+ * library included) builds its own around that attempt's state: the manager keeps one that hands every call to the
+ * latest attempt's.
+ */
+const catalogProviders = new WeakMap<ApplicationResourceManager, { current: ResourceCatalogProvider }>();
+function useCatalogProvider(manager: ApplicationResourceManager, provider: ResourceCatalogProvider): void {
+  const registered = catalogProviders.get(manager);
+  if (registered) { registered.current = provider; return; }
+  const slot = { current: provider };
+  catalogProviders.set(manager, slot);
+  accepted(manager.registerCatalogProvider({
+    provider: provider.provider,
+    refresh: previous => slot.current.refresh(previous),
+    validatePackageFiles: (descriptor, paths) => slot.current.validatePackageFiles!(descriptor, paths),
+    install: descriptor => slot.current.install(descriptor),
+  }));
+}
 async function initialize(manager: ApplicationResourceManager, progress: (ratio: number) => void): Promise<Initialized> {
   let previous: LibraryMetadata | undefined;
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
@@ -380,7 +398,7 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       }
     },
   };
-  accepted(manager.registerCatalogProvider(provider));
+  useCatalogProvider(manager, provider);
   accepted(manager.registerNetworkResource(metadataDescriptor));
   // Read an installed record without initiating an implicit network refresh.
   const cached = accepted(await manager.listResources({ provider: owner })).find(item => item.ref.id === metadataDescriptor.ref.id && item.files !== null);
