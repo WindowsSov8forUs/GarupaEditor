@@ -15,8 +15,6 @@ export function useOriginalSpecialSkinPreparation() {
       recipe.background.logicalResource, recipe.directional.noteLogicalResource,
       recipe.directional.effectLogicalResource, recipe.directional.seLogicalResource,
       recipe.background.route === "special" ? `${recipe.background.logicalResource}preview` : null]);
-    const catalog = await manager.prepareCatalog("bestdori");
-    if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
     const refs: Record<string, ResourceRef> = {};
     for (const resource of resources) {
       if (!resource) continue;
@@ -24,6 +22,8 @@ export function useOriginalSpecialSkinPreparation() {
       if (ref.status === "rejected") throw new Error(ref.failure.boundary);
       refs[resource] = ref.value;
     }
+    const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
+    if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
     const snapshot = await manager.createSnapshotFromRefs(refs);
     if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
     const lease = await manager.acquireSnapshot(snapshot.value.snapshotId);

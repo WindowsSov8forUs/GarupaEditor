@@ -5,7 +5,7 @@ import { OriginalTransferDialog } from "../components/OriginalTransferDialog";
 import { OriginalAuthoredDialog } from "../components/OriginalAuthoredDialog";
 import { OriginalPrefabModel, type OriginalPrefab } from "../components/originalPrefabModel";
 import menuDialog from "../data/title/originalTitleMenuDialog.json";
-import bestdoriIcon from "../assets/icons/bestdori.png?url&no-inline";
+import bestdoriIcon from "../assets/icons/bestdori.webp?url&no-inline";
 import { BuiltinResourcePresentationProvider } from "../resources/applicationResourceContext";
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
 import { useBestdoriAccount } from "./useBestdoriAccount";

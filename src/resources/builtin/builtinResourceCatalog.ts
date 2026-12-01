@@ -1,24 +1,24 @@
-import homeBackgroundTextUrl from "../../assets/game/menu-background/bg-text-home.png?url&no-inline";
-import homeDisplayButtonUrl from "../../assets/game/button-viewmode-edit.png?url&no-inline";
+import homeBackgroundTextUrl from "../../assets/game/menu-background/bg-text-home.webp?url&no-inline";
+import homeDisplayButtonUrl from "../../assets/game/button-viewmode-edit.webp?url&no-inline";
 import defaultDisplayImageUrl from "../../assets/game/default-display-kasumi-9th.png?url&no-inline";
-import chartEditorIconUrl from "../../assets/icon-chart-editor.png?url&no-inline";
-import playChartIconUrl from "../../assets/game/icon-play-chart.png?url&no-inline";
-import importChartIconUrl from "../../assets/game/icon-import-chart.png?url&no-inline";
-import searchChartIconUrl from "../../assets/game/icon-search-chart.png?url&no-inline";
-import menuBackground0Url from "../../assets/game/menu-background/normal-normalBG.png?url&no-inline";
-import menuBackground1Url from "../../assets/game/menu-background/normal-bg_object_big.png?url&no-inline";
-import menuBackground2Url from "../../assets/game/menu-background/normal-bg_object_small.png?url&no-inline";
-import menuBackground3Url from "../../assets/game/menu-background/bg-common-common.png?url&no-inline";
-import menuBackground4Url from "../../assets/game/menu-background/bg-common-rehearsal.png?url&no-inline";
-import menuBackground5Url from "../../assets/game/menu-background/bg-text-rehearsal.png?url&no-inline";
-import fieldBandLogo1Url from "../../assets/game/field-band-logos/001-logoS.png?url&no-inline";
-import fieldBandLogo2Url from "../../assets/game/field-band-logos/002-logoS.png?url&no-inline";
-import fieldBandLogo4Url from "../../assets/game/field-band-logos/004-logoS.png?url&no-inline";
-import fieldBandLogo5Url from "../../assets/game/field-band-logos/005-logoS.png?url&no-inline";
-import fieldBandLogo3Url from "../../assets/game/field-band-logos/003-logoS.png?url&no-inline";
-import fieldBandLogo21Url from "../../assets/game/field-band-logos/021-logoS.png?url&no-inline";
-import fieldBandLogo18Url from "../../assets/game/field-band-logos/018-logoS.png?url&no-inline";
-import fieldBandLogo45Url from "../../assets/game/field-band-logos/045-logoS.png?url&no-inline";
+import chartEditorIconUrl from "../../assets/icon-chart-editor.webp?url&no-inline";
+import playChartIconUrl from "../../assets/game/icon-play-chart.webp?url&no-inline";
+import importChartIconUrl from "../../assets/game/icon-import-chart.webp?url&no-inline";
+import searchChartIconUrl from "../../assets/game/icon-search-chart.webp?url&no-inline";
+import menuBackground0Url from "../../assets/game/menu-background/normal-normalBG.webp?url&no-inline";
+import menuBackground1Url from "../../assets/game/menu-background/normal-bg_object_big.webp?url&no-inline";
+import menuBackground2Url from "../../assets/game/menu-background/normal-bg_object_small.webp?url&no-inline";
+import menuBackground3Url from "../../assets/game/menu-background/bg-common-common.webp?url&no-inline";
+import menuBackground4Url from "../../assets/game/menu-background/bg-common-rehearsal.webp?url&no-inline";
+import menuBackground5Url from "../../assets/game/menu-background/bg-text-rehearsal.webp?url&no-inline";
+import fieldBandLogo1Url from "../../assets/game/field-band-logos/001-logoS.webp?url&no-inline";
+import fieldBandLogo2Url from "../../assets/game/field-band-logos/002-logoS.webp?url&no-inline";
+import fieldBandLogo4Url from "../../assets/game/field-band-logos/004-logoS.webp?url&no-inline";
+import fieldBandLogo5Url from "../../assets/game/field-band-logos/005-logoS.webp?url&no-inline";
+import fieldBandLogo3Url from "../../assets/game/field-band-logos/003-logoS.webp?url&no-inline";
+import fieldBandLogo21Url from "../../assets/game/field-band-logos/021-logoS.webp?url&no-inline";
+import fieldBandLogo18Url from "../../assets/game/field-band-logos/018-logoS.webp?url&no-inline";
+import fieldBandLogo45Url from "../../assets/game/field-band-logos/045-logoS.webp?url&no-inline";
 import applyActionUrl from "../../assets/icons/apply-action.svg?url&no-inline";
 import backArrowUrl from "../../assets/icons/back-arrow.svg?url&no-inline";
 import clearActionUrl from "../../assets/icons/clear-action.svg?url&no-inline";
@@ -39,37 +39,37 @@ import redoActionUrl from "../../assets/icons/redo-action.svg?url&no-inline";
 import clipboardUrl from "../../assets/icons/clipboard.svg?url&no-inline";
 import editorPlayUrl from "../../assets/icons/editor-play.svg?url&no-inline";
 import editorPauseUrl from "../../assets/icons/editor-pause.svg?url&no-inline";
-import bestdoriIconUrl from "../../assets/icons/bestdori.png?url&no-inline";
+import bestdoriIconUrl from "../../assets/icons/bestdori.webp?url&no-inline";
 import chartUiPrimaryFontUrl from "../../assets/fonts/TTShinGoM.ttf?url&no-inline";
 import chartUiFallbackFontUrl from "../../assets/fonts/GB18030.ttf?url&no-inline";
 import defaultCoverUrl from "../../assets/default-cover.png?url&no-inline";
-import applicationBackgroundUrl from "../../assets/live.png?url&no-inline";
-import backgroundTextUrl from "../../assets/game/menu-background/bg-text-live.png?url&no-inline";
-import backgroundEditorTextUrl from "../../assets/game/menu-background/bg-text-editor.png?url&no-inline";
-import backgroundFastUrl from "../../assets/game/menu-background/animationbg-common-bg_object_big.png?url&no-inline";
-import backgroundSlowUrl from "../../assets/game/menu-background/animationbg-common-bg_object_small.png?url&no-inline";
-import loadingBackgroundUrl from "../../assets/game/loading/background.png?url&no-inline";
-import loadingFrameUrl from "../../assets/game/loading/bg_base_r12.png?url&no-inline";
-import loadingCaptionUrl from "../../assets/game/loading/bg_dialog_caption.png?url&no-inline";
-import loadingPatternUrl from "../../assets/game/loading/frame_back.png?url&no-inline";
-import loadingLabelUrl from "../../assets/game/loading/nowloading.png?url&no-inline";
-import loadingGuitarUrl from "../../assets/game/loading/icon_guitar.png?url&no-inline";
-import loadingOnpu1Url from "../../assets/game/loading/icon_onpu1.png?url&no-inline";
-import loadingOnpu2Url from "../../assets/game/loading/icon_onpu2.png?url&no-inline";
-import loadingShadowUrl from "../../assets/game/loading/onpu_shadow.png?url&no-inline";
-import uiCommonUrl from "../../assets/game/atlas/bms/ui/uicommon/ui-common.png?url&no-inline";
-import menuAtlasUrl from "../../assets/game/atlas/menu/menu-atlas.png?url&no-inline";
+import applicationBackgroundUrl from "../../assets/live.webp?url&no-inline";
+import backgroundTextUrl from "../../assets/game/menu-background/bg-text-live.webp?url&no-inline";
+import backgroundEditorTextUrl from "../../assets/game/menu-background/bg-text-editor.webp?url&no-inline";
+import backgroundFastUrl from "../../assets/game/menu-background/animationbg-common-bg_object_big.webp?url&no-inline";
+import backgroundSlowUrl from "../../assets/game/menu-background/animationbg-common-bg_object_small.webp?url&no-inline";
+import loadingBackgroundUrl from "../../assets/game/loading/background.webp?url&no-inline";
+import loadingFrameUrl from "../../assets/game/loading/bg_base_r12.webp?url&no-inline";
+import loadingCaptionUrl from "../../assets/game/loading/bg_dialog_caption.webp?url&no-inline";
+import loadingPatternUrl from "../../assets/game/loading/frame_back.webp?url&no-inline";
+import loadingLabelUrl from "../../assets/game/loading/nowloading.webp?url&no-inline";
+import loadingGuitarUrl from "../../assets/game/loading/icon_guitar.webp?url&no-inline";
+import loadingOnpu1Url from "../../assets/game/loading/icon_onpu1.webp?url&no-inline";
+import loadingOnpu2Url from "../../assets/game/loading/icon_onpu2.webp?url&no-inline";
+import loadingShadowUrl from "../../assets/game/loading/onpu_shadow.webp?url&no-inline";
+import uiCommonUrl from "../../assets/game/atlas/bms/ui/uicommon/ui-common.webp?url&no-inline";
+import menuAtlasUrl from "../../assets/game/atlas/menu/menu-atlas.webp?url&no-inline";
 import menuChineseAtlasUrl from "../../assets/game/atlas/menu/menu-atlas-cn.png?url&no-inline";
 import commonChineseAtlasUrl from "../../assets/game/atlas/menu/ui-common-cn.png?url&no-inline";
-import skinPreviewBackgroundUrl from "../../assets/game/menu-preview/default-background.png?url&no-inline";
-import guideImage0 from "../../assets/game/settings-guides/tutorial_sudden_plus1.png?url&no-inline";
-import guideImage1 from "../../assets/game/settings-guides/tutorial_sudden_plus2.png?url&no-inline";
-import guideImage2 from "../../assets/game/settings-guides/tutorial_timing_music1.png?url&no-inline";
-import guideImage3 from "../../assets/game/settings-guides/tutorial_timing_music2.png?url&no-inline";
-import guideImage4 from "../../assets/game/settings-guides/tutorial_timing_judge1.png?url&no-inline";
-import guideImage5 from "../../assets/game/settings-guides/tutorial_timing_judge2.png?url&no-inline";
+import skinPreviewBackgroundUrl from "../../assets/game/menu-preview/default-background.webp?url&no-inline";
+import guideImage0 from "../../assets/game/settings-guides/tutorial_sudden_plus1.webp?url&no-inline";
+import guideImage1 from "../../assets/game/settings-guides/tutorial_sudden_plus2.webp?url&no-inline";
+import guideImage2 from "../../assets/game/settings-guides/tutorial_timing_music1.webp?url&no-inline";
+import guideImage3 from "../../assets/game/settings-guides/tutorial_timing_music2.webp?url&no-inline";
+import guideImage4 from "../../assets/game/settings-guides/tutorial_timing_judge1.webp?url&no-inline";
+import guideImage5 from "../../assets/game/settings-guides/tutorial_timing_judge2.webp?url&no-inline";
 import manifestJson from "./builtinResourceManifest.json";
-import spotAtlasUrl from "../../assets/game/atlas/menu/spot-atlas.png?url&no-inline";
+import spotAtlasUrl from "../../assets/game/atlas/menu/spot-atlas.webp?url&no-inline";
 import type { ApplicationResourceManager } from "../applicationResourceManager";
 import {
   resourceAccepted,
@@ -97,47 +97,47 @@ interface BuiltinDefinition {
 }
 
 const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
-  Object.freeze({ slot: "ui.spot-atlas", id: "builtin/ui/spot-atlas", path: "game/atlas/menu/spot-atlas.png",
-    title: "Original preparation SpotAtlas", kind: "image", mediaType: "image/png", url: spotAtlasUrl }),
+  Object.freeze({ slot: "ui.spot-atlas", id: "builtin/ui/spot-atlas", path: "game/atlas/menu/spot-atlas.webp",
+    title: "Original preparation SpotAtlas", kind: "image", mediaType: "image/webp", url: spotAtlasUrl }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_sudden_plus1", id: "builtin/ui/settings-guide/tutorial_sudden_plus1",
-    path: "game/settings-guides/tutorial_sudden_plus1.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage0 }),
+    path: "game/settings-guides/tutorial_sudden_plus1.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage0 }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_sudden_plus2", id: "builtin/ui/settings-guide/tutorial_sudden_plus2",
-    path: "game/settings-guides/tutorial_sudden_plus2.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage1 }),
+    path: "game/settings-guides/tutorial_sudden_plus2.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage1 }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_timing_music1", id: "builtin/ui/settings-guide/tutorial_timing_music1",
-    path: "game/settings-guides/tutorial_timing_music1.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage2 }),
+    path: "game/settings-guides/tutorial_timing_music1.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage2 }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_timing_music2", id: "builtin/ui/settings-guide/tutorial_timing_music2",
-    path: "game/settings-guides/tutorial_timing_music2.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage3 }),
+    path: "game/settings-guides/tutorial_timing_music2.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage3 }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_timing_judge1", id: "builtin/ui/settings-guide/tutorial_timing_judge1",
-    path: "game/settings-guides/tutorial_timing_judge1.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage4 }),
+    path: "game/settings-guides/tutorial_timing_judge1.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage4 }),
   Object.freeze({ slot: "ui.settings-guide.tutorial_timing_judge2", id: "builtin/ui/settings-guide/tutorial_timing_judge2",
-    path: "game/settings-guides/tutorial_timing_judge2.png", title: "Original settings guide", kind: "image", mediaType: "image/png", url: guideImage5 }),
+    path: "game/settings-guides/tutorial_timing_judge2.webp", title: "Original settings guide", kind: "image", mediaType: "image/webp", url: guideImage5 }),
   Object.freeze({ slot: "ui.skin-preview-background", id: "builtin/ui/skin-preview-background",
-    path: "game/menu-preview/default-background.png", title: "Original SkinPreview background",
-    kind: "image", mediaType: "image/png", url: skinPreviewBackgroundUrl }),
+    path: "game/menu-preview/default-background.webp", title: "Original SkinPreview background",
+    kind: "image", mediaType: "image/webp", url: skinPreviewBackgroundUrl }),
   Object.freeze({ slot: "ui.menu-cn-atlas", id: "builtin/ui/menu-cn-atlas", path: "game/atlas/menu/menu-atlas-cn.png", title: "Mainland menu UI atlas", kind: "image", mediaType: "image/png", url: menuChineseAtlasUrl }),
   Object.freeze({ slot: "ui.common-cn-atlas", id: "builtin/ui/common-cn-atlas", path: "game/atlas/menu/ui-common-cn.png", title: "Mainland common UI atlas", kind: "image", mediaType: "image/png", url: commonChineseAtlasUrl }),
-  Object.freeze({ slot: "ui.field-band-logo.001", id: "builtin/ui/field-band-logo/001", path: "game/field-band-logos/001-logoS.png", title: "Original band 1 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo1Url }),
-  Object.freeze({ slot: "ui.field-band-logo.002", id: "builtin/ui/field-band-logo/002", path: "game/field-band-logos/002-logoS.png", title: "Original band 2 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo2Url }),
-  Object.freeze({ slot: "ui.field-band-logo.004", id: "builtin/ui/field-band-logo/004", path: "game/field-band-logos/004-logoS.png", title: "Original band 4 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo4Url }),
-  Object.freeze({ slot: "ui.field-band-logo.005", id: "builtin/ui/field-band-logo/005", path: "game/field-band-logos/005-logoS.png", title: "Original band 5 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo5Url }),
-  Object.freeze({ slot: "ui.field-band-logo.003", id: "builtin/ui/field-band-logo/003", path: "game/field-band-logos/003-logoS.png", title: "Original band 3 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo3Url }),
-  Object.freeze({ slot: "ui.field-band-logo.021", id: "builtin/ui/field-band-logo/021", path: "game/field-band-logos/021-logoS.png", title: "Original band 21 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo21Url }),
-  Object.freeze({ slot: "ui.field-band-logo.018", id: "builtin/ui/field-band-logo/018", path: "game/field-band-logos/018-logoS.png", title: "Original band 18 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo18Url }),
-  Object.freeze({ slot: "ui.field-band-logo.045", id: "builtin/ui/field-band-logo/045", path: "game/field-band-logos/045-logoS.png", title: "Original band 45 logo", kind: "image", mediaType: "image/png", url: fieldBandLogo45Url }),
-  Object.freeze({ slot: "ui.menu-atlas", id: "builtin/ui/menu-atlas", path: "game/atlas/menu/menu-atlas.png", title: "Original menu UI atlas", kind: "image", mediaType: "image/png", url: menuAtlasUrl }),
-  Object.freeze({ slot: "ui.common-atlas", id: "builtin/ui/common-atlas", path: "game/atlas/bms/ui/uicommon/ui-common.png", title: "Common UI atlas", kind: "image", mediaType: "image/png", url: uiCommonUrl }),
-  Object.freeze({ slot: "ui.loading.frame", id: "builtin/ui/loading/frame", path: "game/loading/bg_base_r12.png", title: "Loading frame", kind: "image", mediaType: "image/png", url: loadingFrameUrl }),
-  Object.freeze({ slot: "ui.loading.caption", id: "builtin/ui/loading/caption", path: "game/loading/bg_dialog_caption.png", title: "Loading caption", kind: "image", mediaType: "image/png", url: loadingCaptionUrl }),
-  Object.freeze({ slot: "ui.loading.pattern", id: "builtin/ui/loading/pattern", path: "game/loading/frame_back.png", title: "Loading pattern", kind: "image", mediaType: "image/png", url: loadingPatternUrl }),
-  Object.freeze({ slot: "ui.loading.label", id: "builtin/ui/loading/label", path: "game/loading/nowloading.png", title: "Loading label", kind: "image", mediaType: "image/png", url: loadingLabelUrl }),
-  Object.freeze({ slot: "ui.loading.guitar", id: "builtin/ui/loading/guitar", path: "game/loading/icon_guitar.png", title: "Loading guitar", kind: "image", mediaType: "image/png", url: loadingGuitarUrl }),
-  Object.freeze({ slot: "ui.loading.onpu1", id: "builtin/ui/loading/onpu1", path: "game/loading/icon_onpu1.png", title: "Loading note 1", kind: "image", mediaType: "image/png", url: loadingOnpu1Url }),
-  Object.freeze({ slot: "ui.loading.onpu2", id: "builtin/ui/loading/onpu2", path: "game/loading/icon_onpu2.png", title: "Loading note 2", kind: "image", mediaType: "image/png", url: loadingOnpu2Url }),
-  Object.freeze({ slot: "ui.loading.shadow", id: "builtin/ui/loading/shadow", path: "game/loading/onpu_shadow.png", title: "Loading shadow", kind: "image", mediaType: "image/png", url: loadingShadowUrl }),
+  Object.freeze({ slot: "ui.field-band-logo.001", id: "builtin/ui/field-band-logo/001", path: "game/field-band-logos/001-logoS.webp", title: "Original band 1 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo1Url }),
+  Object.freeze({ slot: "ui.field-band-logo.002", id: "builtin/ui/field-band-logo/002", path: "game/field-band-logos/002-logoS.webp", title: "Original band 2 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo2Url }),
+  Object.freeze({ slot: "ui.field-band-logo.004", id: "builtin/ui/field-band-logo/004", path: "game/field-band-logos/004-logoS.webp", title: "Original band 4 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo4Url }),
+  Object.freeze({ slot: "ui.field-band-logo.005", id: "builtin/ui/field-band-logo/005", path: "game/field-band-logos/005-logoS.webp", title: "Original band 5 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo5Url }),
+  Object.freeze({ slot: "ui.field-band-logo.003", id: "builtin/ui/field-band-logo/003", path: "game/field-band-logos/003-logoS.webp", title: "Original band 3 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo3Url }),
+  Object.freeze({ slot: "ui.field-band-logo.021", id: "builtin/ui/field-band-logo/021", path: "game/field-band-logos/021-logoS.webp", title: "Original band 21 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo21Url }),
+  Object.freeze({ slot: "ui.field-band-logo.018", id: "builtin/ui/field-band-logo/018", path: "game/field-band-logos/018-logoS.webp", title: "Original band 18 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo18Url }),
+  Object.freeze({ slot: "ui.field-band-logo.045", id: "builtin/ui/field-band-logo/045", path: "game/field-band-logos/045-logoS.webp", title: "Original band 45 logo", kind: "image", mediaType: "image/webp", url: fieldBandLogo45Url }),
+  Object.freeze({ slot: "ui.menu-atlas", id: "builtin/ui/menu-atlas", path: "game/atlas/menu/menu-atlas.webp", title: "Original menu UI atlas", kind: "image", mediaType: "image/webp", url: menuAtlasUrl }),
+  Object.freeze({ slot: "ui.common-atlas", id: "builtin/ui/common-atlas", path: "game/atlas/bms/ui/uicommon/ui-common.webp", title: "Common UI atlas", kind: "image", mediaType: "image/webp", url: uiCommonUrl }),
+  Object.freeze({ slot: "ui.loading.frame", id: "builtin/ui/loading/frame", path: "game/loading/bg_base_r12.webp", title: "Loading frame", kind: "image", mediaType: "image/webp", url: loadingFrameUrl }),
+  Object.freeze({ slot: "ui.loading.caption", id: "builtin/ui/loading/caption", path: "game/loading/bg_dialog_caption.webp", title: "Loading caption", kind: "image", mediaType: "image/webp", url: loadingCaptionUrl }),
+  Object.freeze({ slot: "ui.loading.pattern", id: "builtin/ui/loading/pattern", path: "game/loading/frame_back.webp", title: "Loading pattern", kind: "image", mediaType: "image/webp", url: loadingPatternUrl }),
+  Object.freeze({ slot: "ui.loading.label", id: "builtin/ui/loading/label", path: "game/loading/nowloading.webp", title: "Loading label", kind: "image", mediaType: "image/webp", url: loadingLabelUrl }),
+  Object.freeze({ slot: "ui.loading.guitar", id: "builtin/ui/loading/guitar", path: "game/loading/icon_guitar.webp", title: "Loading guitar", kind: "image", mediaType: "image/webp", url: loadingGuitarUrl }),
+  Object.freeze({ slot: "ui.loading.onpu1", id: "builtin/ui/loading/onpu1", path: "game/loading/icon_onpu1.webp", title: "Loading note 1", kind: "image", mediaType: "image/webp", url: loadingOnpu1Url }),
+  Object.freeze({ slot: "ui.loading.onpu2", id: "builtin/ui/loading/onpu2", path: "game/loading/icon_onpu2.webp", title: "Loading note 2", kind: "image", mediaType: "image/webp", url: loadingOnpu2Url }),
+  Object.freeze({ slot: "ui.loading.shadow", id: "builtin/ui/loading/shadow", path: "game/loading/onpu_shadow.webp", title: "Loading shadow", kind: "image", mediaType: "image/webp", url: loadingShadowUrl }),
   Object.freeze({
     slot: "ui.loading-background", id: "builtin/ui/loading-background",
-    path: "game/loading/background.png", title: "Loading background",
-    kind: "image", mediaType: "image/png", url: loadingBackgroundUrl,
+    path: "game/loading/background.webp", title: "Loading background",
+    kind: "image", mediaType: "image/webp", url: loadingBackgroundUrl,
   }),
   icon("ui.icon.apply-action", "builtin/ui/icon/apply-action", "icons/apply-action.svg", "Apply", applyActionUrl),
   icon("ui.icon.back-arrow", "builtin/ui/icon/back-arrow", "icons/back-arrow.svg", "Back", backArrowUrl),
@@ -160,8 +160,8 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
   icon("ui.icon.editor-play", "builtin/ui/icon/editor-play", "icons/editor-play.svg", "Editor play", editorPlayUrl),
   icon("ui.icon.editor-pause", "builtin/ui/icon/editor-pause", "icons/editor-pause.svg", "Editor pause", editorPauseUrl),
   // bestdori.com's own icon (its /thumb.png), for the menu's Bestdori 账号.
-  Object.freeze({ slot: "ui.icon.bestdori", id: "builtin/ui/icon/bestdori", path: "icons/bestdori.png",
-    title: "Bestdori", kind: "image", mediaType: "image/png", url: bestdoriIconUrl }),
+  Object.freeze({ slot: "ui.icon.bestdori", id: "builtin/ui/icon/bestdori", path: "icons/bestdori.webp",
+    title: "Bestdori", kind: "image", mediaType: "image/webp", url: bestdoriIconUrl }),
   Object.freeze({
     slot: "ui.font.chart-ui-primary",
     id: "builtin/ui/font/chart-ui-primary",
@@ -192,46 +192,46 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
   Object.freeze({
     slot: "ui.application-background.normal",
     id: "builtin/ui/application-background/normal",
-    path: "game/menu-background/normal-normalBG.png",
-    title: "Menu background normal", kind: "image", mediaType: "image/png", url: menuBackground0Url,
+    path: "game/menu-background/normal-normalBG.webp",
+    title: "Menu background normal", kind: "image", mediaType: "image/webp", url: menuBackground0Url,
   }),
   Object.freeze({
     slot: "ui.application-background.normal-fast",
     id: "builtin/ui/application-background/normal-fast",
-    path: "game/menu-background/normal-bg_object_big.png",
-    title: "Menu background normal-fast", kind: "image", mediaType: "image/png", url: menuBackground1Url,
+    path: "game/menu-background/normal-bg_object_big.webp",
+    title: "Menu background normal-fast", kind: "image", mediaType: "image/webp", url: menuBackground1Url,
   }),
   Object.freeze({
     slot: "ui.application-background.normal-slow",
     id: "builtin/ui/application-background/normal-slow",
-    path: "game/menu-background/normal-bg_object_small.png",
-    title: "Menu background normal-slow", kind: "image", mediaType: "image/png", url: menuBackground2Url,
+    path: "game/menu-background/normal-bg_object_small.webp",
+    title: "Menu background normal-slow", kind: "image", mediaType: "image/webp", url: menuBackground2Url,
   }),
   Object.freeze({
     slot: "ui.application-background.profile",
     id: "builtin/ui/application-background/profile",
-    path: "game/menu-background/bg-common-common.png",
-    title: "Menu background profile", kind: "image", mediaType: "image/png", url: menuBackground3Url,
+    path: "game/menu-background/bg-common-common.webp",
+    title: "Menu background profile", kind: "image", mediaType: "image/webp", url: menuBackground3Url,
   }),
   Object.freeze({
     slot: "ui.application-background.rehearsal",
     id: "builtin/ui/application-background/rehearsal",
-    path: "game/menu-background/bg-common-rehearsal.png",
-    title: "Menu background rehearsal", kind: "image", mediaType: "image/png", url: menuBackground4Url,
+    path: "game/menu-background/bg-common-rehearsal.webp",
+    title: "Menu background rehearsal", kind: "image", mediaType: "image/webp", url: menuBackground4Url,
   }),
   Object.freeze({
     slot: "ui.application-background.rehearsal-text",
     id: "builtin/ui/application-background/rehearsal-text",
-    path: "game/menu-background/bg-text-rehearsal.png",
-    title: "Menu background rehearsal-text", kind: "image", mediaType: "image/png", url: menuBackground5Url,
+    path: "game/menu-background/bg-text-rehearsal.webp",
+    title: "Menu background rehearsal-text", kind: "image", mediaType: "image/webp", url: menuBackground5Url,
   }),
   Object.freeze({
     slot: "ui.home.display-button",
     id: "builtin/ui/home/display-button",
-    path: "game/button-viewmode-edit.png",
+    path: "game/button-viewmode-edit.webp",
     title: "Home display edit button",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: homeDisplayButtonUrl,
   }),
   // The 9th anniversary title scene's Kasumi (08_kasumi_01_base, texture 33 of src/assets/game/title), unscaled,
@@ -247,76 +247,76 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
   Object.freeze({
     slot: "ui.live-selection.play-chart",
     id: "builtin/ui/live-selection/play-chart",
-    path: "game/icon-play-chart.png",
-    title: "Play chart icon extracted from original live button", kind: "image", mediaType: "image/png", url: playChartIconUrl,
+    path: "game/icon-play-chart.webp",
+    title: "Play chart icon extracted from original live button", kind: "image", mediaType: "image/webp", url: playChartIconUrl,
   }),
   Object.freeze({
     slot: "ui.live-selection.import-chart",
     id: "builtin/ui/live-selection/import-chart",
-    path: "game/icon-import-chart.png",
-    title: "谱面导入图标", kind: "image", mediaType: "image/png", url: importChartIconUrl,
+    path: "game/icon-import-chart.webp",
+    title: "谱面导入图标", kind: "image", mediaType: "image/webp", url: importChartIconUrl,
   }),
   Object.freeze({
     slot: "ui.live-selection.search-chart",
     id: "builtin/ui/live-selection/search-chart",
-    path: "game/icon-search-chart.png",
-    title: "谱面搜索图标", kind: "image", mediaType: "image/png", url: searchChartIconUrl,
+    path: "game/icon-search-chart.webp",
+    title: "谱面搜索图标", kind: "image", mediaType: "image/webp", url: searchChartIconUrl,
   }),
   Object.freeze({
     slot: "ui.live-selection.chart-editor",
     id: "builtin/ui/live-selection/chart-editor",
-    path: "icon-chart-editor.png",
-    title: "Chart editor selection icon", kind: "image", mediaType: "image/png", url: chartEditorIconUrl,
+    path: "icon-chart-editor.webp",
+    title: "Chart editor selection icon", kind: "image", mediaType: "image/webp", url: chartEditorIconUrl,
   }),
   Object.freeze({
     slot: "ui.application-background",
     id: "builtin/ui/application-background",
-    path: "live.png",
+    path: "live.webp",
     title: "Application background",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: applicationBackgroundUrl,
   }),
   Object.freeze({
     slot: "ui.application-background.home-text",
     id: "builtin/ui/application-background/home-text",
-    path: "game/menu-background/bg-text-home.png",
-    title: "Home background text", kind: "image", mediaType: "image/png", url: homeBackgroundTextUrl,
+    path: "game/menu-background/bg-text-home.webp",
+    title: "Home background text", kind: "image", mediaType: "image/webp", url: homeBackgroundTextUrl,
   }),
   Object.freeze({
     slot: "ui.application-background.editor-text",
     id: "builtin/ui/application-background/editor-text",
-    path: "game/menu-background/bg-text-editor.png",
+    path: "game/menu-background/bg-text-editor.webp",
     title: "Editor background text",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: backgroundEditorTextUrl,
   }),
   Object.freeze({
     slot: "ui.application-background.text",
     id: "builtin/ui/application-background/text",
-    path: "game/menu-background/bg-text-live.png",
+    path: "game/menu-background/bg-text-live.webp",
     title: "Application background text",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: backgroundTextUrl,
   }),
   Object.freeze({
     slot: "ui.application-background.fast",
     id: "builtin/ui/application-background/fast",
-    path: "game/menu-background/animationbg-common-bg_object_big.png",
+    path: "game/menu-background/animationbg-common-bg_object_big.webp",
     title: "Application background fast",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: backgroundFastUrl,
   }),
   Object.freeze({
     slot: "ui.application-background.slow",
     id: "builtin/ui/application-background/slow",
-    path: "game/menu-background/animationbg-common-bg_object_small.png",
+    path: "game/menu-background/animationbg-common-bg_object_small.webp",
     title: "Application background slow",
     kind: "image",
-    mediaType: "image/png",
+    mediaType: "image/webp",
     url: backgroundSlowUrl,
   }),
 ]);

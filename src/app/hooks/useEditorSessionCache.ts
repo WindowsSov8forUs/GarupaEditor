@@ -159,6 +159,7 @@ export function useEditorSessionCache(params: any) {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    unloadedSavedSkinSelection,
     windowPresetId,
     playbackWindowPresetId,
     playbackFps,
@@ -696,7 +697,7 @@ export function useEditorSessionCache(params: any) {
               return { type, data } as BestdoriPostTag;
             })
             .filter((item: BestdoriPostTag | null): item is BestdoriPostTag => item !== null);
-          const normalizedSkinSelection = normalizeSkinSelection(skinSelection);
+          const normalizedSkinSelection = normalizeSkinSelection(unloadedSavedSkinSelection ?? skinSelection);
 
           const settingsCore: Omit<SettingsSnapshotV1, "savedAt"> = {
             schemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -745,6 +746,7 @@ export function useEditorSessionCache(params: any) {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    unloadedSavedSkinSelection,
     normalizeSkinSelection,
     showDialog,
   ]);

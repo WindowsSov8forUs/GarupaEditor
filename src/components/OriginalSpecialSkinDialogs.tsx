@@ -41,16 +41,20 @@ function useThumbnails(enabled: boolean, onError?: (message: string) => void) {
     let active = true, finished = false, lease: ResourceConsumerLease | undefined;
     const release = () => { const owner = lease; lease = undefined; if (owner) void owner.release().catch(console.error); };
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
-      if (!active) return;
       const refs: Record<string, ResourceRef> = {};
       for (const server of ["jp", "cn"] as const) {
-        const registered = manager.registerNetworkResource(limitedSkinThumbnailDescriptor(server, catalog.value.observedAt));
-        if (registered.status === "rejected") throw new Error(registered.failure.boundary);
         const ref = createResourceRef(`bestdori/${server}/${profile.consumers.limitedThumbnail.bundle}`);
         if (ref.status === "rejected") throw new Error(ref.failure.boundary);
         refs[server] = ref.value;
+      }
+      const catalogReady = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
+      if (catalogReady.status === "rejected") throw new Error(catalogReady.failure.boundary);
+      if (!active) return;
+      const cachedCatalog = await manager.loadCachedCatalog("bestdori");
+      const observedAt = cachedCatalog.status === "accepted" ? cachedCatalog.value?.observedAt ?? null : null;
+      for (const server of ["jp", "cn"] as const) {
+        const registered = manager.registerNetworkResource(limitedSkinThumbnailDescriptor(server, observedAt));
+        if (registered.status === "rejected") throw new Error(registered.failure.boundary);
       }
       const acquire = async () => {
         const snapshot = await manager.createSnapshotFromRefs(refs);

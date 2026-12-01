@@ -1,12 +1,25 @@
 import type { ApplicationResourceManager } from "../resources/applicationResourceManager";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { bootstrapApplicationResources } from "../resources/applicationResources";
-import { preloadSkinResources } from "../resources/preloadSkinResources";
-import { bootstrapOfficialMusic } from "../services/officialMusicLibrary";
+import { simulatorBuiltinResourceRef } from "../resources/builtin/simulatorBuiltinResourceCatalog";
+import { restoreCachedOfficialMusic } from "../services/officialMusicLibrary";
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
 import { preloadApplicationRoutes } from "../App";
 
-/** Startup owns these operations; pages consume their already-prepared results. */
+const STARTUP_DEFAULT_SKIN_RESOURCES = [
+  "ingameskin/noteskin/skin00",
+  "ingameskin/noteskin/skin00sample",
+  "ingameskin/noteskin/directionalflickskin00",
+  "ingameskin/noteskin/directionalflickskin00sample",
+  "ingameskin/fieldskin/skin00",
+  "ingameskin/judgeskin/skin00",
+  "ingameskin/bgskin/skin00",
+  "sound/tapseskin/skin00",
+  "sound/tapseskin/directionalflickskin00",
+  "sound/common",
+] as const;
+
+/** Startup owns local-only preparation; remote catalogs, extra skins and official masters load on demand. */
 export async function prepareApplication(progress: (ratio: number) => void, onManager?: (manager: ApplicationResourceManager) => void) {
   const finish = startOperation("application.startup.prepare");
   try {
@@ -22,7 +35,7 @@ async function prepare(progress: (ratio: number) => void, onManager?: (manager: 
   const manager = result.value;
   onManager?.(manager);
   const fractions = [0, 0, 0];
-  const weights = [0.4, 0.35, 0.1];
+  const weights = [0.2, 0.35, 0.3];
   const report = (stage: number, fraction: number) => {
     fractions[stage] = Math.max(fractions[stage]!, Math.min(1, Math.max(0, fraction)));
     progress(0.05 + fractions.reduce((sum, value, index) => sum + value * weights[index]!, 0));
@@ -33,15 +46,21 @@ async function prepare(progress: (ratio: number) => void, onManager?: (manager: 
     try { const value = await action(); finish(); return value; }
     catch (error) { finish(error); throw error; }
   };
-  // Only skins depend on the Bestdori catalog. Local presentation and the
-  // official library can prepare independently; drain all branches on failure
-  // before allowing a retry to start another preparation attempt.
+  // Startup must succeed completely offline: restore local caches and verify
+  // builtin default skin assets without issuing any network requests.
   const results = await Promise.allSettled([
-    stage("official-library", () => bootstrapOfficialMusic(manager, ratio => report(0, ratio))),
+    stage("official-library", () => restoreCachedOfficialMusic(manager, ratio => report(0, ratio))),
     stage("skins", async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
-      return preloadSkinResources(manager, (done, total) => report(1, total ? done / total : 1));
+      await manager.loadCachedCatalog("bestdori");
+      let completed = 0;
+      const total = STARTUP_DEFAULT_SKIN_RESOURCES.length;
+      for (const logical of STARTUP_DEFAULT_SKIN_RESOURCES) {
+        const ref = simulatorBuiltinResourceRef(logical);
+        if (ref.status === "rejected") throw new Error(`${ref.failure.capability}: ${ref.failure.boundary}`);
+        const ensured = await manager.ensureAvailable(ref.value);
+        if (ensured.status === "rejected") throw new Error(`${ensured.failure.capability}: ${ensured.failure.boundary}`);
+        report(1, ++completed / total);
+      }
     }),
     stage("presentation", async () => {
       const images = listApplicationBuiltinImages();
@@ -67,16 +86,10 @@ async function prepare(progress: (ratio: number) => void, onManager?: (manager: 
     if (result.status === "rejected") throw result.reason;
     return result.value;
   };
-  const library = unwrap(results[0]), skins = unwrap(results[1]);
+  const library = unwrap(results[0]);
+  unwrap(results[1]);
   unwrap(results[2]);
   progress(0.9);
-  // Optional archive resources may be unavailable offline. They are reported
-  // explicitly before entry; current editor resources remain a separate barrier.
-  // Covers and previews the asset site does not list are not failed downloads (the site lacks a fair number, and no
-  // retry adds them): they are only logged.
   if (library.mediaFailures.length) appLog("info", "official.media-not-listed", { slots: library.mediaFailures });
-  const warnings = [library.error,
-    skins.failures.length ? `仍有 ${skins.failures.length} 项皮肤资源未准备完成：\n${skins.failures.join("\n")}` : "",
-    skins.unpublished.length ? `Bestdori 尚未提供 ${skins.unpublished.length} 项皮肤资源（未发起下载）：\n${skins.unpublished.join("\n")}` : ""].filter(Boolean);
-  return { manager, warnings };
+  return { manager, warnings: [] as string[] };
 }

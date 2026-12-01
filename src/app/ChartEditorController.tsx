@@ -271,14 +271,6 @@ type ResolvedPlaybackSeSources = {
   longLoop: string | null;
 };
 
-type LoadingProgressState = {
-  visible: boolean;
-  blocking: boolean;
-  percent: number;
-  message: string;
-  logs: string[];
-};
-
 type EditorUndoSnapshot = {
   notes: ChartNote[];
   slideChains: SlideChain[];
@@ -441,14 +433,6 @@ function ChartEditorController() {
     isDragging: boolean;
   } | null>(null);
 
-  const [previewLoadingProgress, setPreviewLoadingProgress] = useState<LoadingProgressState>({
-    visible: false,
-    blocking: false,
-    percent: 0,
-    message: "",
-    logs: [],
-  });
-  const previewLoadingHideTimerRef = useRef<number | null>(null);
 
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
   const [isSkinSettingsOpen, setIsSkinSettingsOpen] = useState(false);
@@ -498,77 +482,6 @@ function ChartEditorController() {
     appLog(tone === "error" ? "error" : "info", "editor.dialog", { tone, message });
     openOverlayDialog({ tone, message }, handlers);
   }, [openOverlayDialog]);
-
-  const clearPreviewLoadingHideTimer = useCallback(() => {
-    if (previewLoadingHideTimerRef.current !== null) {
-      window.clearTimeout(previewLoadingHideTimerRef.current);
-      previewLoadingHideTimerRef.current = null;
-    }
-  }, []);
-
-  const hidePreviewLoadingProgress = useCallback((delayMs = 0) => {
-    clearPreviewLoadingHideTimer();
-    if (delayMs <= 0) {
-      setPreviewLoadingProgress({
-        visible: false,
-        blocking: false,
-        percent: 0,
-        message: "",
-        logs: [],
-      });
-      return;
-    }
-    previewLoadingHideTimerRef.current = window.setTimeout(() => {
-      setPreviewLoadingProgress({
-        visible: false,
-        blocking: false,
-        percent: 0,
-        message: "",
-        logs: [],
-      });
-      previewLoadingHideTimerRef.current = null;
-    }, delayMs);
-  }, [clearPreviewLoadingHideTimer]);
-
-  const startPreviewLoadingProgress = useCallback((message: string) => {
-    clearPreviewLoadingHideTimer();
-    setPreviewLoadingProgress({
-      visible: true,
-      blocking: true,
-      percent: 8,
-      message,
-      logs: [message],
-    });
-  }, [clearPreviewLoadingHideTimer]);
-
-  const updatePreviewLoadingProgress = useCallback((
-    percent: number,
-    message: string,
-    options?: { blocking?: boolean },
-  ) => {
-    setPreviewLoadingProgress((previous) => {
-      const nextLogs =
-        previous.logs.length > 0 && previous.logs[previous.logs.length - 1] === message
-          ? previous.logs
-          : [...previous.logs, message].slice(-2);
-      return {
-        visible: true,
-        blocking: options?.blocking ?? previous.blocking,
-        percent: Math.max(0, Math.min(100, Math.round(percent))),
-        message,
-        logs: nextLogs,
-      };
-    });
-  }, []);
-
-  const completePreviewLoadingProgress = useCallback((message: string, delayMs = 420) => {
-    updatePreviewLoadingProgress(100, message, { blocking: false });
-    hidePreviewLoadingProgress(delayMs);
-  }, [hidePreviewLoadingProgress, updatePreviewLoadingProgress]);
-
-  useEffect(() => () => {
-    clearPreviewLoadingHideTimer();
-  }, [clearPreviewLoadingHideTimer]);
 
   const notesRef = useRef(notes);
   const slideChainsRef = useRef(slideChains);
@@ -1000,11 +913,13 @@ function ChartEditorController() {
   const [playbackAllPerfectStatusDisplayMode, setPlaybackAllPerfectStatusDisplayMode] =
     useState(SIMULATOR_PRE_ADAPTATION_DEFAULTS.allPerfectStatusDisplayMode);
   const [skinSelection, setSkinSelection] = useState<SkinSelection>(() => normalizeSkinSelection(DEFAULT_SKIN_SELECTION));
+  // The saved selection while startup could not load it and shows the builtin default instead; settings keep it.
+  const [unloadedSavedSkinSelection, setUnloadedSavedSkinSelection] = useState<SkinSelection | null>(null);
   const [pendingSkinSelection, setPendingSkinSelection] = useState<SkinSelection>(() =>
     normalizeSkinSelection(DEFAULT_SKIN_SELECTION),
   );
   const [bestdoriSkinCatalogOptions, setBestdoriSkinCatalogOptions] = useState<BestdoriSkinCatalogOptions | null>(null);
-  const [bestdoriCatalogStatus, setBestdoriCatalogStatus] = useState("正在加载资源站目录…");
+  const [bestdoriCatalogStatus, setBestdoriCatalogStatus] = useState("尚未获取皮肤列表");
   const formatTypeLabel = useCallback((kind: BestdoriCatalogKind | null, type: string): string => {
     const normalized = type.trim();
     if (normalized.length === 0) return "TYPE?";
@@ -1019,14 +934,18 @@ function ChartEditorController() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const refreshed = await resourceManager.prepareCatalog("bestdori");
-      if (refreshed.status === "rejected" || cancelled) {
-        if (!cancelled) setBestdoriCatalogStatus("资源站目录不可用，且没有可用离线快照。");
+      const cached = await resourceManager.loadCachedCatalog("bestdori");
+      if (cached.status === "rejected" || cancelled) {
+        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
         return;
       }
-      setBestdoriCatalogStatus(refreshed.value.freshness === "offline-cached"
-        ? `离线目录快照：${refreshed.value.observedAt ?? "时间未知"}`
-        : `在线目录：${refreshed.value.observedAt ?? "刚刚"}`);
+      if (cached.value === null) {
+        setBestdoriCatalogStatus("尚未获取皮肤列表");
+        return;
+      }
+      setBestdoriCatalogStatus(cached.value.freshness === "offline-cached"
+        ? `本地皮肤列表（${cached.value.observedAt ?? "时间未知"}）`
+        : `皮肤列表已更新（${cached.value.observedAt ?? "刚刚"}）`);
       const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
       if (listed.status === "rejected" || cancelled) return;
       setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
@@ -1037,6 +956,30 @@ function ChartEditorController() {
       cancelled = true;
     };
   }, [resourceManager]);
+
+  useEffect(() => {
+    if (!isSkinSettingsOpen || bestdoriSkinCatalogOptions !== null) return;
+    let cancelled = false;
+    setBestdoriCatalogStatus("正在获取皮肤列表…");
+    void (async () => {
+      const refreshed = await resourceManager.prepareCatalog("bestdori");
+      if (refreshed.status === "rejected" || cancelled) {
+        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
+        return;
+      }
+      setBestdoriCatalogStatus(refreshed.value.freshness === "offline-cached"
+        ? `本地皮肤列表（${refreshed.value.observedAt ?? "时间未知"}）`
+        : `皮肤列表已更新（${refreshed.value.observedAt ?? "刚刚"}）`);
+      const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
+      if (listed.status === "rejected" || cancelled) return;
+      setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
+        listed.value.filter((resource) => resource.origin === "network"),
+      ));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSkinSettingsOpen, bestdoriSkinCatalogOptions, resourceManager]);
   const [spriteAspectRatios, setSpriteAspectRatios] = useState<Record<string, number>>({});
   const isSkinReady = skinAssets !== null;
 
@@ -2681,6 +2624,7 @@ function ChartEditorController() {
     setAppliedSkinResources,
     setIsSkinApplying,
     setSkinSelection,
+    setUnloadedSavedSkinSelection,
     approxEq,
     selectedNoteIds,
     selectedSegmentKeys,
@@ -2741,6 +2685,7 @@ function ChartEditorController() {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    unloadedSavedSkinSelection,
     windowPresetId,
     playbackWindowPresetId,
     playbackFps,
@@ -4499,7 +4444,13 @@ function ChartEditorController() {
       ? null
       : bestdoriSkinCatalogOptions?.resources.habahiroRhythm[id] ?? null;
     if (resource === null) {
-      throw new Error("Bestdori HABAHIRO catalog is unavailable; no fixed network candidate is substituted.");
+      // Builtin JP HABAHIRO note skin + sample are bundled for offline editing.
+      return normalizeSkinSelection({
+        ...skinSelection,
+        rhythmType: "habahiro",
+        rhythmRipName: "habahiro",
+        rhythmServer: "jp",
+      });
     }
     return normalizeSkinSelection({
       ...skinSelection,
@@ -4512,17 +4463,14 @@ function ChartEditorController() {
   const buildStandardRhythmSkinSelection = useCallback((): SkinSelection => {
     const remembered = lastStandardRhythmSkinRef.current;
     const fallbackType = bestdoriSkinCatalogOptions?.rhythm?.[0];
-    if (!remembered && !fallbackType) {
-      throw new Error("Bestdori rhythm catalog is unavailable; no fixed network candidate is substituted.");
-    }
     const fallbackResource = fallbackType === undefined
       ? null
       : bestdoriSkinCatalogOptions?.resources.rhythm[fallbackType] ?? null;
     return normalizeSkinSelection({
       ...skinSelection,
-      rhythmType: remembered?.rhythmType ?? fallbackResource!.id,
-      rhythmRipName: remembered?.rhythmRipName ?? fallbackResource!.id,
-      rhythmServer: remembered?.rhythmServer ?? fallbackResource!.server,
+      rhythmType: remembered?.rhythmType ?? fallbackResource?.id ?? DEFAULT_SKIN_SELECTION.rhythmType,
+      rhythmRipName: remembered?.rhythmRipName ?? fallbackResource?.id ?? DEFAULT_SKIN_SELECTION.rhythmRipName,
+      rhythmServer: remembered?.rhythmServer ?? fallbackResource?.server ?? DEFAULT_SKIN_SELECTION.rhythmServer,
     });
   }, [bestdoriSkinCatalogOptions, normalizeSkinSelection, skinSelection]);
 
@@ -5818,9 +5766,6 @@ function ChartEditorController() {
 
   const openStaticRenderWindow = useCallback(async () => {
     appLog("info", "editor.window.request", { kind: "openStaticRenderWindow" });
-    if (previewLoadingProgress.visible) {
-      hidePreviewLoadingProgress();
-    }
     if (!isSkinReady || !isCanvasResourceReady) {
       showDialog("资源未加载，请稍后再试。");
       return;
@@ -5834,7 +5779,6 @@ function ChartEditorController() {
       showDialog("谱面不合法：\n末尾 BPM 不可为负数", "error");
       return;
     }
-    startPreviewLoadingProgress("正在准备预览数据…");
 
     const requestId = `static-render-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const windowLabel = requestId;
@@ -5864,7 +5808,6 @@ function ChartEditorController() {
           }
           clearReadySubscription();
           try {
-            updatePreviewLoadingProgress(82, "正在同步预览数据…");
             await emitTo(
               readyPayload.label,
               STATIC_RENDER_WINDOW_PAYLOAD_EVENT,
@@ -5873,18 +5816,14 @@ function ChartEditorController() {
                 payload: staticRenderPayload,
               },
             );
-            completePreviewLoadingProgress("预览已就绪。");
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            updatePreviewLoadingProgress(100, `预览数据发送失败：${message}`, { blocking: false });
-            hidePreviewLoadingProgress(900);
             releasePreparation?.();
             void renderWindow?.close();
             showDialog(`预览数据发送失败：\n${message}`, "error");
           }
         },
       );
-      updatePreviewLoadingProgress(24, "正在创建预览窗口…");
 
       const locationHref = typeof window !== "undefined"
         ? window.location.href
@@ -5901,7 +5840,6 @@ function ChartEditorController() {
         if (!wrotePayload) {
           throw new Error("移动端预览数据写入失败。");
         }
-        completePreviewLoadingProgress("预览已就绪。");
         window.location.hash = targetUrl.hash;
         return;
       }
@@ -5919,7 +5857,6 @@ function ChartEditorController() {
       });
 
       renderWindow.once("tauri://created", () => {
-        updatePreviewLoadingProgress(58, "预览窗口已创建，等待连接…");
       });
       renderWindow.once("tauri://error", (event) => {
         releasePreparation?.();
@@ -5927,14 +5864,11 @@ function ChartEditorController() {
         const message = event?.payload
           ? JSON.stringify(event.payload)
           : "未知错误";
-        updatePreviewLoadingProgress(100, `预览窗口创建失败：${message}`, { blocking: false });
-        hidePreviewLoadingProgress(900);
         showDialog(`预览创建失败：\n${message}`, "error");
       });
       renderWindow.once("tauri://destroyed", () => {
         releasePreparation?.();
         clearReadySubscription();
-        hidePreviewLoadingProgress();
       });
 
       timeoutId = window.setTimeout(() => {
@@ -5942,8 +5876,6 @@ function ChartEditorController() {
           return;
         }
         clearReadySubscription();
-        updatePreviewLoadingProgress(100, "预览窗口连接超时。", { blocking: false });
-        hidePreviewLoadingProgress(900);
         releasePreparation?.();
         void renderWindow?.close();
         showDialog("预览窗口握手超时，请重试。", "error");
@@ -5951,25 +5883,18 @@ function ChartEditorController() {
     } catch (error) {
       clearReadySubscription();
       const message = error instanceof Error ? error.message : String(error);
-      updatePreviewLoadingProgress(100, `预览启动失败：${message}`, { blocking: false });
-      hidePreviewLoadingProgress(900);
       releasePreparation?.();
       void renderWindow?.close();
       showDialog(`预览启动失败：\n${message}`, "error");
     }
   }, [
     bpmEvents,
-    completePreviewLoadingProgress,
-    hidePreviewLoadingProgress,
     isCanvasResourceReady,
     isSkinReady,
     metadata.bpm,
     metadata.title,
     buildStaticRenderPayload,
     showDialog,
-    startPreviewLoadingProgress,
-    previewLoadingProgress.visible,
-    updatePreviewLoadingProgress,
   ]);
 
   const openSimulatorWindow = useCallback(async (mode: SimulatorModeSelection = SIMULATOR_PRE_ADAPTATION_DEFAULTS,

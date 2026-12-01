@@ -12,8 +12,8 @@ import { TitleBottomRightCorner, TitleTopLeftCorner } from "./TitleCorners";
 import { TitleMenuDialogs } from "./TitleMenuDialogs";
 import logo from "../../assets/garupaeditor-logo.png?url";
 
-const textures = import.meta.glob<string>("../assets/game/title/*.png", { eager: true, query: "?url", import: "default" });
-const texture = (name: string) => textures[`../assets/game/title/${name}.png`]!;
+const textures = import.meta.glob<string>("../assets/game/title/*.webp", { eager: true, query: "?url", import: "default" });
+const texture = (name: string) => textures[`../assets/game/title/${name}.webp`]!;
 type Pose = { x: number; y: number; sx: number; sy: number; angle: number; active: boolean; alpha: number; depth?: number };
 type World = { a: number; b: number; c: number; d: number; x: number; y: number; alpha: number; active: boolean; panel: number };
 

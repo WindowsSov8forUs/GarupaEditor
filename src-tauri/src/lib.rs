@@ -2348,6 +2348,7 @@ pub fn run() {
             application_log::application_log_batch,
             download::download_snapshot,
             official_music::official_music_request,
+            official_music::official_store_version,
             bestdori_login,
             bestdori_get_me,
             bestdori_logout,

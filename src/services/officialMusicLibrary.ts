@@ -175,15 +175,56 @@ function includedInOfficialLibrary(start: number, end: number | undefined, type:
   return start <= now && (type === "collabo_original" || !end || end > now);
 }
 
-/** One startup-owned snapshot. Selection consumers never fetch or refresh it. */
-let library: OfficialLibrary | undefined;
+export type OfficialLibraryState = "idle" | "cached" | "loading" | "ready" | "error";
+const EMPTY_OFFICIAL_LIBRARY: OfficialLibrary = Object.freeze({
+  songs: Object.freeze([]),
+  metadata: null,
+  media: new Map(),
+  error: "",
+  mediaFailures: Object.freeze([]),
+});
+/** Shared library snapshot; restored from local cache at startup and fetched on demand. */
+let library: OfficialLibrary = EMPTY_OFFICIAL_LIBRARY;
+let libraryState: OfficialLibraryState = "idle";
 let pending: Promise<OfficialLibrary> | undefined;
+let revalidating: Promise<void> | undefined;
+/** Background revalidation of the cache restored at startup; started once the application is entered. */
+let cachedRevalidate: (() => Promise<void>) | undefined;
+/** When the last revalidation failed (offline); the selection page does not retry it again right away. */
+let revalidationFailedAt = 0;
+const REVALIDATION_RETRY_DELAY_MS = 60_000;
+const libraryListeners = new Set<() => void>();
+function emitLibraryChanged() {
+  for (const listener of libraryListeners) listener();
+}
+export function subscribeOfficialMusicLibrary(listener: () => void): () => void {
+  libraryListeners.add(listener);
+  return () => { libraryListeners.delete(listener); };
+}
+export function getOfficialMusicLibraryState(): OfficialLibraryState {
+  return libraryState;
+}
+/** Whether a background revalidation is in flight; its result may still replace the library. */
+export function isOfficialMusicLibraryRevalidating(): boolean {
+  return revalidating !== undefined;
+}
+/** Runs one background revalidation at a time; subscribers hear when it starts and ends. */
+function trackRevalidation(task: () => Promise<void>): void {
+  if (revalidating) return;
+  const run: Promise<void> = task().catch(error => {
+    appLog("warn", "official.background-refresh-failed", { error });
+  }).finally(() => {
+    if (revalidating === run) { revalidating = undefined; emitLibraryChanged(); }
+  });
+  revalidating = run;
+  emitLibraryChanged();
+}
 /**
- * Whether the original master marks a song full-length (musicDataType "full"), from this start's
- * merged master; null when the library did not load or the master has no such song.
+ * Whether the original master marks a song full-length (musicDataType "full"), from the loaded
+ * merged master; null when the library is not loaded or the master has no such song.
  */
 export function officialSongIsFullLength(musicId: number): boolean | null {
-  const song = library?.metadata?.official.master.masterMusicList.entries.find(row => row.musicId === musicId);
+  const song = library.metadata?.official.master.masterMusicList.entries.find(row => row.musicId === musicId);
   return song ? song.musicDataType === "full" : null;
 }
 let mediaManager: ApplicationResourceManager | undefined;
@@ -221,21 +262,75 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
   return pending;
 }
 export function getOfficialMusicLibrary(): OfficialLibrary {
-  if (!library) throw new Error("官方曲库尚未完成启动初始化");
   return library;
 }
-export function bootstrapOfficialMusic(manager: ApplicationResourceManager, progress: (ratio: number) => void = () => {}) {
-  return pending ??= initialize(manager, progress).catch((error): Initialized => {
+/** Pure local-cache restore for startup: zero network requests. */
+export async function restoreCachedOfficialMusic(
+  manager: ApplicationResourceManager,
+  progress: (ratio: number) => void = () => {},
+): Promise<OfficialLibrary> {
+  mediaManager = manager;
+  try {
+    const { library: cached, revalidate } = await initialize(manager, progress, { cacheOnly: true });
+    library = cached;
+    cachedRevalidate = revalidate;
+    libraryState = cached.metadata ? "cached" : "idle";
+    emitLibraryChanged();
+    return cached;
+  } catch (error) {
+    appLog("warn", "official.cache-restore-failed", { error });
+    library = EMPTY_OFFICIAL_LIBRARY;
+    libraryState = "idle";
+    progress(1);
+    emitLibraryChanged();
+    return library;
+  }
+}
+/**
+ * Revalidates the cached library without blocking; offline it only logs. Returns false when there is no cached
+ * library to revalidate (nothing was restored, or it already ran).
+ */
+export function refreshCachedOfficialMusicInBackground(): boolean {
+  const run = cachedRevalidate;
+  if (!run || libraryState !== "cached") return false;
+  cachedRevalidate = undefined;
+  trackRevalidation(run);
+  return true;
+}
+/** Ensure the official library is loaded (or revalidate a cached snapshot silently in background). */
+export function ensureOfficialMusicLibrary(
+  manager: ApplicationResourceManager,
+  options: { readonly force?: boolean; readonly progress?: (ratio: number) => void } = {},
+): Promise<OfficialLibrary> {
+  const progress = options.progress ?? (() => {});
+  if (!options.force && libraryState === "ready") return Promise.resolve(library);
+  if (!options.force && libraryState === "cached" && library.metadata !== null) {
+    if (!revalidating && !refreshCachedOfficialMusicInBackground() &&
+      Date.now() - revalidationFailedAt >= REVALIDATION_RETRY_DELAY_MS) {
+      trackRevalidation(() => initialize(manager, () => {}, { cacheOnly: false }).then(({ revalidate }) => revalidate?.()));
+    }
+    return Promise.resolve(library);
+  }
+  if (pending) return pending;
+  libraryState = "loading";
+  emitLibraryChanged();
+  const run = initialize(manager, progress, { cacheOnly: false, forceRefresh: options.force === true }).catch((error): Initialized => {
     appLog("error", "official.startup-failed", { error });
-    return { library: { songs: [], metadata: null, media: new Map(), error: String(error), mediaFailures: [] } };
+    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingErrorMessage(error), mediaFailures: [] } };
   }).then(async ({ library: result, revalidate }) => {
     library = result;
-    // Media the asset site does not list is no failure to retry; the next start checks the site again.
-    if (result.error) pending = undefined;
-    // A library opened from the cache revalidates after startup has been released.
-    if (revalidate) void revalidate();
+    libraryState = result.songs.length > 0 ? (revalidate ? "cached" : "ready") : result.error ? "error" : "ready";
+    emitLibraryChanged();
+    if (revalidate) trackRevalidation(revalidate);
     return result;
+  }).finally(() => {
+    if (pending === run) pending = undefined;
   });
+  pending = run;
+  return run;
+}
+export function bootstrapOfficialMusic(manager: ApplicationResourceManager, progress: (ratio: number) => void = () => {}) {
+  return ensureOfficialMusicLibrary(manager, { progress });
 }
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
@@ -257,7 +352,11 @@ function useCatalogProvider(manager: ApplicationResourceManager, provider: Resou
     install: descriptor => slot.current.install(descriptor),
   }));
 }
-async function initialize(manager: ApplicationResourceManager, progress: (ratio: number) => void): Promise<Initialized> {
+async function initialize(
+  manager: ApplicationResourceManager,
+  progress: (ratio: number) => void,
+  options: { readonly cacheOnly?: boolean; readonly forceRefresh?: boolean } = {},
+): Promise<Initialized> {
   let previous: LibraryMetadata | undefined;
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
   let metadata: LibraryMetadata | undefined;
@@ -425,7 +524,10 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       return { metadata: previous, error };
     }
   };
-  if (previous) {
+  if (options.cacheOnly && !previous) {
+    return { library: await buildLibrary(manager, undefined, "", progress) };
+  }
+  if (previous && !options.forceRefresh) {
     // The cached library opens at once. Revalidation runs as background transfers (no download screen) and
     // replaces the library when it finishes; pages opened after that read the new one.
     const cachedPrevious = previous;
@@ -434,9 +536,17 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       const finish = startOperation("official.background-refresh");
       try {
         const refreshed = await refresh();
-        if (!refreshed.metadata || refreshed.metadata === cachedPrevious) { finish(undefined, { changed: false, error: refreshed.error }); return; }
+        revalidationFailedAt = refreshed.error ? Date.now() : 0;
+        if (!refreshed.metadata || refreshed.metadata === cachedPrevious) {
+          if (!refreshed.error) { libraryState = "ready"; emitLibraryChanged(); }
+          finish(undefined, { changed: false, error: refreshed.error });
+          return;
+        }
         const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {});
         library = next;
+        // A failed revalidation (offline) keeps the cached state so opening the selection page later tries again.
+        libraryState = refreshed.error ? "cached" : "ready";
+        emitLibraryChanged();
         finish(undefined, { changed: true, songs: next.songs.length, error: refreshed.error });
       } catch (error) { finish(error); }
     }) };

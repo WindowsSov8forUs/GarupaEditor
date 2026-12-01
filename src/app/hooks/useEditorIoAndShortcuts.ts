@@ -23,12 +23,12 @@ import {
   isDirectionalNoteType,
   renumberTimingGroups,
 } from "../../chartCore";
-import { type SkinSelection } from "../../skinLoader";
+import { DEFAULT_SKIN_SELECTION, type SkinSelection } from "../../skinLoader";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
+import { resolveBestdoriSkinPackageRef } from "../../resources/originalSkinResourceRef";
 import {
   bestdoriNoteskinSampleNativeId,
   createBestdoriNetworkMediaDescriptor,
-  createBestdoriNetworkResourceRef,
 } from "../../resources/providers/bestdoriCatalogProvider";
 import type { BestdoriAssetFamily, BestdoriAssetServer } from "../../services/bestdori/api";
 import { buildBestdoriSkinCatalogOptionsFromDescriptors } from "../../services/bestdori/catalog";
@@ -134,29 +134,26 @@ type DownloadProgressPayload = {
 };
 
 type DownloadScopeProgressState = {
-  scopeLabel: string;
   fileTotal: number;
   scopeRatio: number;
 };
 
+/** The network indicator while an operation runs; blocking also locks input. */
 type DownloadProgressUiState = {
   visible: boolean;
   blocking: boolean;
-  percent: number;
-  message: string;
-  logs: string[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function requireBestdoriRef(
+function requireSkinPackageRef(
   server: BestdoriAssetServer,
   family: BestdoriAssetFamily,
   nativeId: string,
 ) {
-  const reference = createBestdoriNetworkResourceRef(server, family, nativeId);
+  const reference = resolveBestdoriSkinPackageRef(server, family, nativeId);
   if (reference.status === "rejected") {
     throw new ResourceFailureError(reference.failure);
   }
@@ -221,6 +218,7 @@ export function useEditorIoAndShortcuts(params: any) {
     setAppliedSkinResources,
     setIsSkinApplying,
     setSkinSelection,
+    setUnloadedSavedSkinSelection,
     approxEq,
     selectedNoteIds,
     selectedSegmentKeys,
@@ -412,18 +410,11 @@ export function useEditorIoAndShortcuts(params: any) {
   const [importBestdoriV2SelectedPath, setImportBestdoriV2SelectedPath] = useState("");
   const [isExportJsonModalOpen, setIsExportJsonModalOpen] = useState(false);
   const [isExportJsonSaving, setIsExportJsonSaving] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressUiState>({
-    visible: false,
-    blocking: false,
-    percent: 0,
-    message: "",
-    logs: [],
-  });
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressUiState>({ visible: false, blocking: false });
   const currentDownloadOperationIdRef = useRef<string | null>(null);
   const externalDownloadProgressIdRef = useRef<string | null>(null);
   const externalDownloadProgressRef = useRef<((ratio: number) => void) | null>(null);
   const downloadScopeMapRef = useRef<Map<string, DownloadScopeProgressState>>(new Map());
-  const downloadLogRef = useRef<string[]>([]);
   const downloadProgressHideTimerRef = useRef<number | null>(null);
 
   const clearDownloadProgressHideTimer = () => {
@@ -438,49 +429,33 @@ export function useEditorIoAndShortcuts(params: any) {
     if (delayMs <= 0) {
       setDownloadProgress((previous) =>
         previous.visible
-          ? { visible: false, blocking: false, percent: 0, message: "", logs: [] }
+          ? { visible: false, blocking: false }
           : previous,
       );
       return;
     }
     downloadProgressHideTimerRef.current = window.setTimeout(() => {
-      setDownloadProgress({ visible: false, blocking: false, percent: 0, message: "", logs: [] });
+      setDownloadProgress({ visible: false, blocking: false });
       downloadProgressHideTimerRef.current = null;
     }, delayMs);
   };
 
-  const startDownloadProgress = (operationId: string, message: string, presentation: DownloadProgressPresentation = "panel") => {
+  const startDownloadProgress = (operationId: string, presentation: DownloadProgressPresentation = "panel") => {
     clearDownloadProgressHideTimer();
     currentDownloadOperationIdRef.current = operationId;
     downloadScopeMapRef.current = new Map();
-    downloadLogRef.current = [message];
     externalDownloadProgressIdRef.current = presentation !== "panel" ? operationId : null;
     externalDownloadProgressRef.current = presentation !== "panel" ? presentation.progress : null;
     if (presentation !== "panel") { hideDownloadProgress(); presentation.progress(0); return; }
-    setDownloadProgress({
-      visible: true,
-      blocking: true,
-      percent: 0,
-      message,
-      logs: [message],
-    });
+    setDownloadProgress({ visible: true, blocking: true });
   };
 
-  const completeDownloadProgress = (message: string, delayMs = 420) => {
+  const completeDownloadProgress = (delayMs = 420) => {
     if (currentDownloadOperationIdRef.current !== null &&
       externalDownloadProgressIdRef.current === currentDownloadOperationIdRef.current) {
       return; // The caller completes/releases its indicator after the operation result.
     }
-    const nextLogs = [...downloadLogRef.current, message];
-    const compactLogs = nextLogs.slice(-2);
-    downloadLogRef.current = compactLogs;
-    setDownloadProgress({
-      visible: true,
-      blocking: false,
-      percent: 100,
-      message,
-      logs: compactLogs,
-    });
+    setDownloadProgress({ visible: true, blocking: false });
     hideDownloadProgress(delayMs);
   };
 
@@ -515,10 +490,6 @@ export function useEditorIoAndShortcuts(params: any) {
             typeof payload.scopeId === "string" && payload.scopeId.length > 0
               ? payload.scopeId
               : "default";
-          const scopeLabel =
-            typeof payload.scopeLabel === "string" && payload.scopeLabel.length > 0
-              ? payload.scopeLabel
-              : "下载资源";
           const fileTotal =
             typeof payload.fileTotal === "number" && Number.isFinite(payload.fileTotal) && payload.fileTotal > 0
               ? Math.round(payload.fileTotal)
@@ -529,7 +500,6 @@ export function useEditorIoAndShortcuts(params: any) {
               : (downloadScopeMapRef.current.get(scopeId)?.scopeRatio ?? 0);
 
           downloadScopeMapRef.current.set(scopeId, {
-            scopeLabel,
             fileTotal,
             scopeRatio,
           });
@@ -544,28 +514,10 @@ export function useEditorIoAndShortcuts(params: any) {
             0,
           );
           const overallRatio = weightedTotal > 0 ? weightedProgress / weightedTotal : 0;
-          const percent = Math.max(0, Math.min(100, Math.round(overallRatio * 100)));
           if (currentOperationId && externalDownloadProgressIdRef.current === currentOperationId) {
             externalDownloadProgressRef.current?.(overallRatio); return;
           }
-
-          const message =
-            typeof payload.message === "string" && payload.message.trim().length > 0
-              ? payload.message.trim()
-              : `${scopeLabel} 下载中…`;
-          const previousLogs = downloadLogRef.current;
-          const nextLogs = previousLogs[previousLogs.length - 1] === message
-            ? previousLogs
-            : [...previousLogs, message].slice(-2);
-          downloadLogRef.current = nextLogs;
-
-          setDownloadProgress((previous) => ({
-            visible: true,
-            blocking: previous.blocking,
-            percent,
-            message,
-            logs: nextLogs,
-          }));
+          setDownloadProgress((previous) => ({ visible: true, blocking: previous.blocking }));
         });
       } catch {
         // ignore listener failures in non-tauri or restricted runtime
@@ -583,7 +535,6 @@ export function useEditorIoAndShortcuts(params: any) {
       if (disposed) {
         currentDownloadOperationIdRef.current = null;
         downloadScopeMapRef.current = new Map();
-        downloadLogRef.current = [];
       }
     };
   }, []);
@@ -1235,26 +1186,14 @@ export function useEditorIoAndShortcuts(params: any) {
     return value.trim();
   };
 
-  const pushBlockingProgress = (operationId: string, percent: number, message: string) => {
+  const pushBlockingProgress = (operationId: string, percent: number) => {
     if (externalDownloadProgressIdRef.current === operationId) {
       externalDownloadProgressRef.current?.(Math.max(0, Math.min(99, percent)) / 100); return;
     }
     if (currentDownloadOperationIdRef.current !== operationId) {
       return;
     }
-    const clampedPercent = Math.max(0, Math.min(99, Math.round(percent)));
-    const previousLogs = downloadLogRef.current;
-    const nextLogs = previousLogs[previousLogs.length - 1] === message
-      ? previousLogs
-      : [...previousLogs, message].slice(-2);
-    downloadLogRef.current = nextLogs;
-    setDownloadProgress({
-      visible: true,
-      blocking: true,
-      percent: clampedPercent,
-      message,
-      logs: nextLogs,
-    });
+    setDownloadProgress({ visible: true, blocking: true });
   };
 
   const hasVisiblePlayableNote = (chartItems: unknown): boolean => {
@@ -1288,12 +1227,12 @@ export function useEditorIoAndShortcuts(params: any) {
 
     const difficulty = requested?.difficulty ?? importOfficialChartDifficulty;
     const importOperationId = `official-chart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const pushImportProgress = (percent: number, message: string) =>
-      pushBlockingProgress(importOperationId, percent, message);
+    const pushImportProgress = (percent: number) =>
+      pushBlockingProgress(importOperationId, percent);
 
-    startDownloadProgress(importOperationId, "正在获取官方谱面数据…", requested ? { progress: requested.progress } : "panel");
+    startDownloadProgress(importOperationId, requested ? { progress: requested.progress } : "panel");
     try {
-      pushImportProgress(15, "正在请求官方谱面与歌曲信息…");
+      pushImportProgress(15);
       // Only the official master carries MV seq; use it for manual imports too when startup loaded it.
       const snapshot = requested ? getOfficialMusicLibrary() : (() => { try { return getOfficialMusicLibrary(); } catch { return null; } })();
       const song = snapshot?.songs.find(song => song.id === chartId);
@@ -1301,13 +1240,13 @@ export function useEditorIoAndShortcuts(params: any) {
       const payload = await fetchBestdoriOfficialChartImportPayload(chartId, OFFICIAL_CHART_DIFFICULTY_TO_API[difficulty],
         song && snapshot?.metadata ? { songInfo: song.info, bands: snapshot.metadata.bands, server: song.server } : undefined);
       if (song) { payload.metadata.title = song.title; payload.metadata.artist = song.artist; }
-      pushImportProgress(42, "正在转换谱面结构…");
+      pushImportProgress(42);
       const { chart: converted, warnings: conversionWarnings } = convertBmsToGarupaChartJson(payload.bms);
       const hasVisibleNote = hasVisiblePlayableNote(converted);
       if (!hasVisibleNote) {
         throw new Error("官方谱面解析成功，但未解析到可见音符。");
       }
-      pushImportProgress(58, "正在准备当前工程媒体…");
+      pushImportProgress(58);
       const bgmRef = await (async () => {
         const candidates = song && snapshot?.metadata?.sourceMedia
           ? snapshot.metadata.sourceMedia.audio[song.info.bgmId] ?? []
@@ -1351,7 +1290,7 @@ export function useEditorIoAndShortcuts(params: any) {
             title: `${payload.metadata.title} MV`,
             url: payload.resources.mvUrl,
           });
-      pushImportProgress(82, "正在应用谱面与工程媒体…");
+      pushImportProgress(82);
       const summary = applyParsedGarupaChartJson(converted, requested?.preserveForPlay ?? false);
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({
         ...current,
@@ -1361,7 +1300,7 @@ export function useEditorIoAndShortcuts(params: any) {
       }));
       setAudioFileName(payload.audioFileName);
       setAudioDurationSec(0);
-      pushImportProgress(92, "正在写入谱面元信息…");
+      pushImportProgress(92);
       // The master's musicDataType: from the library song, else looked up in this start's master.
       const fullLength = payload.metadata.isFullLength ?? officialSongIsFullLength(chartId);
       setMetadata((current: ChartMetadata) => ({
@@ -1379,14 +1318,14 @@ export function useEditorIoAndShortcuts(params: any) {
       }));
       applyChartImportStatus(`已导入官方谱面 ${chartId}/${difficulty} 并同步歌曲信息`, summary,
         { fullLengthUnknown: fullLength === null, conversionWarnings });
-      completeDownloadProgress("官方谱面导入完成。");
+      completeDownloadProgress();
       setImportJsonModalLevel("chart");
       setIsImportJsonModalOpen(false);
       return true;
     } catch (error) {
       await resourceManager.reconcileCurrentChartMedia(chartMediaResources);
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`官方谱面导入失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`导入官方谱面失败：\n${message}`, "error");
       return false;
     } finally {
@@ -1436,12 +1375,12 @@ export function useEditorIoAndShortcuts(params: any) {
         return null;
       }
     };
-    const pushImportProgress = (percent: number, message: string) =>
-      pushBlockingProgress(importOperationId, percent, message);
+    const pushImportProgress = (percent: number) =>
+      pushBlockingProgress(importOperationId, percent);
 
-    startDownloadProgress(importOperationId, "正在获取社区谱面数据…", presentation);
+    startDownloadProgress(importOperationId, presentation);
     try {
-      pushImportProgress(12, "正在请求社区帖子详情…");
+      pushImportProgress(12);
       const details = await fetchBestdoriCommunityPostDetails(postId);
       if (!details.result) {
         throw new Error(`社区帖子不存在或已删除（${details.code}）。`);
@@ -1453,14 +1392,14 @@ export function useEditorIoAndShortcuts(params: any) {
       // The details parser requires the chart; only the list omits it.
       if (post.chart === undefined) throw new Error("社区帖子详情缺少谱面数据。");
 
-      pushImportProgress(34, "正在转换谱面结构…");
+      pushImportProgress(34);
       const converted = convertBestdoriV2ToGarupaChartJson(post.chart);
       const hasVisibleNote = hasVisiblePlayableNote(converted);
       if (!hasVisibleNote) {
         throw new Error("社区谱面解析成功，但未解析到可见音符。");
       }
 
-      pushImportProgress(54, "正在解析社区歌曲媒体…");
+      pushImportProgress(54);
       const songResources = await resolveBestdoriCommunitySongResourceUrls(post.song);
 
       const audioUrl = typeof songResources?.audioUrl === "string" ? songResources.audioUrl.trim() : "";
@@ -1482,10 +1421,10 @@ export function useEditorIoAndShortcuts(params: any) {
         if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
         return installed.value.ref;
       };
-      pushImportProgress(66, "正在安装社区歌曲媒体…");
+      pushImportProgress(66);
       const bgmRef = await installCommunityMedia(audioUrl, "bgm", resolveFileNameFromUrl(audioUrl, `community-post-${postId}.mp3`));
       const coverRef = await installCommunityMedia(coverUrl, "cover", `community-post-${postId}-cover`);
-      pushImportProgress(82, "正在应用谱面与工程媒体…");
+      pushImportProgress(82);
       const summary = applyParsedGarupaChartJson(converted, preserveForPlay);
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({
         ...current,
@@ -1497,7 +1436,7 @@ export function useEditorIoAndShortcuts(params: any) {
       setAudioFileName(bgmRef === null ? "" : resolveFileNameFromUrl(audioUrl, `community-post-${postId}.mp3`));
       setAudioDurationSec(0);
 
-      pushImportProgress(92, "正在写入谱面元信息…");
+      pushImportProgress(92);
       // Bestdori has no full-length mark. Posts citing an official song take the master's
       // musicDataType; custom, llsif and osu songs are not full-length.
       const fullLength = post.song.type === "bandori" || post.song.type === "original"
@@ -1519,14 +1458,14 @@ export function useEditorIoAndShortcuts(params: any) {
       applyChartImportStatus(audioUrl.length > 0
         ? `已导入社区谱面 ${postId} 并同步歌曲信息`
         : `已导入社区谱面 ${postId}`, summary, { fullLengthUnknown: fullLength === null });
-      completeDownloadProgress("社区谱面导入完成。");
+      completeDownloadProgress();
       setImportJsonModalLevel("chart");
       setIsImportJsonModalOpen(false);
       return true;
     } catch (error) {
       await resourceManager.reconcileCurrentChartMedia(chartMediaResources);
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`社区谱面导入失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`社区谱面导入失败：${message}`, "error");
       return false;
     } finally {
@@ -1542,7 +1481,7 @@ export function useEditorIoAndShortcuts(params: any) {
     if (source === "bestdori") return applyImportCommunityChart(id, true, presentation);
     const operationId = `test-chart-${Date.now()}`;
     const finish = startOperation("project.load-test-chart", { id });
-    startDownloadProgress(operationId, "正在获取测试服谱面…", presentation);
+    startDownloadProgress(operationId, presentation);
     try {
       const { chart, item } = await fetchTestServerChart(id.trim());
       const converted = convertBestdoriV2ToGarupaChartJson(chart);
@@ -1553,7 +1492,7 @@ export function useEditorIoAndShortcuts(params: any) {
           if (purpose === "bgm") throw new Error("测试服谱面缺少歌曲音频");
           return null;
         }
-        pushBlockingProgress(operationId, purpose === "bgm" ? 40 : 70, purpose === "bgm" ? "正在下载音频…" : "正在下载封面…");
+        pushBlockingProgress(operationId, purpose === "bgm" ? 40 : 70);
         const bytes = await fetchTestServerMedia(url);
         const mediaType = detectUserMediaType(bytes);
         if (!mediaType) throw new Error(`测试服 ${purpose} 返回了不支持的媒体格式`);
@@ -1570,10 +1509,10 @@ export function useEditorIoAndShortcuts(params: any) {
         artist: resolveTrimmedString(item.artists), charter: resolveTrimmedString(item.author), isFullLength: false, difficulty: "EXPERT",
         difficultyLevel: Number.isFinite(item.rating) ? String(item.rating) : "", offsetMs: 0, mvOffsetMs: 0}));
       applyChartImportStatus(`已加载测试服谱面 ${id}`, summary);
-      completeDownloadProgress("测试服谱面加载完成。"); finish(); return true;
+      completeDownloadProgress(); finish(); return true;
     } catch (error) {
       const message = userFacingErrorMessage(error); finish(error);
-      completeDownloadProgress(`测试服谱面加载失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`测试服谱面加载失败：${message}`, "error"); return false;
     } finally {
       if (currentDownloadOperationIdRef.current === operationId) {
@@ -1586,19 +1525,19 @@ export function useEditorIoAndShortcuts(params: any) {
     if (rejectUnprojectableChart()) return;
     appLog("info", "editor.action", { action: "applyUploadCommunityChart" });
     const uploadOperationId = `upload-community-chart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const pushUploadProgress = (percent: number, message: string) =>
-      pushBlockingProgress(uploadOperationId, percent, message);
-    const progressByStage: Record<string, { percent: number; message: string }> = {
-      "checking-login": { percent: 8, message: "正在校验 Bestdori 登录状态…" },
-      "converting-chart": { percent: 28, message: "正在转换谱面结构…" },
-      "resolving-audio": { percent: 42, message: "正在准备歌曲音频…" },
-      "uploading-audio": { percent: 56, message: "正在上传歌曲音频…" },
-      "resolving-cover": { percent: 68, message: "正在准备歌曲封面…" },
-      "uploading-cover": { percent: 80, message: "正在上传歌曲封面…" },
-      posting: { percent: 92, message: "正在发布社区谱面…" },
+    const pushUploadProgress = (percent: number) =>
+      pushBlockingProgress(uploadOperationId, percent);
+    const progressByStage: Record<string, number> = {
+      "checking-login": 8,
+      "converting-chart": 28,
+      "resolving-audio": 42,
+      "uploading-audio": 56,
+      "resolving-cover": 68,
+      "uploading-cover": 80,
+      posting: 92,
     };
 
-    startDownloadProgress(uploadOperationId, "正在上传社区谱面…");
+    startDownloadProgress(uploadOperationId);
     try {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       const coverFileBytes = await chartMediaLease.readBytes("cover");
@@ -1618,21 +1557,19 @@ export function useEditorIoAndShortcuts(params: any) {
         contentText: uploadCommunityPostContent,
         tags: parsedTags,
         onStage: (stage) => {
-          const entry = progressByStage[stage];
-          if (!entry) {
-            return;
-          }
-          pushUploadProgress(entry.percent, entry.message);
+          appLog("info", "editor.upload.stage", { target: "bestdori", stage });
+          const percent = progressByStage[stage];
+          if (percent !== undefined) pushUploadProgress(percent);
         },
       });
 
       const svWarning = result.svDropped ? "（注意：SV 不支持，已在上传前转换时忽略）" : "";
-      completeDownloadProgress("社区谱面上传完成。");
+      completeDownloadProgress();
       showDialog(`社区谱面上传成功。\n${result.postUrl}${svWarning ? `\n${svWarning}` : ""}`);
       setIsExportJsonModalOpen(false);
     } catch (error) {
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`社区谱面上传失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`社区谱面上传失败：\n${message}`, "error");
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
@@ -1650,16 +1587,16 @@ export function useEditorIoAndShortcuts(params: any) {
     }
     appLog("info", "editor.action", { action: "applyUploadNotGarupaServerChart" });
     const uploadOperationId = `upload-notgarupa-server-chart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const pushUploadProgress = (percent: number, message: string) =>
-      pushBlockingProgress(uploadOperationId, percent, message);
-    const progressByStage: Record<string, { percent: number; message: string }> = {
-      "converting-chart": { percent: 25, message: "正在准备 Garupa 谱面 JSON…" },
-      "resolving-audio": { percent: 45, message: "正在准备歌曲音频…" },
-      "resolving-cover": { percent: 65, message: "正在准备歌曲封面…" },
-      uploading: { percent: 90, message: "正在上传至 NotGarupa 服务器…" },
+    const pushUploadProgress = (percent: number) =>
+      pushBlockingProgress(uploadOperationId, percent);
+    const progressByStage: Record<string, number> = {
+      "converting-chart": 25,
+      "resolving-audio": 45,
+      "resolving-cover": 65,
+      uploading: 90,
     };
 
-    startDownloadProgress(uploadOperationId, "正在上传至 NotGarupa 服务器…");
+    startDownloadProgress(uploadOperationId);
     try {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       const coverFileBytes = await chartMediaLease.readBytes("cover");
@@ -1687,20 +1624,18 @@ export function useEditorIoAndShortcuts(params: any) {
         tags: uploadCommunityPostTags,
         difficulty: resolvedDifficulty,
         onStage: (stage) => {
-          const entry = progressByStage[stage];
-          if (!entry) {
-            return;
-          }
-          pushUploadProgress(entry.percent, entry.message);
+          appLog("info", "editor.upload.stage", { target: "notgarupa", stage });
+          const percent = progressByStage[stage];
+          if (percent !== undefined) pushUploadProgress(percent);
         },
       });
 
-      completeDownloadProgress("NotGarupa 服务器谱面上传完成。");
+      completeDownloadProgress();
       showDialog(`NotGarupa 服务器上传成功。\nID: ${result.uid}\n${result.levelUrl}`);
       setIsExportJsonModalOpen(false);
     } catch (error) {
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`NotGarupa 服务器谱面上传失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`NotGarupa 服务器上传失败：\n${message}`, "error");
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
@@ -1714,15 +1649,15 @@ export function useEditorIoAndShortcuts(params: any) {
     if (rejectUnprojectableChart()) return;
     appLog("info", "editor.action", { action: "applyUploadTestServerChart" });
     const uploadOperationId = `upload-test-server-chart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const pushUploadProgress = (percent: number, message: string) =>
-      pushBlockingProgress(uploadOperationId, percent, message);
-    const progressByStage: Record<string, { percent: number; message: string }> = {
-      "converting-chart": { percent: 30, message: "正在转换谱面结构…" },
-      "resolving-audio": { percent: 55, message: "正在准备歌曲音频…" },
-      uploading: { percent: 90, message: "正在上传到测试服…" },
+    const pushUploadProgress = (percent: number) =>
+      pushBlockingProgress(uploadOperationId, percent);
+    const progressByStage: Record<string, number> = {
+      "converting-chart": 30,
+      "resolving-audio": 55,
+      uploading: 90,
     };
 
-    startDownloadProgress(uploadOperationId, "正在上传到测试服…");
+    startDownloadProgress(uploadOperationId);
     try {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       if (audioFileBytes === null) {
@@ -1742,21 +1677,19 @@ export function useEditorIoAndShortcuts(params: any) {
         lifetime: uploadTestLifetime,
         hidden: uploadTestHidden,
         onStage: (stage) => {
-          const entry = progressByStage[stage];
-          if (!entry) {
-            return;
-          }
-          pushUploadProgress(entry.percent, entry.message);
+          appLog("info", "editor.upload.stage", { target: "test-server", stage });
+          const percent = progressByStage[stage];
+          if (percent !== undefined) pushUploadProgress(percent);
         },
       });
 
       const svWarning = result.svDropped ? "\n注意：SV 不支持，已在上传前转换时忽略。" : "";
-      completeDownloadProgress("测试服谱面上传完成。");
+      completeDownloadProgress();
       const retention = `保留 ${uploadTestLifetime / 3600} 小时${uploadTestHidden ? "，已隐藏：在测试服搜索界面输入此 ID 游玩" : ""}`;
       showDialog(`测试服上传成功。\nID: ${result.uid}\n${retention}${svWarning}`);
     } catch (error) {
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`测试服谱面上传失败：${message}`, 900);
+      completeDownloadProgress(900);
       showDialog(`测试服上传失败：\n${message}`, "error");
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
@@ -2064,60 +1997,67 @@ export function useEditorIoAndShortcuts(params: any) {
     selection: SkinSelection,
     persist: boolean,
   ) => {
-    let normalized = normalizeSkinSelection(selection);
-    const finishSkin = startOperation("editor.skin.apply", { selection: normalized });
+    const initialNormalized = normalizeSkinSelection(selection);
+    const finishSkin = startOperation("editor.skin.apply", { selection: initialNormalized });
     const sequence = skinApplySeqRef.current + 1;
     skinApplySeqRef.current = sequence;
     const downloadOperationId = `skin-resource-${sequence}`;
 
     setIsSkinApplying(true);
-    startDownloadProgress(downloadOperationId, "正在准备资源快照…");
+    startDownloadProgress(downloadOperationId);
 
-    try {
-      const catalog = await resourceManager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") {
-        throw new ResourceFailureError(catalog.failure);
-      }
+    const loadNormalizedSkin = async (candidate: SkinSelection) => {
+      let normalized = candidate;
       // Older catalog merging selected TW HABAHIRO even without its sample package.
-      // Repair that saved selection using a complete catalogued pair, never mixing servers.
-      if (normalized.rhythmRipName === "habahiro" && normalized.rhythmServer === "tw" &&
-          !catalog.value.resources.some(resource => resource.source.server === "tw" &&
-            resource.source.family === "noteskin" && resource.source.nativeId === "habahiro_sample")) {
-        const replacement = buildBestdoriSkinCatalogOptionsFromDescriptors(catalog.value.resources)
-          .resources.habahiroRhythm.habahiro;
-        if (replacement) {
+      // Repair that saved selection to a complete source (JP is builtin), never mixing servers.
+      if (normalized.rhythmRipName === "habahiro" && normalized.rhythmServer === "tw") {
+        const cachedCatalog = await resourceManager.loadCachedCatalog("bestdori");
+        const twHasSample = cachedCatalog.status === "accepted" && cachedCatalog.value !== null &&
+          cachedCatalog.value.resources.some(resource => resource.source.server === "tw" &&
+            resource.source.family === "noteskin" && resource.source.nativeId === "habahiro_sample");
+        if (!twHasSample) {
+          const replacement = cachedCatalog.status === "accepted" && cachedCatalog.value !== null
+            ? buildBestdoriSkinCatalogOptionsFromDescriptors(cachedCatalog.value.resources)
+                .resources.habahiroRhythm.habahiro
+            : null;
+          const nextServer = replacement?.server ?? "jp";
           appLog("warn", "editor.skin.repair-incomplete-habahiro-source", {
-            previousServer: normalized.rhythmServer, server: replacement.server,
+            previousServer: normalized.rhythmServer, server: nextServer,
           });
-          normalized = { ...normalized, rhythmServer: replacement.server };
+          normalized = { ...normalized, rhythmServer: nextServer };
         }
       }
       const resourceRefs = {
-        "skin.rhythm": requireBestdoriRef(normalized.rhythmServer, "noteskin", normalized.rhythmRipName),
-        "skin.directional": requireBestdoriRef(normalized.directionalServer, "noteskin", normalized.directionalRipName),
-        "skin.rhythm-se": requireBestdoriRef(normalized.rhythmSeServer, "tapseskin", normalized.rhythmSeRipName),
-        "skin.directional-se": requireBestdoriRef(normalized.directionalSeServer, "tapseskin", normalized.directionalSeRipName),
-        "skin.field": requireBestdoriRef(normalized.fieldSkinServer, "fieldskin", normalized.fieldSkinRipName),
-        "skin.background": requireBestdoriRef(normalized.bgSkinServer, "bgskin", normalized.bgSkinRipName),
-        "skin.judge": requireBestdoriRef(normalized.judgeSkinServer, "judgeskin", normalized.judgeSkinRipName),
-        "skin.common-se": requireBestdoriRef(normalized.rhythmSeServer, "sound-common", "common"),
+        "skin.rhythm": requireSkinPackageRef(normalized.rhythmServer, "noteskin", normalized.rhythmRipName),
+        "skin.directional": requireSkinPackageRef(normalized.directionalServer, "noteskin", normalized.directionalRipName),
+        "skin.rhythm-se": requireSkinPackageRef(normalized.rhythmSeServer, "tapseskin", normalized.rhythmSeRipName),
+        "skin.directional-se": requireSkinPackageRef(normalized.directionalSeServer, "tapseskin", normalized.directionalSeRipName),
+        "skin.field": requireSkinPackageRef(normalized.fieldSkinServer, "fieldskin", normalized.fieldSkinRipName),
+        "skin.background": requireSkinPackageRef(normalized.bgSkinServer, "bgskin", normalized.bgSkinRipName),
+        "skin.judge": requireSkinPackageRef(normalized.judgeSkinServer, "judgeskin", normalized.judgeSkinRipName),
+        "skin.common-se": requireSkinPackageRef(normalized.rhythmSeServer, "sound-common", "common"),
       } as const;
       const sampleResourceRefs = {
-        "skin.rhythm-sample": requireBestdoriRef(
+        "skin.rhythm-sample": requireSkinPackageRef(
           normalized.rhythmServer,
           "noteskin",
           bestdoriNoteskinSampleNativeId(normalized.rhythmRipName),
         ),
-        "skin.directional-sample": requireBestdoriRef(
+        "skin.directional-sample": requireSkinPackageRef(
           normalized.directionalServer,
           "noteskin",
           bestdoriNoteskinSampleNativeId(normalized.directionalRipName),
         ),
       } as const;
-      const snapshot = await resourceManager.createSnapshotFromRefs(Object.freeze({
+      const allRefs = Object.freeze({
         ...resourceRefs,
         ...sampleResourceRefs,
-      }));
+      });
+      const preparedCatalog = await resourceManager.prepareCatalogForRefs("bestdori", Object.values(allRefs));
+      if (preparedCatalog.status === "rejected") {
+        throw new ResourceFailureError(preparedCatalog.failure);
+      }
+      const snapshot = await resourceManager.createSnapshotFromRefs(allRefs);
       if (snapshot.status === "rejected") {
         throw new ResourceFailureError(snapshot.failure);
       }
@@ -2130,6 +2070,28 @@ export function useEditorIoAndShortcuts(params: any) {
         directional: normalized.directionalRipName,
         judge: normalized.judgeSkinRipName,
       });
+      return { normalized, resourceRefs, nextApplied };
+    };
+
+    try {
+      let appliedResult: Awaited<ReturnType<typeof loadNormalizedSkin>>;
+      let fellBackToDefault = false;
+      try {
+        appliedResult = await loadNormalizedSkin(initialNormalized);
+      } catch (primaryError) {
+        const defaultSelection = normalizeSkinSelection(DEFAULT_SKIN_SELECTION);
+        const canFallbackToDefault = appliedSkinResourcesRef.current === null &&
+          JSON.stringify(initialNormalized) !== JSON.stringify(defaultSelection);
+        if (!canFallbackToDefault) throw primaryError;
+        appLog("warn", "editor.skin.offline-fallback-default", {
+          requested: initialNormalized,
+          error: userFacingErrorMessage(primaryError),
+        });
+        appliedResult = await loadNormalizedSkin(defaultSelection);
+        fellBackToDefault = true;
+      }
+
+      const { normalized, resourceRefs, nextApplied } = appliedResult;
       if (skinApplySeqRef.current !== sequence) {
         finishSkin(undefined, { superseded: true });
         await nextApplied.dispose();
@@ -2146,19 +2108,24 @@ export function useEditorIoAndShortcuts(params: any) {
       setSkinAssets(nextApplied.note);
       setSkinSelection(normalized);
       setPendingSkinSelection(normalized);
+      // A fallback only changes what is shown; the saved selection stays and loads again on the next start.
+      setUnloadedSavedSkinSelection(fellBackToDefault ? initialNormalized : null);
       await previousApplied?.dispose();
 
       void persist;
 
-      finishSkin();
-      completeDownloadProgress("资源下载完成。");
+      finishSkin(undefined, fellBackToDefault ? { fallbackToDefault: true } : undefined);
+      completeDownloadProgress();
+      if (fellBackToDefault) {
+        showDialog("无法加载上次保存的皮肤，已临时切换为默认皮肤。", "warning");
+      }
     } catch (error) {
       if (skinApplySeqRef.current !== sequence) {
         finishSkin(undefined, { superseded: true });
         return;
       }
       const message = userFacingErrorMessage(error);
-      completeDownloadProgress(`下载失败：${message}`, 900);
+      completeDownloadProgress(900);
       finishSkin(error instanceof ResourceFailureError ? error.failure : error);
       showDialog(`皮肤下载失败：\n${message}`, "error");
     } finally {

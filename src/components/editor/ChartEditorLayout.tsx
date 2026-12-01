@@ -47,6 +47,7 @@ import type { SimulatorWindowExit } from "../../app/simulator/transportContracts
 import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
+import { isNetworkUnreachableMessage } from "../../services/downloadError";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
 import { DownloadProgressModal } from "../DownloadProgressModal";
 import { OverlayDialogModal } from "../OverlayDialogModal";
@@ -457,7 +458,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const editorTrackRecipe = useMemo(() => resolveOriginalPreviewSkin(appOptionSettings.simulatorSettings.skin),
     [appOptionSettings.simulatorSettings.skin]);
   const editorTrackPreview = useOriginalSkinPreviewResources(editorTrackRecipe,
-    message => vm.showDialog(`轨道贴图失败：${message}`, "error"));
+    message => vm.showDialog(`轨道贴图失败：${message}`, "error"), { includeSamples: false });
   const [flatTrackLane, setFlatTrackLane] = useState<string | null>(null);
   useEffect(() => {
     const url = editorTrackPreview.lane;
@@ -2113,7 +2114,14 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onNewProject={startNewProject}
         optionsOpen={preparationSettingsOpen} onOptionsClose={() => setPreparationSettingsOpen(false)}
         resourcesReady={vm.settingsResourcesReady}
-        onSettingsError={message => vm.showDialog(`设置操作失败：${message}`, "error")}
+        onSettingsError={message => vm.showDialog(
+          message.startsWith("无法连接 ") || message.startsWith("该皮肤加载失败")
+            ? message
+            : isNetworkUnreachableMessage(message)
+              ? "无法连接 Bestdori，请检查网络后重试。"
+              : `设置操作失败：${message}`,
+          "error",
+        )}
         onSimulator={openSimulatorWindow} onSkinLibrary={openSkinSettings} onAccount={openBestdoriLoginModal}
         open={isAppSettingsOpen}
         onClose={() => setIsAppSettingsOpen(false)}
@@ -2295,9 +2303,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       <DownloadProgressModal
         visible={downloadProgress?.visible === true}
         blocking={downloadProgress?.blocking === true}
-        percent={downloadProgress?.percent ?? 0}
-        message={downloadProgress?.message ?? ""}
-        logs={Array.isArray(downloadProgress?.logs) ? downloadProgress.logs : []}
       />
     </main>
     </OriginalUiSoundProvider>

@@ -125,6 +125,12 @@ export default function StartupShell() {
     endDownload();
     setPhase(current => current === "ready" ? "title" : current);
   }, [endDownload]);
+  // Startup only restores the cached official library; it revalidates in the background once the application is
+  // entered (offline this only logs), so new songs, limited skins and the client version stay current.
+  useEffect(() => {
+    if (phase !== "ready" || !manager) return;
+    void import("../services/officialMusicLibrary").then(module => module.refreshCachedOfficialMusicInBackground());
+  }, [phase, manager]);
   // Blobs no record, workspace record or snapshot refers to any more (revisions replaced since, removed resources)
   // are removed once a run, a while after startup so the home page is not held behind the resource lock.
   const collected = useRef(false);

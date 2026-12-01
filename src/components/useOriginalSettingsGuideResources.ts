@@ -35,7 +35,7 @@ export function useOriginalSettingsGuideResources(open: boolean, names: readonly
       lease = acquired.value;
       if (!active) return;
       const urls: string[] = [];
-      for (const name of pageNames) urls.push(await lease.openObjectUrl(name, "game/settings-guides/" + name + ".png"));
+      for (const name of pageNames) urls.push(await lease.openObjectUrl(name, "game/settings-guides/" + name + ".webp"));
       const decoded = await Promise.allSettled(urls.map(async url => {
         const image = new Image(); image.src = url; await image.decode();
       }));

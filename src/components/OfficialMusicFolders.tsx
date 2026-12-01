@@ -1,11 +1,11 @@
 import cn from "../data/originalOfficialMusicWording.json";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { useUiViewport } from "./useUiViewport";
 import { musicSelectionLayout, musicSelectionScale } from "./musicSelectionLayout";
 import { OriginalPrefabModel, type OriginalPrefab } from "./originalPrefabModel";
 import { OriginalPrefabView } from "./OriginalPrefabView";
 import { officialCategories } from "./officialMusicSelection";
-import { getOfficialMusicLibrary } from "../services/officialMusicLibrary";
+import { getOfficialMusicLibrary, subscribeOfficialMusicLibrary } from "../services/officialMusicLibrary";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import profile from "../data/originalMusicSelectionProfile.json";
 import folder from "../data/originalMusicFolderProfile.json";
@@ -31,7 +31,8 @@ export function OfficialMusicFolders({ selected, onChange, busy }: { selected: n
   const scale = musicSelectionScale(viewport.width, viewport.height, viewport.scale);
   const width = viewport.logicalWidth / scale, height = viewport.logicalHeight / scale;
   const layout = musicSelectionLayout(width, height, scale);
-  const categories = useMemo(() => officialCategories(getOfficialMusicLibrary().metadata?.official.master), []);
+  const officialLibrary = useSyncExternalStore(subscribeOfficialMusicLibrary, getOfficialMusicLibrary);
+  const categories = useMemo(() => officialCategories(officialLibrary.metadata?.official.master), [officialLibrary]);
   const groups = [{ id: 0, seq: 0, category: "all", categoryName: profile.wording.word_musicLargeCategoryAll,
     children: [{ id: 0, label: profile.wording.word_musicLargeCategoryAll, all: true }] }, ...categories];
   const remembered = useRef(new Map<number, number>());
