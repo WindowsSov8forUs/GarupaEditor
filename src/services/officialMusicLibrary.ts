@@ -230,7 +230,8 @@ export function bootstrapOfficialMusic(manager: ApplicationResourceManager, prog
     return { library: { songs: [], metadata: null, media: new Map(), error: String(error), mediaFailures: [] } };
   }).then(async ({ library: result, revalidate }) => {
     library = result;
-    if (result.error || result.mediaFailures.length) pending = undefined;
+    // Media the asset site does not list is no failure to retry; the next start checks the site again.
+    if (result.error) pending = undefined;
     // A library opened from the cache revalidates after startup has been released.
     if (revalidate) void revalidate();
     return result;

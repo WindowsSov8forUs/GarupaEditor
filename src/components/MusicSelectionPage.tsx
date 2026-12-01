@@ -424,8 +424,9 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   useEffect(() => {
     if (source !== "official") return;
     const catalogFailures = officialLibrary.metadata?.sourceMedia?.failures?.length ?? 0;
-    if (officialLibrary.error || officialLibrary.mediaFailures.length || catalogFailures)
-      warning.current(`官方曲库资源准备失败：${officialLibrary.error ? (officialLibrary.metadata ? "启动更新失败，使用已保存的数据。" : "启动更新失败，尚无可用缓存。") : ""}${catalogFailures ? `${catalogFailures} 份资源清单未更新，已保留其他成功结果及已有记录。` : ""}${officialLibrary.mediaFailures.length ? `${officialLibrary.mediaFailures.length} 项封面／试听未收录在资源站清单中（${officialLibrary.mediaFailures.join("、")}）。` : ""}下次启动会重新检查资源站并尝试补齐。`);
+    // Covers and previews the asset site does not list are only logged (official.media-not-listed), not reported.
+    if (officialLibrary.error || catalogFailures)
+      warning.current(`官方曲库资源准备失败：${officialLibrary.error ? (officialLibrary.metadata ? "启动更新失败，使用已保存的数据。" : "启动更新失败，尚无可用缓存。") : ""}${catalogFailures ? `${catalogFailures} 份资源清单未更新，已保留其他成功结果及已有记录。` : ""}下次启动会重新检查资源站并尝试补齐。`);
   }, [source, officialLibrary]);
   const officialEntries = useMemo(() => selectOfficialMusic(officialLibrary, officialFilter), [officialLibrary, officialFilter]);
   // undefined until the carousel decides a song; null when the decided song has no preview.

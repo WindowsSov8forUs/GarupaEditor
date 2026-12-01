@@ -1,5 +1,5 @@
 import type { ApplicationResourceManager } from "../resources/applicationResourceManager";
-import { startOperation } from "../logging/applicationLogger";
+import { appLog, startOperation } from "../logging/applicationLogger";
 import { bootstrapApplicationResources } from "../resources/applicationResources";
 import { preloadSkinResources } from "../resources/preloadSkinResources";
 import { bootstrapOfficialMusic } from "../services/officialMusicLibrary";
@@ -72,7 +72,10 @@ async function prepare(progress: (ratio: number) => void, onManager?: (manager: 
   progress(0.9);
   // Optional archive resources may be unavailable offline. They are reported
   // explicitly before entry; current editor resources remain a separate barrier.
-  const warnings = [library.error, library.mediaFailures.length ? `官方曲库有 ${library.mediaFailures.length} 项封面／试听未收录在资源站清单中：\n${library.mediaFailures.join("\n")}` : "",
+  // Covers and previews the asset site does not list are not failed downloads (the site lacks a fair number, and no
+  // retry adds them): they are only logged.
+  if (library.mediaFailures.length) appLog("info", "official.media-not-listed", { slots: library.mediaFailures });
+  const warnings = [library.error,
     skins.failures.length ? `仍有 ${skins.failures.length} 项皮肤资源未准备完成：\n${skins.failures.join("\n")}` : "",
     skins.unpublished.length ? `Bestdori 尚未提供 ${skins.unpublished.length} 项皮肤资源（未发起下载）：\n${skins.unpublished.join("\n")}` : ""].filter(Boolean);
   return { manager, warnings };
