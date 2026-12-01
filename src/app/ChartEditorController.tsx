@@ -4881,6 +4881,13 @@ function ChartEditorController() {
     }
     void startPlaybackAt(getPlayfieldBottomTimeSec());
   }, [getPlayfieldBottomTimeSec, startPlaybackAt, stopPlayback]);
+  // On a phone, leaving the app stops playback as the pause button does: the song must not play on behind other apps.
+  useEffect(() => {
+    if (!isMobileRuntime()) return;
+    const onVisibilityChange = () => { if (document.hidden && playbackIsPlayingRef.current) stopPlayback(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [stopPlayback]);
   // Playback clock while playing, otherwise the playfield position that playback would start from.
   const getPlaybackClockSec = useCallback(
     () => (playbackIsPlayingRef.current ? playbackNowSecRef.current : getPlayfieldBottomTimeSec()),
