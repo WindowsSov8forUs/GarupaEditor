@@ -1,12 +1,12 @@
-import background from "../assets/game/loading/background.png?url";
-import frame from "../assets/game/loading/bg_base_r12.png?url";
-import caption from "../assets/game/loading/bg_dialog_caption.png?url";
-import pattern from "../assets/game/loading/frame_back.png?url";
-import label from "../assets/game/loading/nowloading.png?url";
-import guitar from "../assets/game/loading/icon_guitar.png?url";
-import onpu1 from "../assets/game/loading/icon_onpu1.png?url";
-import onpu2 from "../assets/game/loading/icon_onpu2.png?url";
-import shadow from "../assets/game/loading/onpu_shadow.png?url";
+import background from "../assets/game/loading/background.webp?url";
+import frame from "../assets/game/loading/bg_base_r12.webp?url";
+import caption from "../assets/game/loading/bg_dialog_caption.webp?url";
+import pattern from "../assets/game/loading/frame_back.webp?url";
+import label from "../assets/game/loading/nowloading.webp?url";
+import guitar from "../assets/game/loading/icon_guitar.webp?url";
+import onpu1 from "../assets/game/loading/icon_onpu1.webp?url";
+import onpu2 from "../assets/game/loading/icon_onpu2.webp?url";
+import shadow from "../assets/game/loading/onpu_shadow.webp?url";
 import loadingTipTable from "../data/loadingTips.json";
 import { isMobileRuntime } from "./mobileRuntime";
 

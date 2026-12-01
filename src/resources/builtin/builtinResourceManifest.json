@@ -2,14 +2,14 @@
   "storageSchema": 1,
   "entries": [
     {
-      "path": "game/icon-import-chart.png",
-      "byteLength": 610071,
-      "sha256": "70EAA36ADEBCB1501A3D2A744C0F43780FD09599DA2096A4C50FCE75794EE6CC"
+      "path": "game/icon-import-chart.webp",
+      "byteLength": 103928,
+      "sha256": "5A03074FF4B6323E7EFB14B3BCEAB19DA5999E592F8F693172CF8E38422B7813"
     },
     {
-      "path": "game/icon-search-chart.png",
-      "byteLength": 517970,
-      "sha256": "CD3253FAF1DB6205D6E1EF3B1C43381BD334D15A40E01E75C97934977AD92234"
+      "path": "game/icon-search-chart.webp",
+      "byteLength": 111154,
+      "sha256": "FA532373ED32B9570A5CCF9997F3DB1CE92BB2286EB01A8A95B6475D479F8B60"
     },
     {
       "path": "default-cover.png",
@@ -67,9 +67,9 @@
       "sha256": "C20901739059F91886257DEDC7C57F1029FDBC2D38A5E63A25F7EE5BCEDBC97E"
     },
     {
-      "path": "game/atlas/bms/ui/uicommon/ui-common.png",
-      "byteLength": 43935,
-      "sha256": "54659D05FB2902A7BD761D581A7DEFE7816B7D96977DCF960CA18F358B415A88"
+      "path": "game/atlas/bms/ui/uicommon/ui-common.webp",
+      "byteLength": 29708,
+      "sha256": "4CA4EABC1568AF806EA2B41ABC10586EB3D38A06A8E3E6247FB0EC5F6395B25C"
     },
     {
       "path": "game/atlas/menu/menu-atlas-cn.png",
@@ -77,14 +77,14 @@
       "sha256": "1B964CC40E29B5616095BD17544FE294E67217ADC3C53B542A094864CC45BDEC"
     },
     {
-      "path": "game/atlas/menu/menu-atlas.png",
-      "byteLength": 2231437,
-      "sha256": "D07EEFBCA0817174DE1199215E801D6A495AEC1602BD90D651F027C2EDF9F8AA"
+      "path": "game/atlas/menu/menu-atlas.webp",
+      "byteLength": 1509692,
+      "sha256": "CBAF603ADE93C014831D5A4BD704CD18599BFF9967B18EDFD31D1DA7E80E8A34"
     },
     {
-      "path": "game/atlas/menu/spot-atlas.png",
-      "byteLength": 312984,
-      "sha256": "26B6ED6C2E1D9F3B171B8768CC928DF31862F0409161DB60027E674A4526F786"
+      "path": "game/atlas/menu/spot-atlas.webp",
+      "byteLength": 203870,
+      "sha256": "19E0CE69CC54DD3C5972C393F7A3F12FD4F7B7CB0EA09398A1CAF43834C94CDF"
     },
     {
       "path": "game/atlas/menu/ui-common-cn.png",
@@ -92,9 +92,9 @@
       "sha256": "D47ACA1208262590624AA3E946BEBF8264613596CEC0C7902A11F142574D4C4B"
     },
     {
-      "path": "game/button-viewmode-edit.png",
-      "byteLength": 1487,
-      "sha256": "E4958DF377E9B6B5B8B8479F1B479E2E756AA1062212AA69C8855E43920D2F27"
+      "path": "game/button-viewmode-edit.webp",
+      "byteLength": 668,
+      "sha256": "11561E16EA36201957F8FC365CC8C108760108A4C381A11F972C36A674821896"
     },
     {
       "path": "game/default-display-kasumi-9th.png",
@@ -102,44 +102,44 @@
       "sha256": "9260D035154F26CB54180C37026044DB15EDDB9E0C247B8481C2325E43A18354"
     },
     {
-      "path": "game/field-band-logos/001-logoS.png",
-      "byteLength": 6348,
-      "sha256": "7B9C6BEA4B727B42D428412318B9E8C365D3692EAB0553F637206B34D8CEDC6F"
+      "path": "game/field-band-logos/001-logoS.webp",
+      "byteLength": 5592,
+      "sha256": "91B9BDD91DBEC4AAA375C85678CB167DDB7711EF263BEE1EB0263C304D015C69"
     },
     {
-      "path": "game/field-band-logos/002-logoS.png",
-      "byteLength": 4999,
-      "sha256": "EDB995E50911A4AD35A6F96AB42AD06F68DC1771003A7323E22FB530E38C7E22"
+      "path": "game/field-band-logos/002-logoS.webp",
+      "byteLength": 4220,
+      "sha256": "ADCA2C12519289F075FF731504EFB7F739CF70A59B9091CB2DDA88FC3B8CD128"
     },
     {
-      "path": "game/field-band-logos/003-logoS.png",
-      "byteLength": 6099,
-      "sha256": "69DA54B88B1C3733825E676C122CF2CB942748514BBEC9BB27D89F94F14A54E2"
+      "path": "game/field-band-logos/003-logoS.webp",
+      "byteLength": 5300,
+      "sha256": "A804DDD78E738D6C1DA06E9F3084A75673528D5510AEBB8BC04207DA101A8DF0"
     },
     {
-      "path": "game/field-band-logos/004-logoS.png",
-      "byteLength": 7801,
-      "sha256": "05A102FC5285F8FB6FC3FBF43213FE6209FE8429D15EF1F1BA0341AAB785DAD3"
+      "path": "game/field-band-logos/004-logoS.webp",
+      "byteLength": 6796,
+      "sha256": "08CD0E20461E173E07255719F8FE7584B89746682A6F76F01CA56369E21449C6"
     },
     {
-      "path": "game/field-band-logos/005-logoS.png",
-      "byteLength": 7673,
-      "sha256": "A343B3C7AC04ECD3347F3C5E3869F618B8EC7E3D2D78DD66676FEC6BEA7C3EF7"
+      "path": "game/field-band-logos/005-logoS.webp",
+      "byteLength": 6692,
+      "sha256": "622BFAF55CB3E84F78642A1DB55804D65E7E36AAD52713CD8DAC79212433D432"
     },
     {
-      "path": "game/field-band-logos/018-logoS.png",
-      "byteLength": 4668,
-      "sha256": "979A10ADB2F7B9B65631F7A7E2E2EB61D8EF9FF298C87694E06BB8ADFC7C79D2"
+      "path": "game/field-band-logos/018-logoS.webp",
+      "byteLength": 3856,
+      "sha256": "0968F2B7C888F45743A4F031DA8AC592086D14DF0D70E072F52DB0B206469CBD"
     },
     {
-      "path": "game/field-band-logos/021-logoS.png",
-      "byteLength": 6514,
-      "sha256": "FF7D3432E6EDE43CC23224768D920EA743F5479BB1C2FEB7CF20B662FDCE6F10"
+      "path": "game/field-band-logos/021-logoS.webp",
+      "byteLength": 5842,
+      "sha256": "5EA20AF5BAF95085CDB9AE3E9373214EE9711C12660107C71F2E938614EE5BB1"
     },
     {
-      "path": "game/field-band-logos/045-logoS.png",
-      "byteLength": 6756,
-      "sha256": "E894EB5732480247D99FD263A6076E48E8ACB9F62215DF6019666BC280395476"
+      "path": "game/field-band-logos/045-logoS.webp",
+      "byteLength": 6190,
+      "sha256": "E040532E61712347F30E7137B3429DAA0C91E11285BB722B9EA6124F04DB6C13"
     },
     {
       "path": "game/fonts/sgm/rank-label-font.ttf",
@@ -147,114 +147,114 @@
       "sha256": "949356BBFEA78FB5BC3BA1610E1C64235FCCB9FD9A6F166A996715706FBFCE56"
     },
     {
-      "path": "game/icon-play-chart.png",
-      "byteLength": 2711,
-      "sha256": "D2613797A52ACF460A950F23C61963F7E99291A104077638EE143DDA03F3B484"
+      "path": "game/icon-play-chart.webp",
+      "byteLength": 1330,
+      "sha256": "9426C7DFD4CF0664ED12BA015ECE2FA6E2358AF33917C1100B633D07573E4E7E"
     },
     {
-      "path": "game/loading/background.png",
-      "byteLength": 1170,
-      "sha256": "CDA5675E68C428323ACCFD81CDA08EC1E5BDC98A92ABE0D0C878A5D6A77582A8"
+      "path": "game/loading/background.webp",
+      "byteLength": 380,
+      "sha256": "EE1C3B3A167D5B9AE81924F4F050416CBC87CBD3BD7C9FD9F28E1142AAC4D892"
     },
     {
-      "path": "game/loading/bg_base_r12.png",
-      "byteLength": 353,
-      "sha256": "AFC5DD18D6D02E0B5ABD8CF57B15CE51697E471108F8A6EA4A26D85D86FFD131"
+      "path": "game/loading/bg_base_r12.webp",
+      "byteLength": 178,
+      "sha256": "065CE33C501F68E46F3BA5C7EB53BA36D722E6FD1A3EF6063F37B0F5A239894E"
     },
     {
-      "path": "game/loading/bg_dialog_caption.png",
-      "byteLength": 1120,
-      "sha256": "1A0DFCB41B3CFEA6BCA4A8C4F570E7B71A7FE758E811B87E048320A779387B02"
+      "path": "game/loading/bg_dialog_caption.webp",
+      "byteLength": 488,
+      "sha256": "08DAAED375969011FE3BCCF2607214521B89DBFAD26519C4413B5D91DC1C7936"
     },
     {
-      "path": "game/loading/frame_back.png",
-      "byteLength": 1015,
-      "sha256": "AAEC2AC846D6073D1AA86D7EF0123F93E81B5BB21AC25138BC45F574C5E8FB82"
+      "path": "game/loading/frame_back.webp",
+      "byteLength": 428,
+      "sha256": "342580878F8E92CD7D1741C798B7D3A3EF519E4AC572007989D73ECEB2721579"
     },
     {
-      "path": "game/loading/icon_guitar.png",
-      "byteLength": 2588,
-      "sha256": "16AF077FFF42E437AF5498E664588FD098894713DE14BE3BD4DC3FA67C5B2E77"
+      "path": "game/loading/icon_guitar.webp",
+      "byteLength": 1686,
+      "sha256": "8283F50FF66735D2BED7A69F6FE42096836E1C1873C7D504512CA72021D753D2"
     },
     {
-      "path": "game/loading/icon_onpu1.png",
-      "byteLength": 1223,
-      "sha256": "22C73770F34C3CCD63EE32E89A5A8CB0A8C83AFB83B1ABB3908A1CDA12978A25"
+      "path": "game/loading/icon_onpu1.webp",
+      "byteLength": 778,
+      "sha256": "31CE2573F6E9609E717404315EC0429426BD9BF92C4F172A9DA7D6912255C591"
     },
     {
-      "path": "game/loading/icon_onpu2.png",
-      "byteLength": 1281,
-      "sha256": "ADE28C180AC1C969E45F9E2445A44B633A77C5CECF544FB68487B0219846BA07"
+      "path": "game/loading/icon_onpu2.webp",
+      "byteLength": 894,
+      "sha256": "CAE3CD4672CDC76F6B8EBC965FF62F142B5D2E866C69929FA53DBFBC25114680"
     },
     {
-      "path": "game/loading/nowloading.png",
-      "byteLength": 4231,
-      "sha256": "896BF9DDCAA7B7C4B7A459562DA0BE89CB33FFD5D0F33487DB870BACE893DE88"
+      "path": "game/loading/nowloading.webp",
+      "byteLength": 2220,
+      "sha256": "71F0349F8F7BAA2F73ECD55BEF70F755A6373AF9ADC711EC90519252F7D2A6F9"
     },
     {
-      "path": "game/loading/onpu_shadow.png",
-      "byteLength": 278,
-      "sha256": "9FA14ACB50A3320F42C82AF6D7688E7667AFBF2F1D7877295FB2ABA9A4E00F70"
+      "path": "game/loading/onpu_shadow.webp",
+      "byteLength": 146,
+      "sha256": "E15CCDB1023694EAE59FB423A92185254697C9A2F5D6AAECA23BF3F886B8D298"
     },
     {
-      "path": "game/menu-background/animationbg-common-bg_object_big.png",
-      "byteLength": 16578,
-      "sha256": "578E7E47D032ECF65801A28E243F23DDF8997252768979D145202FDCD3D911C4"
+      "path": "game/menu-background/animationbg-common-bg_object_big.webp",
+      "byteLength": 4710,
+      "sha256": "91FC681BEB444128C89347411F6624C2E63C64B01A594C06E5E64776B8C6D72E"
     },
     {
-      "path": "game/menu-background/animationbg-common-bg_object_small.png",
-      "byteLength": 21351,
-      "sha256": "5CD8B3E94598043B4BC953A96FE94205865E6A757B10A81FDB03333849C4E173"
+      "path": "game/menu-background/animationbg-common-bg_object_small.webp",
+      "byteLength": 6872,
+      "sha256": "6F516F387F3967DFAD1B53CDF54A8DC8F9DE8865C7568AC141799E8EAE547558"
     },
     {
-      "path": "game/menu-background/bg-common-common.png",
-      "byteLength": 1265534,
-      "sha256": "E784ECB5636174EF193684815778574E73CCF1D88D75DD5EAC3B84563318B3AB"
+      "path": "game/menu-background/bg-common-common.webp",
+      "byteLength": 62490,
+      "sha256": "DCF2AF1DA45EC27B9869EF68B4C6767FB14406A9923B48705E3A3909233FD7F2"
     },
     {
-      "path": "game/menu-background/bg-common-rehearsal.png",
-      "byteLength": 1213529,
-      "sha256": "A4781E0776C26A29C1A793B3C28E1A340208F0BDD8D2027BFF76210642E45576"
+      "path": "game/menu-background/bg-common-rehearsal.webp",
+      "byteLength": 50556,
+      "sha256": "6D1D979F8C3396D256744E4AEACC56333282946324530D1E40DBE60B4704F470"
     },
     {
-      "path": "game/menu-background/bg-text-editor.png",
-      "byteLength": 21329,
-      "sha256": "98F117862687115AF415B6255A543B5B4CC5E7671FEA335E79DB62887A9302FE"
+      "path": "game/menu-background/bg-text-editor.webp",
+      "byteLength": 10284,
+      "sha256": "6AC1C9F38B79D856AB4AB0AD75C7061A36E12C9C92BF2E700C696C32A1FCAFDC"
     },
     {
-      "path": "game/menu-background/bg-text-home.png",
-      "byteLength": 14207,
-      "sha256": "74F0307C60D25BC1400670469EA3A3C9D0FE75AA06B2F8BB77F34A9A3A19F9B2"
+      "path": "game/menu-background/bg-text-home.webp",
+      "byteLength": 4700,
+      "sha256": "1BDAA1488B962C0FB30DA66D96F028A5B0932CA3CC68C561D08F6759981FCFE9"
     },
     {
-      "path": "game/menu-background/bg-text-live.png",
-      "byteLength": 12927,
-      "sha256": "59D8D0711853B51BB3A1F6E258729A74A7E533B5F29599AC860B3156521A4F9B"
+      "path": "game/menu-background/bg-text-live.webp",
+      "byteLength": 7370,
+      "sha256": "7A8B85CA0C1530A91D7B66EE4C9F07EDFA381D7DE90A6C5F3C70DC39D6FA2433"
     },
     {
-      "path": "game/menu-background/bg-text-rehearsal.png",
-      "byteLength": 31736,
-      "sha256": "F536938559151FCF074456D815BFE201F29C9BC6135FFC30C279EF9284A70912"
+      "path": "game/menu-background/bg-text-rehearsal.webp",
+      "byteLength": 17690,
+      "sha256": "DFC04F25CB504F2425FD599AB8F8F77B5DC1C7BF3F3D817FED89957F32F0E59F"
     },
     {
-      "path": "game/menu-background/normal-bg_object_big.png",
-      "byteLength": 105617,
-      "sha256": "DAEF10084F380A264EA2032E440B2EB1A3BC835F4D14BD9C12DB3072125D9410"
+      "path": "game/menu-background/normal-bg_object_big.webp",
+      "byteLength": 40196,
+      "sha256": "EF81826C71BF5B7ED92D1046B45F94614863135E5AB1267883400C006634C413"
     },
     {
-      "path": "game/menu-background/normal-bg_object_small.png",
-      "byteLength": 82597,
-      "sha256": "C55C5B071A6FF59F48111B9928C6EAD30E81CC9ACDE9565C0306D87AC80C7E61"
+      "path": "game/menu-background/normal-bg_object_small.webp",
+      "byteLength": 27166,
+      "sha256": "A863648DE3E6DD85678FF69D920928D23C98751416276578E9B8DF0DB0A6A8D5"
     },
     {
-      "path": "game/menu-background/normal-normalBG.png",
-      "byteLength": 79,
-      "sha256": "6A46FFD1CB82D4E1829C3390CBE36ABD5D1983F9CAECAF9C8EABFF21183843B8"
+      "path": "game/menu-background/normal-normalBG.webp",
+      "byteLength": 32,
+      "sha256": "C7CBFFB9359E8B968E25121876FDB76D5FA80874BF702E8614A7A3A3581C9086"
     },
     {
-      "path": "game/menu-preview/default-background.png",
-      "byteLength": 127555,
-      "sha256": "8BE0136D9461B0834028A94A1DD91C653AE44E3E2E6D1632602D939251F5A186"
+      "path": "game/menu-preview/default-background.webp",
+      "byteLength": 20778,
+      "sha256": "70A2AF821828375F3D949774A136AA538844BFBDD784363DE4FF03C10B69BBBF"
     },
     {
       "path": "game/portable/profiles/default-particle/particle-portable-textures/directional/Default-ParticleSystem.png",
@@ -547,11 +547,6 @@
       "sha256": "0DD405B7D8B029D49C4D7AE3401BA9B6991BF1FB567ED849AE832B0661B62C41"
     },
     {
-      "path": "game/prefabs/bms/result/result-menu.png",
-      "byteLength": 2231437,
-      "sha256": "D07EEFBCA0817174DE1199215E801D6A495AEC1602BD90D651F027C2EDF9F8AA"
-    },
-    {
       "path": "game/prefabs/bms/result/result-allperfect-add.png",
       "byteLength": 13947,
       "sha256": "C195F30127E1992F3C665BE0CB1F412D66B68FD500A84B61B9697FE311C3846A"
@@ -637,34 +632,34 @@
       "sha256": "31191C7E195056BAB791E4B5B9C853F87D517DFCE8B67099498AA0E58547B3AB"
     },
     {
-      "path": "game/settings-guides/tutorial_sudden_plus1.png",
-      "byteLength": 116541,
-      "sha256": "AEC0185D306C6F2319AFF1D9B17ADC6E2C0A477606D12ED2E834DCE3C908FF1A"
+      "path": "game/settings-guides/tutorial_sudden_plus1.webp",
+      "byteLength": 90482,
+      "sha256": "7B958A3753DB7B0D8131A53D44DDF1402BD61E458B09311B9AF36B5E16C752F6"
     },
     {
-      "path": "game/settings-guides/tutorial_sudden_plus2.png",
-      "byteLength": 93787,
-      "sha256": "07E693DEA2F52E6DA70FDBE0B5E711DD65F705E7F3246C287FF24EC780BFC4D9"
+      "path": "game/settings-guides/tutorial_sudden_plus2.webp",
+      "byteLength": 74234,
+      "sha256": "61DDAFA4AF6AAAADC23338535B218B5D733EF358A5CA3459C52EAABBCD10A800"
     },
     {
-      "path": "game/settings-guides/tutorial_timing_judge1.png",
-      "byteLength": 84453,
-      "sha256": "178003D33C6275C4BC05CB415A4DCD8F2A5FCBC7642D81E016BE65615D2AB29E"
+      "path": "game/settings-guides/tutorial_timing_judge1.webp",
+      "byteLength": 68704,
+      "sha256": "38658BDED0FAA4218976C44E40A6CFCC9089EBFA7B4882D06B441BAA357FD567"
     },
     {
-      "path": "game/settings-guides/tutorial_timing_judge2.png",
-      "byteLength": 82070,
-      "sha256": "3DD9F8E53BBD7465FC7DDE2A8ABB8915A150D289097A144DF6C5F272DD57F2F9"
+      "path": "game/settings-guides/tutorial_timing_judge2.webp",
+      "byteLength": 67038,
+      "sha256": "7813C74D8242F9B44FACBEFCC17D1BAC9EA01BE893CDE98BC3A17AFF4573DCFA"
     },
     {
-      "path": "game/settings-guides/tutorial_timing_music1.png",
-      "byteLength": 87081,
-      "sha256": "1C6A5842D75BFB9C0D558E916B78A3CCAB75AAAEFF22CB8E77E44BCAFFAF4AA5"
+      "path": "game/settings-guides/tutorial_timing_music1.webp",
+      "byteLength": 70950,
+      "sha256": "DB9B84961EB4032A5B863832B63004D453639CE3114EB94DAA1A9B023B3ADC8F"
     },
     {
-      "path": "game/settings-guides/tutorial_timing_music2.png",
-      "byteLength": 88915,
-      "sha256": "E147CBF987F587382849067DFE16D43D042072DAF1EA336673B6384842128D57"
+      "path": "game/settings-guides/tutorial_timing_music2.webp",
+      "byteLength": 72490,
+      "sha256": "7BD424520FAAAA5E4616BD77A9ECE62059B397BD972E84A6ED1249D2CC33B29D"
     },
     {
       "path": "game/sound/common-se/cancel.mp3",
@@ -702,9 +697,9 @@
       "sha256": "83212AE80CCB42938B156516DF05F46DB7984327E752AB52A959DE2BF7696962"
     },
     {
-      "path": "icon-chart-editor.png",
-      "byteLength": 524379,
-      "sha256": "FCB985651509615B5F46023EA85006509C41A92F71F7EEB139C83000AB645AC3"
+      "path": "icon-chart-editor.webp",
+      "byteLength": 105320,
+      "sha256": "522B98A92D2B7872033CB2542A53BA8444CC6E2C2D7FBC14CDE23EB3CFE0B24D"
     },
     {
       "path": "icons/apply-action.svg",
@@ -787,9 +782,9 @@
       "sha256": "E1A27B24713236F6D2FAD35DCCE7092A642BAFA1257D9C38761E459475343A5C"
     },
     {
-      "path": "live.png",
-      "byteLength": 596898,
-      "sha256": "9396BAF609E11A76F152947F255ABABF47035504356F712DC1A0E11F908422F1"
+      "path": "live.webp",
+      "byteLength": 500966,
+      "sha256": "D43301016997336F401B93842B998BE5C6B7E0D148C2E803B0E6B115C40068DA"
     },
     {
       "path": "game/portable/skins/cn/normal/Default-ParticleSystem.png",
@@ -862,9 +857,9 @@
       "sha256": "E4E2989C3D064FEAE556D40DFA1EA34EC5455154A2BCB314A036FDA0AC86B9A5"
     },
     {
-      "path": "icons/bestdori.png",
-      "byteLength": 6408,
-      "sha256": "A74315675571C030B9135AB1454F0D87A10C6D87006FB8D9DC366CE3CD4A42FF"
+      "path": "icons/bestdori.webp",
+      "byteLength": 3452,
+      "sha256": "BA17A42B1BC6C83833882011D696D672280F9C038E6AB05865E1954BFDCFEE66"
     }
   ]
 }
