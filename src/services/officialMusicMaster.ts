@@ -94,6 +94,15 @@ interface AppVersion {
   monthlyRankingStatues?: { monthlyRankingId?: number; status?: string }[];
 }
 const versionPattern = /^\d+(?:\.\d+){1,5}$/;
+/** Whether dotted version `a` is later than `b`, part by part as numbers (a missing part counts as 0). */
+function laterVersion(a: string, b: string): boolean {
+  const left = a.split(".").map(Number), right = b.split(".").map(Number);
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
 const masterVersionPattern = /^\d+(?:\.\d+){0,5}$/;
 /** Shape against the server's complete schema, then the relations between the decoded tables. */
 export function validateOfficialMaster(master: OfficialMaster, server: OfficialServer): void {
@@ -146,7 +155,9 @@ export function validateOfficialMasterRelations(master: OfficialMaster): void {
  * version is obsolete for it. Each server is decided on its own.
  */
 export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, server: OfficialServer = "jp"): Promise<OfficialMasterSnapshot | undefined> {
-  let clientVersion = clientVersions[server];
+  // The version a stored master was last fetched with, when the store has moved past the bundled one since.
+  let clientVersion = previous?.clientVersion && versionPattern.test(previous.clientVersion)
+    && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
   const request = async <T>(args: Record<string, string>, stage: string): Promise<T> => {
     try { return await invokeTauriCommand<T>("official_music_request", args); }
     catch (error) { throw new Error(`${server} ${stage}失败：${String(error)}`); }
@@ -161,6 +172,19 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     if (!versionPattern.test(version.clientVersion)) throw new Error("原作返回无效客户端版本");
     clientVersion = version.clientVersion;
     version = await requestVersion();
+  }
+  if (version.clientStatus === "obsolete") {
+    // The application endpoint names no newer version; the store listing does, and it is the one the server accepts.
+    // The master fetched with it keeps it (clientVersion), so later starts begin there.
+    const current = await invokeTauriCommand<string>("official_store_version", { server }).catch((error: unknown) => {
+      appLog("warn", "official.store-version-failed", { server, error });
+      return null;
+    });
+    if (current && versionPattern.test(current) && laterVersion(current, clientVersion)) {
+      appLog("info", "official.client-version-updated", { server, from: clientVersion, to: current });
+      clientVersion = current;
+      version = await requestVersion();
+    }
   }
   if (version.clientStatus === "obsolete") {
     appLog("warn", "official.client-version-obsolete", { server, clientVersion, serverClientVersion: version.clientVersion,

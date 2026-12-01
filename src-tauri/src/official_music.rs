@@ -54,6 +54,33 @@ pub async fn official_music_request(client_version: String, data_version: Option
     tauri::async_runtime::spawn_blocking(move || decode_response(bytes, master, &protocol, &server)).await.map_err(|e| e.to_string())?
 }
 
+/// The server's current client version as its App Store listing shows it. The application endpoint reports an
+/// outdated client only as `obsolete`, without naming the current version; the store version is the one it accepts.
+#[tauri::command]
+pub async fn official_store_version(server: String) -> Result<String, String> {
+    let (bundle_id, country) = match server.as_str() {
+        "jp" => ("jp.co.craftegg.band", "jp"),
+        "cn" => ("com.bilibili.star", "cn"),
+        "tw" => ("net.gamon.bdTW", "tw"),
+        "en" => ("com.bushiroad.en.bangdreamgbp", "us"),
+        _ => return Err("不支持的官方服务器".to_string()),
+    };
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
+        .build().map_err(|e| e.to_string())?;
+    let url = format!("https://itunes.apple.com/lookup?bundleId={bundle_id}&country={country}");
+    let response = client.get(&url).send().await.map_err(|e| format!("商店版本查询失败：{e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("商店版本查询失败：HTTP {}", response.status().as_u16()));
+    }
+    let bytes = response.bytes().await.map_err(|e| format!("商店版本查询失败：{e}"))?;
+    let body: Value = serde_json::from_slice(&bytes).map_err(|e| format!("商店版本查询失败：{e}"))?;
+    body["results"].as_array()
+        .and_then(|results| results.iter().find(|item| item["bundleId"].as_str() == Some(bundle_id)))
+        .and_then(|item| item["version"].as_str()).map(str::to_owned)
+        .ok_or_else(|| "商店版本查询未找到该游戏".to_string())
+}
+
 pub fn decode_response(bytes: Vec<u8>, master: bool, protocol: &Value, server: &str) -> Result<Value, String> {
     let bytes = open_response(bytes, master, &protocol["codec"])?;
     let root = if master { "SuiteMasterGetResponse" } else { "AppGetResponse" };
