@@ -54,6 +54,26 @@ export async function createBrowserSimulatorPlatform(input: {
   const pointerInput = new BrowserPointerInputSource(graphics.canvas, () => graphics.readSurfaceState());
   const scheduler = new BrowserRafScheduler(() => graphics.render(), input.onPresentationReady);
   let disposed = false;
+  // In the background (the original's onSuspend) the page draws no frames, so the input's queued platform-pause
+  // would only apply on return, the music and the frame clock having run on meanwhile. Freeze them at once; on
+  // return the clock restarts from now and the queued pause and resume apply together (the original resumes
+  // without its pause menu).
+  let suspendedInBackground = false;
+  const onVisibilityChange = () => {
+    if (disposed) return;
+    if (document.hidden) {
+      if (input.audioContext.state !== "running") return;
+      suspendedInBackground = true;
+      void input.audioContext.suspend();
+    } else {
+      if (suspendedInBackground) {
+        suspendedInBackground = false;
+        void input.audioContext.resume();
+      }
+      scheduler.resetClock();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
   const platform: AutonomousSimulatorPlatformCapabilities = Object.freeze({
     resources: input.resources,
     audioContext: input.audioContext,
@@ -90,6 +110,7 @@ export async function createBrowserSimulatorPlatform(input: {
     requestClose() { pointerInput.enqueue({ kind: "user-close" }); },
     dispose() {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       releaseProductionAutonomousSimulatorPlatform(platform);
       pointerInput.dispose();
       scheduler.dispose();
