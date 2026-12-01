@@ -59,3 +59,4 @@ __pycache__/
 /CLAUDE.md
 # Local agent working conventions (not for VCS)
 /AGENTS.md
+.claude/
