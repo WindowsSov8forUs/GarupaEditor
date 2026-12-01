@@ -49,7 +49,7 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
         if (value.status === "rejected") throw new Error(value.failure.boundary);
         return value.value;
       });
-      const catalog = await manager.prepareCatalog("bestdori");
+      const catalog = await manager.prepareCatalogForRefs("bestdori", refs);
       if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
       if (!active) return;
       const animationRef = simulatorBuiltinResourceRef("portable/profiles/ordinary-visible");

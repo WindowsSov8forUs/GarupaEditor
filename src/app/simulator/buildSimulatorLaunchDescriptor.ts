@@ -100,13 +100,9 @@ export async function buildSimulatorLaunchDescriptor(
     backgroundMode: input.mvEnabled ? "mv" : "standard",
   });
   const cover = media.cover ?? requireRef("builtin/ui/default-cover");
-  const refreshed = await input.manager.prepareCatalog("bestdori");
-  if (refreshed.status === "rejected") {
-    throw new Error(`${refreshed.failure.capability}: ${refreshed.failure.boundary}`);
-  }
   // BgManager.initPracticeMode binds the practice room (skinpractice/liveBG_normal) for every Practice.
-  const stage = requireRef(input.sessionMode === "rehearsal"
-    ? "bestdori/jp/ingameskin/bgskin/skinpractice" : "bestdori/jp/ingameskin/bgskin/skin00");
+  const stage = simulatorResourceRef(input.sessionMode === "rehearsal"
+    ? "ingameskin/bgskin/skinpractice" : "ingameskin/bgskin/skin00");
   if (input.mvEnabled && media.mv === null) {
     throw new Error("Simulator MV mode requires one explicit video resource.");
   }
@@ -127,7 +123,12 @@ export async function buildSimulatorLaunchDescriptor(
     }
     return Object.freeze(bindings);
   };
-  let snapshot = await input.manager.createSnapshotFromRefs(launchBindings(config.skin));
+  const initialBindings = launchBindings(config.skin);
+  const refreshed = await input.manager.prepareCatalogForRefs("bestdori", Object.values(initialBindings));
+  if (refreshed.status === "rejected") {
+    throw new Error(`${refreshed.failure.capability}: ${refreshed.failure.boundary}`);
+  }
+  let snapshot = await input.manager.createSnapshotFromRefs(initialBindings);
   // CE.Result.onFinishedLoadJudgeAtlas: a selected (HABAHIRO or special) Judge atlas that does not load is replaced
   // by the default atlas. A platform outage is not a missing atlas and keeps the failure.
   const judge = config.skin.judge.logicalResource;

@@ -1000,11 +1000,13 @@ function ChartEditorController() {
   const [playbackAllPerfectStatusDisplayMode, setPlaybackAllPerfectStatusDisplayMode] =
     useState(SIMULATOR_PRE_ADAPTATION_DEFAULTS.allPerfectStatusDisplayMode);
   const [skinSelection, setSkinSelection] = useState<SkinSelection>(() => normalizeSkinSelection(DEFAULT_SKIN_SELECTION));
+  // The saved selection while startup could not load it and shows the builtin default instead; settings keep it.
+  const [unloadedSavedSkinSelection, setUnloadedSavedSkinSelection] = useState<SkinSelection | null>(null);
   const [pendingSkinSelection, setPendingSkinSelection] = useState<SkinSelection>(() =>
     normalizeSkinSelection(DEFAULT_SKIN_SELECTION),
   );
   const [bestdoriSkinCatalogOptions, setBestdoriSkinCatalogOptions] = useState<BestdoriSkinCatalogOptions | null>(null);
-  const [bestdoriCatalogStatus, setBestdoriCatalogStatus] = useState("正在加载资源站目录…");
+  const [bestdoriCatalogStatus, setBestdoriCatalogStatus] = useState("尚未获取皮肤列表");
   const formatTypeLabel = useCallback((kind: BestdoriCatalogKind | null, type: string): string => {
     const normalized = type.trim();
     if (normalized.length === 0) return "TYPE?";
@@ -1019,14 +1021,18 @@ function ChartEditorController() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const refreshed = await resourceManager.prepareCatalog("bestdori");
-      if (refreshed.status === "rejected" || cancelled) {
-        if (!cancelled) setBestdoriCatalogStatus("资源站目录不可用，且没有可用离线快照。");
+      const cached = await resourceManager.loadCachedCatalog("bestdori");
+      if (cached.status === "rejected" || cancelled) {
+        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
         return;
       }
-      setBestdoriCatalogStatus(refreshed.value.freshness === "offline-cached"
-        ? `离线目录快照：${refreshed.value.observedAt ?? "时间未知"}`
-        : `在线目录：${refreshed.value.observedAt ?? "刚刚"}`);
+      if (cached.value === null) {
+        setBestdoriCatalogStatus("尚未获取皮肤列表");
+        return;
+      }
+      setBestdoriCatalogStatus(cached.value.freshness === "offline-cached"
+        ? `本地皮肤列表（${cached.value.observedAt ?? "时间未知"}）`
+        : `皮肤列表已更新（${cached.value.observedAt ?? "刚刚"}）`);
       const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
       if (listed.status === "rejected" || cancelled) return;
       setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
@@ -1037,6 +1043,30 @@ function ChartEditorController() {
       cancelled = true;
     };
   }, [resourceManager]);
+
+  useEffect(() => {
+    if (!isSkinSettingsOpen || bestdoriSkinCatalogOptions !== null) return;
+    let cancelled = false;
+    setBestdoriCatalogStatus("正在获取皮肤列表…");
+    void (async () => {
+      const refreshed = await resourceManager.prepareCatalog("bestdori");
+      if (refreshed.status === "rejected" || cancelled) {
+        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
+        return;
+      }
+      setBestdoriCatalogStatus(refreshed.value.freshness === "offline-cached"
+        ? `本地皮肤列表（${refreshed.value.observedAt ?? "时间未知"}）`
+        : `皮肤列表已更新（${refreshed.value.observedAt ?? "刚刚"}）`);
+      const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
+      if (listed.status === "rejected" || cancelled) return;
+      setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
+        listed.value.filter((resource) => resource.origin === "network"),
+      ));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSkinSettingsOpen, bestdoriSkinCatalogOptions, resourceManager]);
   const [spriteAspectRatios, setSpriteAspectRatios] = useState<Record<string, number>>({});
   const isSkinReady = skinAssets !== null;
 
@@ -2681,6 +2711,7 @@ function ChartEditorController() {
     setAppliedSkinResources,
     setIsSkinApplying,
     setSkinSelection,
+    setUnloadedSavedSkinSelection,
     approxEq,
     selectedNoteIds,
     selectedSegmentKeys,
@@ -2741,6 +2772,7 @@ function ChartEditorController() {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    unloadedSavedSkinSelection,
     windowPresetId,
     playbackWindowPresetId,
     playbackFps,
@@ -4499,7 +4531,13 @@ function ChartEditorController() {
       ? null
       : bestdoriSkinCatalogOptions?.resources.habahiroRhythm[id] ?? null;
     if (resource === null) {
-      throw new Error("Bestdori HABAHIRO catalog is unavailable; no fixed network candidate is substituted.");
+      // Builtin JP HABAHIRO note skin + sample are bundled for offline editing.
+      return normalizeSkinSelection({
+        ...skinSelection,
+        rhythmType: "habahiro",
+        rhythmRipName: "habahiro",
+        rhythmServer: "jp",
+      });
     }
     return normalizeSkinSelection({
       ...skinSelection,
@@ -4512,17 +4550,14 @@ function ChartEditorController() {
   const buildStandardRhythmSkinSelection = useCallback((): SkinSelection => {
     const remembered = lastStandardRhythmSkinRef.current;
     const fallbackType = bestdoriSkinCatalogOptions?.rhythm?.[0];
-    if (!remembered && !fallbackType) {
-      throw new Error("Bestdori rhythm catalog is unavailable; no fixed network candidate is substituted.");
-    }
     const fallbackResource = fallbackType === undefined
       ? null
       : bestdoriSkinCatalogOptions?.resources.rhythm[fallbackType] ?? null;
     return normalizeSkinSelection({
       ...skinSelection,
-      rhythmType: remembered?.rhythmType ?? fallbackResource!.id,
-      rhythmRipName: remembered?.rhythmRipName ?? fallbackResource!.id,
-      rhythmServer: remembered?.rhythmServer ?? fallbackResource!.server,
+      rhythmType: remembered?.rhythmType ?? fallbackResource?.id ?? DEFAULT_SKIN_SELECTION.rhythmType,
+      rhythmRipName: remembered?.rhythmRipName ?? fallbackResource?.id ?? DEFAULT_SKIN_SELECTION.rhythmRipName,
+      rhythmServer: remembered?.rhythmServer ?? fallbackResource?.server ?? DEFAULT_SKIN_SELECTION.rhythmServer,
     });
   }, [bestdoriSkinCatalogOptions, normalizeSkinSelection, skinSelection]);
 

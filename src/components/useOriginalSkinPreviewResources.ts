@@ -37,7 +37,12 @@ async function settledImages<T>(tasks: readonly Promise<T>[]): Promise<T[]> {
 }
 
 /** Sample rows and the selected lane own separate leases; lane changes do not erase the sample list. */
-export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinRecipe, onError?: (message: string) => void) {
+export function useOriginalSkinPreviewResources(
+  recipe: ResolvedOriginalSkinRecipe,
+  onError?: (message: string) => void,
+  options?: { readonly includeSamples?: boolean },
+) {
+  const includeSamples = options?.includeSamples !== false;
   const manager = useApplicationResourceManager(), error = useRef(onError); error.current = onError;
   const fieldResource = recipe.field.logicalResource!, fieldBundle = recipe.field.bundleName!;
   const backgroundResource = recipe.background.route === "special" ? `${recipe.background.logicalResource}preview` : null;
@@ -45,6 +50,10 @@ export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinReci
   const [samples, setSamples] = useState<Samples | null>(null);
   const [field, setField] = useState<{ key: string; lane: string; judge: OriginalPreviewSprite; background: string | null } | null>(null);
   useEffect(() => {
+    if (!includeSamples) {
+      setSamples(null);
+      return;
+    }
     let active = true, finished = false, lease: ResourceConsumerLease | null = null;
     const release = () => {
       const owner = lease; lease = null;
@@ -52,13 +61,24 @@ export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinReci
     };
     setSamples(null);
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
-      if (!active) return;
       const refs: Record<string, ResourceRef> = {};
       for (const row of selection.note) refs[`preview.note.${row.setting}`] = ref(`ingameskin/noteskin/${row.bundleName}sample`);
       for (const row of selection.directional) refs[`preview.directional.${row.setting}`] = ref(`ingameskin/noteskin/directionalflick${row.bundleName}sample`);
-      const snapshot = await manager.createSnapshotFromRefs(refs);
+      const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
+      if (!active) return;
+      let activeRefs: Record<string, ResourceRef> = refs;
+      let snapshot = catalog.status === "accepted" ? await manager.createSnapshotFromRefs(refs) : null;
+      if (snapshot === null || snapshot.status === "rejected") {
+        // Offline or uncached remote samples: still show builtin and cached sample rows.
+        const availableEntries = (await Promise.all(
+          Object.entries(refs).map(async ([slot, itemRef]) => (await manager.isLocallyAvailable(itemRef) ? [slot, itemRef] as const : null)),
+        )).filter((entry): entry is readonly [string, ResourceRef] => entry !== null);
+        if (availableEntries.length === 0) {
+          throw new Error(snapshot?.status === "rejected" ? snapshot.failure.boundary : catalog.status === "rejected" ? catalog.failure.boundary : "无法加载皮肤预览图");
+        }
+        activeRefs = Object.fromEntries(availableEntries);
+        snapshot = await manager.createSnapshotFromRefs(activeRefs);
+      }
       if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
@@ -71,7 +91,7 @@ export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinReci
           names: ["note_normal_3.png", "note_skill_3.png", "note_long_3.png", "note_flick_3.png"] })),
         ...selection.directional.map(row => ({ setting: row.setting, kind: "directional" as const,
           slot: `preview.directional.${row.setting}`, names: ["note_flick_l_3.png", "note_flick_r_3.png"] })),
-      ];
+      ].filter(row => row.slot in activeRefs);
       const rows = await settledImages(requests.map(row => settledImages(row.names.map(name => image(owner, row.slot, name)))));
       const next = { note: {} as Record<number, readonly string[]>, directional: {} as Record<number, readonly string[]> };
       requests.forEach((row, index) => { next[row.kind][row.setting] = rows[index]!; });
@@ -81,7 +101,7 @@ export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinReci
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
-  }, [manager]);
+  }, [manager, includeSamples]);
   useEffect(() => {
     let active = true, finished = false, lease: ResourceConsumerLease | null = null;
     const derived = new Set<string>();
@@ -92,11 +112,14 @@ export function useOriginalSkinPreviewResources(recipe: ResolvedOriginalSkinReci
     };
     setField(null);
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
+      const fieldRefs: Record<string, ResourceRef> = {
+        "preview.field": ref(fieldResource),
+        ...(backgroundResource ? { "preview.background": ref(backgroundResource) } : {}),
+      };
+      const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(fieldRefs));
       if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
       if (!active) return;
-      const snapshot = await manager.createSnapshotFromRefs({ "preview.field": ref(fieldResource),
-        ...(backgroundResource ? { "preview.background": ref(backgroundResource) } : {}) });
+      const snapshot = await manager.createSnapshotFromRefs(fieldRefs);
       if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
@@ -143,10 +166,11 @@ export function useOriginalFieldLane(fieldResource: string | null, onError?: (me
       if (owner) void owner.release().catch(cause => console.error("Field lane cleanup failed", cause));
     };
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
+      const fieldRef = ref(fieldResource);
+      const catalog = await manager.prepareCatalogForRefs("bestdori", [fieldRef]);
       if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
       if (!active) return;
-      const snapshot = await manager.createSnapshotFromRefs({ "preview.field": ref(fieldResource) });
+      const snapshot = await manager.createSnapshotFromRefs({ "preview.field": fieldRef });
       if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);

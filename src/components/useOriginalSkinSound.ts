@@ -25,11 +25,11 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
     };
     setSounds(null);
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
-      if (!active) return;
       const ref = originalSkinResourceRef(resource);
       if (ref.status === "rejected") throw new Error(ref.failure.boundary);
+      const catalog = await manager.prepareCatalogForRefs("bestdori", [ref.value]);
+      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+      if (!active) return;
       const snapshot = await manager.createSnapshotFromRefs({ "preview.sound": ref.value });
       if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
       if (!active) return;

@@ -1,6 +1,8 @@
 import { currentSpecialSkins, officialLimitedSkinVersion } from "../simulator/public/settings";
 import { createResourceRef } from "./contracts";
 import builtinSources from "../data/simulator/originalSkinBuiltinSources.json";
+import { packageLogicalPath } from "./providers/bestdoriCatalogProvider";
+import type { BestdoriAssetFamily, BestdoriAssetServer } from "../services/bestdori/api";
 
 // Provider routing belongs at the resource boundary. All skin algorithms keep
 // consuming the same original logical paths, including mixed normal/special sets.
@@ -37,6 +39,17 @@ export function originalSkinResourceRef(logicalResource: string, defaultServer =
   const source = `${skinSources().get(logicalResource) ?? defaultServer}/${logicalResource}`;
   // Exact source catalog entries supply official packages absent from the mirror.
   // Keep provider selection shared by preload, preview and live assembly.
+  const builtin = (builtinSources as Readonly<Record<string, string>>)[source];
+  return createResourceRef(builtin ?? `bestdori/${source}`);
+}
+
+export function resolveBestdoriSkinPackageRef(
+  server: BestdoriAssetServer,
+  family: BestdoriAssetFamily,
+  nativeId: string,
+) {
+  const logicalPath = packageLogicalPath(family, nativeId);
+  const source = `${server}/${logicalPath}`;
   const builtin = (builtinSources as Readonly<Record<string, string>>)[source];
   return createResourceRef(builtin ?? `bestdori/${source}`);
 }

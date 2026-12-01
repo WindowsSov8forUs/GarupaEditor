@@ -261,7 +261,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
   }, [resourceUrls]);
 
   // The background and the lane art, as the skin settings pick them (the editor's track uses the same lane art).
-  const skinPreview = useOriginalSkinPreviewResources(payload.skinRecipe, message => errorRef.current(`轨道贴图失败：${message}`));
+  const skinPreview = useOriginalSkinPreviewResources(payload.skinRecipe, message => errorRef.current(`轨道贴图失败：${message}`), { includeSamples: false });
   const backgroundUrl = skinPreview.background ?? defaultBackground;
   // A HABAHIRO chart's lane art is the skin00 field, then the HABAHIRO one from the lane change; an ordinary chart's is
   // the skin settings' field.

@@ -22,9 +22,6 @@ export function useOriginalPreviewParticleResources(settings: SimulatorOriginalS
     };
     setResult(null);
     void (async () => {
-      const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status !== "accepted") throw new Error(catalog.failure.boundary);
-      if (!active) return;
       const refs: Record<string, ResourceRef> = {};
       for (const item of requirements) {
         const ref = item.logicalResource.startsWith("portable/")
@@ -33,6 +30,9 @@ export function useOriginalPreviewParticleResources(settings: SimulatorOriginalS
         if (ref.status !== "accepted") throw new Error(ref.failure.boundary);
         refs[item.logicalResource] = ref.value;
       }
+      const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
+      if (catalog.status !== "accepted") throw new Error(catalog.failure.boundary);
+      if (!active) return;
       const acquired = await new ApplicationSimulatorResourceCapability(manager, refs).acquire(requirements);
       if (acquired.status !== "accepted") throw new Error(acquired.failure.boundary);
       lease = acquired.value;

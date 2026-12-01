@@ -279,6 +279,51 @@ export class ApplicationResourceManager {
     return resourceAccepted(this.selection);
   }
 
+  async loadCachedCatalog(providerId: string): Promise<ResourceResult<ResourceCatalogSnapshot | null>> {
+    const active = this.activeCatalogs.get(providerId);
+    if (active !== undefined) return resourceAccepted(active);
+    const cached = await this.backend.loadCatalogSnapshot(providerId);
+    if (cached.status === "rejected") return cached;
+    const refreshed = this.activeCatalogs.get(providerId);
+    if (refreshed !== undefined) return resourceAccepted(refreshed);
+    if (cached.value === null) return resourceAccepted(null);
+    const available = freezeCatalog({ ...cached.value, freshness: "offline-cached" });
+    this.activeCatalogs.set(providerId, available);
+    return resourceAccepted(available);
+  }
+
+  async isLocallyAvailable(ref: ResourceRef): Promise<boolean> {
+    if (this.builtins.has(ref.id) || this.installed.has(ref.id)) return true;
+    const existing = await this.backend.readRecord(ref);
+    if (existing.status === "accepted") {
+      this.installed.set(ref.id, existing.value);
+      return true;
+    }
+    return false;
+  }
+
+  async prepareCatalogForRefs(
+    providerId: string,
+    refs: readonly ResourceRef[],
+  ): Promise<ResourceResult<void>> {
+    const prefix = `${providerId}/`;
+    const seen = new Set<string>();
+    const networkRefs: ResourceRef[] = [];
+    for (const ref of refs) {
+      if (!ref.id.startsWith(prefix) || seen.has(ref.id)) continue;
+      seen.add(ref.id);
+      networkRefs.push(ref);
+    }
+    if (networkRefs.length === 0) return resourceAccepted(undefined);
+    const availability = await Promise.all(networkRefs.map(ref => this.isLocallyAvailable(ref)));
+    if (availability.every(Boolean)) {
+      await this.loadCachedCatalog(providerId);
+      return resourceAccepted(undefined);
+    }
+    const prepared = await this.prepareCatalog(providerId);
+    return prepared.status === "rejected" ? prepared : resourceAccepted(undefined);
+  }
+
   async prepareCatalog(providerId: string): Promise<ResourceResult<ResourceCatalogSnapshot>> {
     if (!this.providers.has(providerId)) return this.refreshCatalog(providerId);
     const active = this.activeCatalogs.get(providerId);

@@ -1,5 +1,6 @@
 import { originalLoading } from "./originalLoadingState";
 import { appLog, startOperation } from "../logging/applicationLogger";
+import { isNetworkUnreachableMessage } from "../services/downloadError";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import type { EditorSettingsModalProps } from "./EditorSettingsModal";
@@ -61,7 +62,21 @@ export function OriginalGameSettingsModal(props: Props) {
   const skin = previewOptions.simulatorSettings.skin;
   const recipe = useMemo(() => resolveOriginalPreviewSkin(skin), [skin]);
   const [resourceError, setResourceError] = useState("");
+  // The last skin whose preview resources all loaded. A choice whose resources cannot be prepared (not downloaded
+  // while offline) returns to it, so the dialog never saves a skin the live could not load.
+  const lastPreparedSkin = useRef(skin), enteredRef = useRef(false), revertingSkin = useRef(false);
   const reportResourceError = useCallback((message: string) => {
+    appLog("warn", "settings.skin-preview-failed", { message });
+    if (enteredRef.current) {
+      if (revertingSkin.current) return;
+      revertingSkin.current = true;
+      const restored = lastPreparedSkin.current;
+      setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings, skin: restored } } }));
+      current.current.onSettingsError?.(isNetworkUnreachableMessage(message)
+        ? "无法连接 Bestdori，该皮肤尚未下载，已恢复原设置。"
+        : `该皮肤加载失败，已恢复原设置。\n${message}`);
+      return;
+    }
     setResourceError(message); current.current.onSettingsError?.(message);
   }, []);
   const previewResources = useOriginalSkinPreviewResources(recipe, reportResourceError);
@@ -80,6 +95,11 @@ export function OriginalGameSettingsModal(props: Props) {
   const previewReady = !!previewResources.lane && !!previewResources.judge && Object.keys(previewResources.note).length > 0
     && Object.keys(previewResources.directional).length > 0 && !!previewAnimated && !!previewEffects && previewSound.ready;
   const [entered, setEntered] = useState(false);
+  enteredRef.current = entered;
+  useEffect(() => {
+    if (!previewReady) return;
+    lastPreparedSkin.current = skin; revertingSkin.current = false;
+  }, [previewReady, skin]);
   useEffect(() => {
     if (!props.open) { setEntered(false); return; }
     if (previewReady) setEntered(true);

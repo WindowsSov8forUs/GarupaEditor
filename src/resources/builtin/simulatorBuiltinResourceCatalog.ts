@@ -103,6 +103,7 @@ import manifestJson from "./builtinResourceManifest.json";
 import resultBgmUrl from "../../assets/game/sound/result/after_live.mp3?url&no-inline";
 import resultBackgroundUrl from "../../assets/game/prefabs/bms/result/rhythmBG.png?url&no-inline";
 import resultMenuUrl from "../../assets/game/atlas/menu/menu-atlas-cn.png?url&no-inline";
+import { DEFAULT_SKIN_BUILTIN_DEFINITIONS } from "./defaultSkinBuiltinResources";
 import type { ApplicationResourceManager } from "../applicationResourceManager";
 import {
   createResourceRef,
@@ -288,6 +289,7 @@ const DEFINITIONS: readonly SimulatorBuiltinResourceDefinition[] = Object.freeze
     file("game/prefabs/bms/gameclear/game-clear-profile.json", "game-clear-profile.json", "application/json", gameClearProfileUrl),
     file("game/prefabs/bms/gameclear/game-clear-native-semantic-profile.json", "game-clear-native-semantic-profile.json", "application/json", gameClearNativeSemanticProfileUrl),
   ]),
+  ...DEFAULT_SKIN_BUILTIN_DEFINITIONS,
 ]);
 
 const MANIFEST = new Map(

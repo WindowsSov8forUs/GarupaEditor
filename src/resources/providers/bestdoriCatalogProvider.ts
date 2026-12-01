@@ -574,7 +574,7 @@ function invalidManifest<T>(): ResourceResult<T> {
   );
 }
 
-function packageLogicalPath(family: BestdoriAssetFamily, nativeId: string): string {
+export function packageLogicalPath(family: BestdoriAssetFamily, nativeId: string): string {
   if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) return `invalid/${nativeId}`;
   if (family === "sound-common") return "sound/common";
   if (family === "tapseskin") return `sound/tapseskin/${nativeId}`;

@@ -1,4 +1,24 @@
 {
   "cn/ingameskin/tapeffect/directionalflickskin10001normal": "builtin/game/ingameskin/tapeffect/directionalflickskin10001normal",
-  "cn/ingameskin/tapeffect/directionalflickskin10001light": "builtin/game/ingameskin/tapeffect/directionalflickskin10001light"
+  "cn/ingameskin/tapeffect/directionalflickskin10001light": "builtin/game/ingameskin/tapeffect/directionalflickskin10001light",
+  "jp/ingameskin/noteskin/skin00": "builtin/game/ingameskin/noteskin/skin00",
+  "jp/ingameskin/noteskin/skin00sample": "builtin/game/ingameskin/noteskin/skin00sample",
+  "jp/ingameskin/noteskin/directionalflickskin00": "builtin/game/ingameskin/noteskin/directionalflickskin00",
+  "jp/ingameskin/noteskin/directionalflickskin00sample": "builtin/game/ingameskin/noteskin/directionalflickskin00sample",
+  "jp/ingameskin/fieldskin/skin00": "builtin/game/ingameskin/fieldskin/skin00",
+  "jp/ingameskin/tapeffect/skin00": "builtin/game/ingameskin/tapeffect/skin00",
+  "jp/ingameskin/tapeffect/directionalflickskin00normal": "builtin/game/ingameskin/tapeffect/directionalflickskin00normal",
+  "jp/ingameskin/tapeffect/directionalflickskin00light": "builtin/game/ingameskin/tapeffect/directionalflickskin00light",
+  "jp/ingameskin/judgeskin/skin00": "builtin/game/ingameskin/judgeskin/skin00",
+  "jp/sound/tapseskin/skin00": "builtin/game/sound/tapseskin/skin00",
+  "jp/sound/tapseskin/directionalflickskin00": "builtin/game/sound/tapseskin/directionalflickskin00",
+  "jp/ingameskin/bgskin/skin00": "builtin/game/ingameskin/bgskin/skin00",
+  "jp/ingameskin/bgskin/skinpractice": "builtin/game/ingameskin/bgskin/skinpractice",
+  "jp/ingameskin/noteskin/habahiro": "builtin/game/ingameskin/noteskin/habahiro",
+  "jp/ingameskin/noteskin/habahiro_sample": "builtin/game/ingameskin/noteskin/habahiro_sample",
+  "jp/ingameskin/fieldskin/habahiro": "builtin/game/ingameskin/fieldskin/habahiro",
+  "jp/ingameskin/tapeffect/habahiro": "builtin/game/ingameskin/tapeffect/habahiro",
+  "jp/ingameskin/judgeskin/habahiro": "builtin/game/ingameskin/judgeskin/habahiro",
+  "jp/ingameskin/bgskin/habahiro": "builtin/game/ingameskin/bgskin/habahiro",
+  "jp/sound/common": "builtin/game/sound/common"
 }

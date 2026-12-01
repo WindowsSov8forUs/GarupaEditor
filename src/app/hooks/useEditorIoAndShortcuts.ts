@@ -23,12 +23,12 @@ import {
   isDirectionalNoteType,
   renumberTimingGroups,
 } from "../../chartCore";
-import { type SkinSelection } from "../../skinLoader";
+import { DEFAULT_SKIN_SELECTION, type SkinSelection } from "../../skinLoader";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
+import { resolveBestdoriSkinPackageRef } from "../../resources/originalSkinResourceRef";
 import {
   bestdoriNoteskinSampleNativeId,
   createBestdoriNetworkMediaDescriptor,
-  createBestdoriNetworkResourceRef,
 } from "../../resources/providers/bestdoriCatalogProvider";
 import type { BestdoriAssetFamily, BestdoriAssetServer } from "../../services/bestdori/api";
 import { buildBestdoriSkinCatalogOptionsFromDescriptors } from "../../services/bestdori/catalog";
@@ -151,12 +151,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function requireBestdoriRef(
+function requireSkinPackageRef(
   server: BestdoriAssetServer,
   family: BestdoriAssetFamily,
   nativeId: string,
 ) {
-  const reference = createBestdoriNetworkResourceRef(server, family, nativeId);
+  const reference = resolveBestdoriSkinPackageRef(server, family, nativeId);
   if (reference.status === "rejected") {
     throw new ResourceFailureError(reference.failure);
   }
@@ -221,6 +221,7 @@ export function useEditorIoAndShortcuts(params: any) {
     setAppliedSkinResources,
     setIsSkinApplying,
     setSkinSelection,
+    setUnloadedSavedSkinSelection,
     approxEq,
     selectedNoteIds,
     selectedSegmentKeys,
@@ -2064,8 +2065,8 @@ export function useEditorIoAndShortcuts(params: any) {
     selection: SkinSelection,
     persist: boolean,
   ) => {
-    let normalized = normalizeSkinSelection(selection);
-    const finishSkin = startOperation("editor.skin.apply", { selection: normalized });
+    const initialNormalized = normalizeSkinSelection(selection);
+    const finishSkin = startOperation("editor.skin.apply", { selection: initialNormalized });
     const sequence = skinApplySeqRef.current + 1;
     skinApplySeqRef.current = sequence;
     const downloadOperationId = `skin-resource-${sequence}`;
@@ -2073,51 +2074,58 @@ export function useEditorIoAndShortcuts(params: any) {
     setIsSkinApplying(true);
     startDownloadProgress(downloadOperationId, "正在准备资源快照…");
 
-    try {
-      const catalog = await resourceManager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") {
-        throw new ResourceFailureError(catalog.failure);
-      }
+    const loadNormalizedSkin = async (candidate: SkinSelection) => {
+      let normalized = candidate;
       // Older catalog merging selected TW HABAHIRO even without its sample package.
-      // Repair that saved selection using a complete catalogued pair, never mixing servers.
-      if (normalized.rhythmRipName === "habahiro" && normalized.rhythmServer === "tw" &&
-          !catalog.value.resources.some(resource => resource.source.server === "tw" &&
-            resource.source.family === "noteskin" && resource.source.nativeId === "habahiro_sample")) {
-        const replacement = buildBestdoriSkinCatalogOptionsFromDescriptors(catalog.value.resources)
-          .resources.habahiroRhythm.habahiro;
-        if (replacement) {
+      // Repair that saved selection to a complete source (JP is builtin), never mixing servers.
+      if (normalized.rhythmRipName === "habahiro" && normalized.rhythmServer === "tw") {
+        const cachedCatalog = await resourceManager.loadCachedCatalog("bestdori");
+        const twHasSample = cachedCatalog.status === "accepted" && cachedCatalog.value !== null &&
+          cachedCatalog.value.resources.some(resource => resource.source.server === "tw" &&
+            resource.source.family === "noteskin" && resource.source.nativeId === "habahiro_sample");
+        if (!twHasSample) {
+          const replacement = cachedCatalog.status === "accepted" && cachedCatalog.value !== null
+            ? buildBestdoriSkinCatalogOptionsFromDescriptors(cachedCatalog.value.resources)
+                .resources.habahiroRhythm.habahiro
+            : null;
+          const nextServer = replacement?.server ?? "jp";
           appLog("warn", "editor.skin.repair-incomplete-habahiro-source", {
-            previousServer: normalized.rhythmServer, server: replacement.server,
+            previousServer: normalized.rhythmServer, server: nextServer,
           });
-          normalized = { ...normalized, rhythmServer: replacement.server };
+          normalized = { ...normalized, rhythmServer: nextServer };
         }
       }
       const resourceRefs = {
-        "skin.rhythm": requireBestdoriRef(normalized.rhythmServer, "noteskin", normalized.rhythmRipName),
-        "skin.directional": requireBestdoriRef(normalized.directionalServer, "noteskin", normalized.directionalRipName),
-        "skin.rhythm-se": requireBestdoriRef(normalized.rhythmSeServer, "tapseskin", normalized.rhythmSeRipName),
-        "skin.directional-se": requireBestdoriRef(normalized.directionalSeServer, "tapseskin", normalized.directionalSeRipName),
-        "skin.field": requireBestdoriRef(normalized.fieldSkinServer, "fieldskin", normalized.fieldSkinRipName),
-        "skin.background": requireBestdoriRef(normalized.bgSkinServer, "bgskin", normalized.bgSkinRipName),
-        "skin.judge": requireBestdoriRef(normalized.judgeSkinServer, "judgeskin", normalized.judgeSkinRipName),
-        "skin.common-se": requireBestdoriRef(normalized.rhythmSeServer, "sound-common", "common"),
+        "skin.rhythm": requireSkinPackageRef(normalized.rhythmServer, "noteskin", normalized.rhythmRipName),
+        "skin.directional": requireSkinPackageRef(normalized.directionalServer, "noteskin", normalized.directionalRipName),
+        "skin.rhythm-se": requireSkinPackageRef(normalized.rhythmSeServer, "tapseskin", normalized.rhythmSeRipName),
+        "skin.directional-se": requireSkinPackageRef(normalized.directionalSeServer, "tapseskin", normalized.directionalSeRipName),
+        "skin.field": requireSkinPackageRef(normalized.fieldSkinServer, "fieldskin", normalized.fieldSkinRipName),
+        "skin.background": requireSkinPackageRef(normalized.bgSkinServer, "bgskin", normalized.bgSkinRipName),
+        "skin.judge": requireSkinPackageRef(normalized.judgeSkinServer, "judgeskin", normalized.judgeSkinRipName),
+        "skin.common-se": requireSkinPackageRef(normalized.rhythmSeServer, "sound-common", "common"),
       } as const;
       const sampleResourceRefs = {
-        "skin.rhythm-sample": requireBestdoriRef(
+        "skin.rhythm-sample": requireSkinPackageRef(
           normalized.rhythmServer,
           "noteskin",
           bestdoriNoteskinSampleNativeId(normalized.rhythmRipName),
         ),
-        "skin.directional-sample": requireBestdoriRef(
+        "skin.directional-sample": requireSkinPackageRef(
           normalized.directionalServer,
           "noteskin",
           bestdoriNoteskinSampleNativeId(normalized.directionalRipName),
         ),
       } as const;
-      const snapshot = await resourceManager.createSnapshotFromRefs(Object.freeze({
+      const allRefs = Object.freeze({
         ...resourceRefs,
         ...sampleResourceRefs,
-      }));
+      });
+      const preparedCatalog = await resourceManager.prepareCatalogForRefs("bestdori", Object.values(allRefs));
+      if (preparedCatalog.status === "rejected") {
+        throw new ResourceFailureError(preparedCatalog.failure);
+      }
+      const snapshot = await resourceManager.createSnapshotFromRefs(allRefs);
       if (snapshot.status === "rejected") {
         throw new ResourceFailureError(snapshot.failure);
       }
@@ -2130,6 +2138,28 @@ export function useEditorIoAndShortcuts(params: any) {
         directional: normalized.directionalRipName,
         judge: normalized.judgeSkinRipName,
       });
+      return { normalized, resourceRefs, nextApplied };
+    };
+
+    try {
+      let appliedResult: Awaited<ReturnType<typeof loadNormalizedSkin>>;
+      let fellBackToDefault = false;
+      try {
+        appliedResult = await loadNormalizedSkin(initialNormalized);
+      } catch (primaryError) {
+        const defaultSelection = normalizeSkinSelection(DEFAULT_SKIN_SELECTION);
+        const canFallbackToDefault = appliedSkinResourcesRef.current === null &&
+          JSON.stringify(initialNormalized) !== JSON.stringify(defaultSelection);
+        if (!canFallbackToDefault) throw primaryError;
+        appLog("warn", "editor.skin.offline-fallback-default", {
+          requested: initialNormalized,
+          error: userFacingErrorMessage(primaryError),
+        });
+        appliedResult = await loadNormalizedSkin(defaultSelection);
+        fellBackToDefault = true;
+      }
+
+      const { normalized, resourceRefs, nextApplied } = appliedResult;
       if (skinApplySeqRef.current !== sequence) {
         finishSkin(undefined, { superseded: true });
         await nextApplied.dispose();
@@ -2146,12 +2176,17 @@ export function useEditorIoAndShortcuts(params: any) {
       setSkinAssets(nextApplied.note);
       setSkinSelection(normalized);
       setPendingSkinSelection(normalized);
+      // A fallback only changes what is shown; the saved selection stays and loads again on the next start.
+      setUnloadedSavedSkinSelection(fellBackToDefault ? initialNormalized : null);
       await previousApplied?.dispose();
 
       void persist;
 
-      finishSkin();
-      completeDownloadProgress("资源下载完成。");
+      finishSkin(undefined, fellBackToDefault ? { fallbackToDefault: true } : undefined);
+      completeDownloadProgress(fellBackToDefault ? "已暂时使用默认皮肤。" : "资源下载完成。");
+      if (fellBackToDefault) {
+        showDialog("无法加载上次保存的皮肤，已临时切换为默认皮肤。", "warning");
+      }
     } catch (error) {
       if (skinApplySeqRef.current !== sequence) {
         finishSkin(undefined, { superseded: true });
