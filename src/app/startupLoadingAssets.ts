@@ -8,12 +8,13 @@ import onpu1 from "../assets/game/loading/icon_onpu1.png?url";
 import onpu2 from "../assets/game/loading/icon_onpu2.png?url";
 import shadow from "../assets/game/loading/onpu_shadow.png?url";
 import loadingTipTable from "../data/loadingTips.json";
+import { isMobileRuntime } from "./mobileRuntime";
 
 // Packaged build URLs are deliberately available before persistence or networking.
 export const startupLoadingAssets = { background, frame, caption, pattern, label, guitar, onpu1, onpu2, shadow };
 
 /** A tip the full-screen loading view shows in its picture frame: an image and its caption. */
-export interface LoadingTip { readonly title: string; readonly image: string }
+export interface LoadingTip { readonly title: string; readonly image: string; readonly desktopOnly: boolean }
 
 // Tip images are the packaged files in src/assets/loading-tips/ (the table names them by their path under
 // src/assets, e.g. "loading-tips/foo.png").
@@ -24,12 +25,13 @@ const tipImages = import.meta.glob<string>("../assets/loading-tips/*.{png,jpg,we
 export const LOADING_TIPS: readonly LoadingTip[] = loadingTipTable.tips.map(tip => {
   const image = tipImages[`../assets/${tip.image}`];
   if (!image) throw new Error(`Loading tip image not found: src/assets/${tip.image}`);
-  return Object.freeze({ title: tip.title, image });
+  return Object.freeze({ title: tip.title, image, desktopOnly: "desktopOnly" in tip && tip.desktopOnly === true });
 });
 
-/** One tip at random, for one showing of the loading view. */
+/** One tip at random, for one showing of the loading view; on a phone, not one about the mouse or the keyboard. */
 export function pickLoadingTip(): LoadingTip {
-  return LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)]!;
+  const tips = isMobileRuntime() ? LOADING_TIPS.filter(tip => !tip.desktopOnly) : LOADING_TIPS;
+  return tips[Math.floor(Math.random() * tips.length)]!;
 }
 
 const decodedImages = new Map<string, Promise<HTMLImageElement>>();

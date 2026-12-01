@@ -187,10 +187,10 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
       <img ref={brandTouch} src={logo} alt="" style={logoStyle} />
       <img ref={brandWhite} src={logo} alt="" style={{ ...logoStyle, filter: "brightness(0) invert(1)", mixBlendMode: "plus-lighter" }} />
     </div>
-    <TitleTopLeftCorner ref={topLeft} scale={viewport.scale} />
+    <TitleTopLeftCorner ref={topLeft} scale={viewport.scale} inset={viewport.safeInsets} />
     {/* Input-only surface must not receive global button artwork or its pseudo-elements. */}
     <button data-input-only="" aria-label="点击开始" disabled={!available} onClick={() => click.current()} style={{ position: "absolute", inset: 0, padding: 0, border: 0, borderRadius: 0, boxShadow: "none", background: "transparent", cursor: available ? "pointer" : "default" }} />
-    <TitleBottomRightCorner ref={bottomRight} scale={viewport.scale} onMenu={openMenu} />
+    <TitleBottomRightCorner ref={bottomRight} scale={viewport.scale} inset={viewport.safeInsets} onMenu={openMenu} />
     <TitleMenuDialogs window={menuWindow} onWindow={setMenuWindow} />
     {error && <div role="alert" style={{ position: "absolute", bottom: 20, left: 20, right: 20, background: "white", color: "#505050" }}>标题素材无法读取：{error}<button onClick={() => setAttempt(value => value + 1)}><span className="btn-content">重试</span></button></div>}
   </main>;

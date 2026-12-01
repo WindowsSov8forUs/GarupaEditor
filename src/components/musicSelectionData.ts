@@ -2,7 +2,7 @@ import { originalLoading } from "./originalLoadingState";
 import { communitySongMediaHostScope, fetchSongPreviewMedia, hasSongPreviewMedia, resolveBestdoriCommunitySongResourceUrls,
   resolveTestServerResourceUrl, type BestdoriChartPost, type BestdoriPostSong, type RequestHostScope,
   type SonolusLevelItem } from "../services/bestdori/api";
-import { getOfficialMusicLibrary, type OfficialSong, type OfficialDifficulty } from "../services/officialMusicLibrary";
+import { readOfficialMedia, type OfficialSong, type OfficialDifficulty } from "../services/officialMusicLibrary";
 
 /** Page input, independent of community search and pagination. */
 interface MusicSelectionBase {
@@ -84,9 +84,10 @@ export function musicPreviewRequest(entry: MusicSelectionEntry): MusicPreviewReq
     const slot = entry.officialSong.previewSlot;
     if (slot === null) return null;
     return { key: `official:${slot}`, mime: "audio/mpeg", read: async () => {
-      const lease = getOfficialMusicLibrary().lease;
-      if (!lease) throw new Error("官方试听未在启动时准备完成");
-      return lease.readBytes(slot, "payload");
+      // Fetched when first played; later plays read the installed copy.
+      const indicator = originalLoading.hold("network", {}, { downloadProgress: true });
+      try { return await readOfficialMedia(slot); }
+      finally { indicator.release(); }
     } };
   }
   if (entry.source === "ayachan") {

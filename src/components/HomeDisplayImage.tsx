@@ -7,13 +7,15 @@ import { ResourceFailureError, type ResourceConsumerLease } from "../resources/c
 import { normalizeSourcePng } from "../resources/normalizeImagePng";
 import { OriginalButton } from "./OriginalUi";
 import { useUiViewport } from "./useUiViewport";
-import { CoverDisplayImage } from "./CoverDisplayImage";
+import { ORIGINAL_PORTRAIT_HEIGHT, PORTRAIT_LEFT } from "./originalPortraitLayout";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { useStartupReadiness } from "../app/startupReadiness";
 
 /** Original Home edit sprite, mounted at the mode-change button's LeftTop anchor.
  * Source: home-display-button-10-1-4, 99aa7841d08ce4032500c42048a3dbf8ffb3c715.
- * Local image selection and cover fitting are the requested editor behavior. */
+ * Local image selection is the requested editor behavior; the image is placed as the original places a character
+ * portrait (originalPortraitLayout): left edge at x = −788 from the screen centre, vertically centred, scaled to the
+ * portraits' 1024 height, not cropped. */
 export function HomeDisplayImage() {
   const manager = useApplicationResourceManager();
   const buttonImage = useApplicationResourceUrl("ui.home.display-button");
@@ -76,12 +78,11 @@ export function HomeDisplayImage() {
   const top = viewport.safeInsets.top / viewport.scale;
   const originX = `calc(var(--ui-page-window-center-x) - ${viewport.width / viewport.scale / 2}px)`;
   const originY = `calc(var(--ui-page-window-center-y) - ${viewport.height / viewport.scale / 2}px)`;
-  const imageWidth = Math.max(1, Math.min(620, viewport.width / viewport.scale / 2 - left - 32));
-  const imageHeight = Math.max(1, viewport.height / viewport.scale - top - viewport.safeInsets.bottom / viewport.scale - 120);
   return <>
-    {url && <CoverDisplayImage src={url} width={imageWidth} height={imageHeight} style={{ position: "absolute",
-      left: `calc(${originX} + ${left + 16}px)`, top: `calc(${originY} + ${top + 120}px)`,
-    }} />}
+    {url && <img src={url} alt="自定义展示图片" draggable={false} style={{ position: "absolute", display: "block",
+      left: `calc(var(--ui-page-window-center-x) + ${PORTRAIT_LEFT}px)`,
+      top: `calc(var(--ui-page-window-center-y) - ${ORIGINAL_PORTRAIT_HEIGHT / 2}px)`,
+      height: ORIGINAL_PORTRAIT_HEIGHT, width: "auto", maxWidth: "none", pointerEvents: "none" }} />}
     <OriginalButton surfaceImage={buttonImage} aria-label="更换展示图片" title="更换展示图片" disabled={busy}
       clickSEType={button.clickSEType} enableDoubleTap={!!button.enableDoubleTap} longPressJudgementTime={button.longPressJudgementTime}
       onClick={() => input.current?.click()} style={{ position: "absolute", padding: 0, minWidth: 0, minHeight: 0,

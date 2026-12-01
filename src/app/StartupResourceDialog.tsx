@@ -11,15 +11,15 @@ export default function StartupResourceDialog({ error, warnings, onRetry, onCont
 }) {
   return <BuiltinResourcePresentationProvider urls={urls}>
     <div style={{ position: "fixed", inset: 0, zIndex: 10002 }}>
-      <StandardModal open title={title ?? (error ? "启动加载失败" : "部分资源未准备完成")} hideCloseAction
+      <StandardModal open title={title ?? (error ? "启动加载失败" : "提示")} hideCloseAction
         actions={<>
           <OriginalButton tone="pink" onClick={onRetry}>重试</OriginalButton>
           {!error && onContinue && <OriginalButton tone="gray" onClick={onContinue}>继续</OriginalButton>}
         </>}>
-        <div style={{ maxHeight: "min(320px, 40vh)", overflowY: "auto", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
-          {error || warnings.join("\n\n")}
-        </div>
-        {!error && <p>未完成的资源将在下次启动时重试；继续进入后，仍需等待当前页面所需资源准备完成。</p>}
+        {/* What was not downloaded is in the log (application.startup.warnings), not in front of the user. */}
+        {error ? <div style={{ maxHeight: "min(320px, 40vh)", overflowY: "auto", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+          {error}
+        </div> : warnings.length > 0 && <p>部分资源未下载完成，是否继续？</p>}
       </StandardModal>
     </div>
   </BuiltinResourcePresentationProvider>;

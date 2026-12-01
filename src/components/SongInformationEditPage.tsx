@@ -133,8 +133,8 @@ export function SongInformationEditPage({ mode, audioDurationSec, noteCount, not
     if (saving) return;
     // Required fields: nothing is saved while one is empty; the notice closes back to the page.
     const empty: string[] = REQUIRED_FIELDS.filter(([key]) => draft[key].trim() === "").map(([, name]) => name);
-    // A new project needs its song: the live cannot start without one.
-    if (mode === "create" && !shownAudio) empty.push("音频");
+    // A project always has its song (the live cannot start without one): a new one needs it, an edit keeps one.
+    if (!shownAudio) empty.push("音频");
     if (empty.length > 0) { onNotice(`${empty.join("、")}不能为空。`); return; }
     setSaving(true);
     setPlaying(false);
@@ -259,10 +259,9 @@ export function SongInformationEditPage({ mode, audioDurationSec, noteCount, not
         {!readOnly && <span>ms</span>}
       </div>
       {!readOnly && <>
-        <ProfileSmallButton text="上传音频" label="上传音频" width={(width - AUDIO_ITEM_GAP) / 2} x={lines.left}
+        {/* Replaced, never cleared: a project always has its audio. */}
+        <ProfileSmallButton text="上传音频" label="上传音频" width={width} x={lines.left}
           y={lineY(2)} onClick={() => audioInput.current?.click()} />
-        <ProfileSmallButton text="清空音频" label="清空音频" width={(width - AUDIO_ITEM_GAP) / 2}
-          x={lines.left + (width + AUDIO_ITEM_GAP) / 2} y={lineY(2)} onClick={() => setAudio(null)} />
       </>}
     </>}
   </>;

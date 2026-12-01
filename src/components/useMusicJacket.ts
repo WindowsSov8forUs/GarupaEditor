@@ -5,7 +5,7 @@ import { communitySongMediaHostScope, fetchTestServerMedia, fetchBestdoriFileBlo
 import { appLog } from "../logging/applicationLogger";
 import { originalLoading } from "./originalLoadingState";
 import type { MusicSelectionEntry } from "./musicSelectionData";
-import { getOfficialMusicLibrary } from "../services/officialMusicLibrary";
+import { readOfficialMedia } from "../services/officialMusicLibrary";
 
 /** MusicInfoController: retain the texture until the next queued load finishes. */
 export function useMusicJacket(entry: MusicSelectionEntry | undefined) {
@@ -52,16 +52,14 @@ export function useMusicJacket(entry: MusicSelectionEntry | undefined) {
       let objectUrl: string | undefined;
       try {
         let blob = state.cache.get(key);
-        // A local jacket shows nothing; a missing one is a Spot download under NetworkIndicator.
-        if (!blob && entry.source !== "official") {
+        // A missing jacket is a Spot download under NetworkIndicator (an official one is fetched on first use too).
+        if (!blob) {
           release = originalLoading.hold("network", {}, { downloadProgress: true }).release;
           state.releases.add(release);
         }
         if (!blob) {
           if (entry.source === "official") {
-            const lease = getOfficialMusicLibrary().lease;
-            if (!lease) throw new Error("官方封面在启动时未下载成功");
-            const bytes = await lease.readBytes(entry.officialSong.jacketSlot, "payload");
+            const bytes = await readOfficialMedia(entry.officialSong.jacketSlot);
             blob = new Blob([Uint8Array.from(bytes)], { type: "image/png" });
           } else if (entry.source === "ayachan") {
             if (!entry.item.cover.url) throw new Error("Ayachan song has no cover URL");

@@ -234,8 +234,9 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
     mediaType: "image/png",
     url: homeDisplayButtonUrl,
   }),
-  // The 9th anniversary title scene's Kasumi (08_kasumi_01_base, texture 33 of src/assets/game/title), its top
-  // 1003 × 1250: the home frame covers it centred, which would cut the whole figure's head off.
+  // The 9th anniversary title scene's Kasumi (08_kasumi_01_base, texture 33 of src/assets/game/title), unscaled,
+  // cut as the original's trim portraits are composed (originalPortraitLayout): 1024 × 1180, the figure centred
+  // across, the guitar head at y = 160, down to the hips. Drawn at the portraits' 1024 height it shows head to hips.
   Object.freeze({
     slot: "ui.home.default-display-image",
     id: "builtin/ui/home/default-display-image",

@@ -20,7 +20,9 @@
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   animation-play-state: var(--background-play-state);
-  will-change: transform;
+  /* No will-change: the running scroll animation already composites the tile, and a standing hint keeps
+     every tile (several screens of texture) resident on the GPU, which an Android WebView cannot hold: its
+     tiles get dropped and the home page flickers white. */
 }
 @keyframes original-menu-background-scroll {
   from { transform: translate3d(0, 0, 0); }

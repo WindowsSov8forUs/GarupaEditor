@@ -1,5 +1,7 @@
 import { availableOfficialMedia } from "../../services/officialMusicSources";
-import { getOfficialMusicLibrary, officialSongIsFullLength, type OfficialDifficulty } from "../../services/officialMusicLibrary";
+import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
+import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
+import { TEST_SERVER_DEFAULT_LIFETIME } from "../../components/ExportJsonModal";
 
 import { detectUserMediaType } from "../../resources/userMediaFormat";
 import { ChartProjectionError, projectGarupaChart } from "../../project/projectChartAdapter";
@@ -404,6 +406,8 @@ export function useEditorIoAndShortcuts(params: any) {
   // and clears it on sign-out or expiry); an upload needs one.
   const [uploadChartAuthor, setUploadChartAuthor] = useState("");
   const [uploadCommunityPostTags, setUploadCommunityPostTags] = useState<BestdoriPostTag[]>([]);
+  const [uploadTestLifetime, setUploadTestLifetime] = useState<number>(TEST_SERVER_DEFAULT_LIFETIME);
+  const [uploadTestHidden, setUploadTestHidden] = useState(false);
   const [importJsonSelectedPath, setImportJsonSelectedPath] = useState("");
   const [importBestdoriV2SelectedPath, setImportBestdoriV2SelectedPath] = useState("");
   const [isExportJsonModalOpen, setIsExportJsonModalOpen] = useState(false);
@@ -421,11 +425,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const downloadScopeMapRef = useRef<Map<string, DownloadScopeProgressState>>(new Map());
   const downloadLogRef = useRef<string[]>([]);
   const downloadProgressHideTimerRef = useRef<number | null>(null);
-
-  const getExportFileName = (): string => {
-    const baseName = sanitizeFileName(metadata.title);
-    return baseName.toLowerCase().endsWith(".json") ? baseName : `${baseName}.json`;
-  };
 
   const clearDownloadProgressHideTimer = () => {
     if (downloadProgressHideTimerRef.current !== null) {
@@ -773,48 +772,6 @@ export function useEditorIoAndShortcuts(params: any) {
     setIsExportJsonModalOpen(false);
   };
 
-  const saveExportJsonToSelectedPath = async () => {
-    appLog("info", "editor.action", { action: "saveExportJsonToSelectedPath" });
-    if (isExportJsonSaving || rejectUnprojectableChart()) {
-      return;
-    }
-
-    const fileName = getExportFileName();
-
-    if (!isTauriRuntimeEnvironment()) {
-      const payload = new Blob([garupaChartJsonText], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(payload);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      return;
-    }
-
-    setIsExportJsonSaving(true);
-    try {
-      const savedPath = await invoke<string | null>("save_chart_json_via_dialog", {
-        defaultFileName: fileName,
-        jsonText: garupaChartJsonText,
-      });
-
-      if (!savedPath) {
-        return;
-      }
-
-      showDialog(`已导出到 ${savedPath.replace(/\\/g, "/")}`);
-      setIsExportJsonModalOpen(false);
-    } catch (error) {
-      const message = userFacingErrorMessage(error);
-      showDialog(`导出谱面失败：\n${message}`, "error");
-    } finally {
-      setIsExportJsonSaving(false);
-    }
-  };
-
   /** 导出为 Bestdori V2: the chart as Bestdori V2 JSON, saved to a file the user picks. */
   const exportBestdoriV2ToFile = async () => {
     appLog("info", "editor.action", { action: "exportBestdoriV2ToFile" });
@@ -834,7 +791,9 @@ export function useEditorIoAndShortcuts(params: any) {
         return;
       }
       setIsExportJsonSaving(true);
-      const savedPath = await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
+      const savedPath = isMobileRuntime()
+        ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(jsonText))
+        : await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
       if (savedPath) showDialog(`已导出 Bestdori V2 谱面到 ${savedPath.replace(/\\/g, "/")}`);
     } catch (error) {
       showDialog(`导出 Bestdori V2 谱面失败：\n${userFacingErrorMessage(error)}`, "error");
@@ -1368,8 +1327,8 @@ export function useEditorIoAndShortcuts(params: any) {
       })();
       const coverRef = requested
         ? await (async () => {
-            if (!song || !snapshot?.lease) throw new Error("官方封面未在启动时下载完成");
-            const bytes = await snapshot.lease.readBytes(song.jacketSlot, "payload");
+            if (!song) throw new Error("所选官方谱面不在本次启动曲库内");
+            const bytes = await readOfficialMedia(song.jacketSlot);
             const result = await resourceManager.importWorkspaceMedia({ purpose: "cover", fileName: `${song.id}-jacket.png`, mediaType: "image/png", bytes });
             if (result.status === "rejected") throw new ResourceFailureError(result.failure);
             return result.value.ref;
@@ -1780,6 +1739,8 @@ export function useEditorIoAndShortcuts(params: any) {
         audioFileName: resolveTrimmedString(audioFileName) || "song.mp3",
         audioMimeType: chartMediaLease.mediaTypes.bgm ?? "audio/mpeg",
         difficulty: resolvedDifficulty,
+        lifetime: uploadTestLifetime,
+        hidden: uploadTestHidden,
         onStage: (stage) => {
           const entry = progressByStage[stage];
           if (!entry) {
@@ -1791,7 +1752,8 @@ export function useEditorIoAndShortcuts(params: any) {
 
       const svWarning = result.svDropped ? "\n注意：SV 不支持，已在上传前转换时忽略。" : "";
       completeDownloadProgress("测试服谱面上传完成。");
-      showDialog(`测试服上传成功。\nID: ${result.uid}${svWarning}`);
+      const retention = `保留 ${uploadTestLifetime / 3600} 小时${uploadTestHidden ? "，已隐藏：在测试服搜索界面输入此 ID 游玩" : ""}`;
+      showDialog(`测试服上传成功。\nID: ${result.uid}\n${retention}${svWarning}`);
     } catch (error) {
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(`测试服谱面上传失败：${message}`, 900);
@@ -2216,7 +2178,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
   return {
     garupaChartJson,
-    garupaChartJsonText,
     isImportJsonModalOpen,
     importJsonModalLevel,
     importJsonText,
@@ -2235,6 +2196,10 @@ export function useEditorIoAndShortcuts(params: any) {
     setUploadCommunityPostContent,
     setUploadChartAuthor,
     setUploadCommunityPostTags,
+    uploadTestLifetime,
+    setUploadTestLifetime,
+    uploadTestHidden,
+    setUploadTestHidden,
     applyImportJsonText,
     applyImportOfficialChart,
     applyImportCommunityChart,
@@ -2248,7 +2213,6 @@ export function useEditorIoAndShortcuts(params: any) {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     undoLastNote,
     redoLastNote,

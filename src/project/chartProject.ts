@@ -11,6 +11,9 @@ export const PROJECT_VERSION = 1;
 export const PROJECT_SEMANTICS_VERSION = 2;
 export const PROJECT_MEDIA_ROLES = ["bgm", "cover", "mv", "illustBackground"] as const;
 export type ProjectMediaRole = typeof PROJECT_MEDIA_ROLES[number];
+/** The editor mode a project was saved in: 基础, SP 音符 or ExGarupa. Opening it switches the editor to that mode. */
+export const PROJECT_EDITOR_MODES = ["basic", "special", "exgarupa"] as const;
+export type ProjectEditorMode = typeof PROJECT_EDITOR_MODES[number];
 
 /** Persisted editing data, not a replay of import heuristics or a runtime scene. */
 export interface ProjectChart {
@@ -33,6 +36,7 @@ export interface ChartProjectDraft {
   mediaRefs: ChartMediaResources;
   audioFileName: string;
   audioDurationSec: number;
+  editorMode?: ProjectEditorMode;
 }
 export interface ChartProject {
   format: typeof PROJECT_FORMAT;
@@ -45,6 +49,8 @@ export interface ChartProject {
   media: Record<ProjectMediaRole, ProjectMedia | null>;
   audioFileName: string;
   audioDurationSec: number;
+  /** Absent in projects saved before it was recorded; outside the content hash (it is how, not what, to edit). */
+  editorMode?: ProjectEditorMode;
 }
 
 /** Sort object keys only. Arrays (including same-beat events and connections) keep their order. */
@@ -152,6 +158,7 @@ function validateProjectAt(value: unknown, semanticsVersion: number): asserts va
       && HASH.test(media.integrity.sha256), `${role} 媒体`);
   }
   requireValue(text(value.audioFileName) && finite(value.audioDurationSec) && value.audioDurationSec >= 0, "音频描述");
+  requireValue(value.editorMode === undefined || PROJECT_EDITOR_MODES.includes(value.editorMode), "编辑模式");
   canonicalJson(value);
 }
 export async function readChartProject(json: string): Promise<ChartProject> {
@@ -186,5 +193,5 @@ function renameLegacyProjectMedia(project: unknown): boolean {
 export function projectDraft(project: ChartProject): ChartProjectDraft {
   return { projectId: project.projectId, metadata: project.metadata, chart: project.chart,
     mediaRefs: Object.fromEntries(PROJECT_MEDIA_ROLES.map(role => [role, project.media[role]?.ref ?? null])) as unknown as ChartMediaResources,
-    audioFileName: project.audioFileName, audioDurationSec: project.audioDurationSec };
+    audioFileName: project.audioFileName, audioDurationSec: project.audioDurationSec, editorMode: project.editorMode };
 }

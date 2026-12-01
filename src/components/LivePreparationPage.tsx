@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { usePreparationPending } from "./PagePreparation";
 import { useEffect, useRef, useState } from "react";
 import source from "../data/originalSongDetailProfile.json";
@@ -32,9 +33,19 @@ function DemoPlayDialog({ open, auto, onClose, onConfirm }: {
 }
 
 /** MusicVideoDownloadDialog for MV Live. The saved quality and catalog download size are
- * not available to the editor before downloading, so those two rows stay hidden. */
+ * not available to the editor before downloading, so those two rows stay hidden, and the window closes up over the
+ * space they took: the header and message move down, the caption and buttons up, every margin kept. */
+const MV_DOWNLOAD_HIDDEN_ROWS = 200;
+const mvDownloadNodeY = (id: number) => prefabs.mvDownloadDialog.nodes.find(node => node.id === id)!.position.y;
+const mvDownloadWindowHeight = prefabs.mvDownloadDialog.components.find(component => component.id === 46)!.data.mHeight as number;
 export function MvDownloadDialog({ open, onCancel, onConfirm }: { open: boolean; onCancel(): void; onConfirm(): void }) {
-  const model = new OriginalPrefabModel(prefabs.mvDownloadDialog, { nodes: { 5: { active: false }, 21: { active: false } }, components: {
+  const shift = MV_DOWNLOAD_HIDDEN_ROWS / 2;
+  const model = new OriginalPrefabModel(prefabs.mvDownloadDialog, { nodes: {
+    5: { active: false }, 21: { active: false },
+    1: { y: mvDownloadNodeY(1) - shift }, 3: { y: mvDownloadNodeY(3) - shift },
+    7: { y: mvDownloadNodeY(7) + shift }, 4: { y: mvDownloadNodeY(4) + shift },
+  }, components: {
+    46: { mHeight: mvDownloadWindowHeight - MV_DOWNLOAD_HIDDEN_ROWS },
     48: { mText: word("dialog_downloadForMVLive_title") },
     52: { mText: word("dialog_downloadForMVLive_message") },
     47: { mText: word("dialog_downloadMV_settingCaption") },
@@ -144,7 +155,8 @@ export function LivePreparationPage({ metadata, mode, onModeChange, mvEnabled, h
         </div>}
       </div>
     </div>
-    <DemoPlayDialog open={demoOpen} auto={auto} onClose={() => setDemoOpen(false)}
-      onConfirm={enabled => onModeChange({ ...mode, inputMode: enabled ? "auto" : "manual" })} />
+    {/* Out of the page's design scale, which the dialog's own surface applies again. */}
+    {createPortal(<DemoPlayDialog open={demoOpen} auto={auto} onClose={() => setDemoOpen(false)}
+      onConfirm={enabled => onModeChange({ ...mode, inputMode: enabled ? "auto" : "manual" })} />, document.body)}
   </section></UiPageViewport>;
 }

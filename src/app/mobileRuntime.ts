@@ -87,28 +87,80 @@ export async function shareFile(params: ShareFileParams): Promise<PreparedShareF
   return invoke<PreparedShareFile>("share_file", { params });
 }
 
-export function setMobileSimulatorImmersive(enabled: boolean): void {
-  if (getRuntimePlatform() !== "android") return;
-  const bridge = (window as unknown as {
-    readonly GarupaSimulatorHost?: { setImmersive(value: boolean): void };
-  }).GarupaSimulatorHost;
-  if (bridge === undefined || typeof bridge.setImmersive !== "function") {
-    throw new Error("Android Simulator immersive host bridge is unavailable.");
-  }
-  bridge.setImmersive(enabled);
-}
-
-/** The editor stays mounted under the mobile Simulator overlay: drop the route without a
- * reload so the page the live was started from is still there. */
-export function leaveMobileSimulatorRoute(): void {
+/** The editor stays mounted under the mobile Simulator and static preview overlays: drop the route
+ * without a reload so the page the overlay was opened from is still there. */
+export function leaveMobileOverlayRoute(): void {
   if (typeof window === "undefined") return;
-  if (getRuntimePlatform() === "android") setMobileSimulatorImmersive(false);
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-export function navigateBackToEditor(): void {
-  if (typeof window === "undefined") return;
-  if (getRuntimePlatform() === "android") setMobileSimulatorImmersive(false);
-  window.location.replace(`${window.location.pathname}${window.location.search}`);
+/**
+ * The Android back key (MainActivity calls window.__garupaAndroidBack): a live takes it as its hardware back; an open
+ * dialog or drawer closes as Esc closes it; in the editor it first takes Esc's steps there; otherwise the topmost page's
+ * 返回 is pressed. False (nothing to go back from: the title) lets the activity finish.
+ */
+export function installAndroidBackHandler(): void {
+  if (getRuntimePlatform() !== "android") return;
+  (window as unknown as { __garupaAndroidBack?: () => boolean }).__garupaAndroidBack = () => {
+    if (window.location.hash.startsWith("#simulator")) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "BrowserBack" }));
+      return true;
+    }
+    // A dialog or a side drawer (the filter and editor options) closes on Esc before the page goes back.
+    if (document.querySelector(".modal-transition-mask, .music-filter-drawer")) {
+      // From the focused element, as a pressed key is: the title only lets through keys from within itself.
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      return true;
+    }
+    // In the editor the key first does what Esc does there (drops a Slide start, puts the tool down, drops the
+    // selection, one at a time): a touch screen has no other way to; the page goes back once nothing is left.
+    const board = document.querySelector<HTMLElement>(".playfield-board");
+    if (board && !board.closest("[inert]") && board.checkVisibility()) {
+      const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(escape);
+      if (escape.defaultPrevented) return true;
+    }
+    const backs = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="返回"]')]
+      .filter(button => !button.disabled && !button.closest("[inert]") && button.checkVisibility());
+    const back = backs[backs.length - 1];
+    if (!back) return false;
+    back.click();
+    return true;
+  };
+}
+
+/**
+ * Saves a file where the user picks on Android (the system "save as": MainActivity's GarupaFiles bridge, the storage
+ * access framework), as the desktop's save dialogs do. The bytes go through share_file into the app's cache first;
+ * the activity copies them to the chosen document. Resolves with the saved name, or null when the user cancels.
+ */
+export async function saveFileToDevice(fileName: string, mimeType: string, bytes: Uint8Array): Promise<string | null> {
+  const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
+    .GarupaFiles;
+  if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)));
+  }
+  const prepared = await shareFile({ fileName, mimeType, base64Data: btoa(binary) });
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    pendingSaves.set(id, { resolve, reject });
+    try { bridge.save(id, prepared.path, fileName, mimeType); }
+    catch (error) { pendingSaves.delete(id); reject(error); }
+  });
+}
+type SaveResult = { saved: true; name: string } | { saved: false; error?: string };
+const pendingSaves = new Map<string, { resolve(name: string | null): void; reject(error: Error): void }>();
+if (typeof window !== "undefined") {
+  (window as unknown as { __garupaFileSaved?: (id: string, result: SaveResult) => void }).__garupaFileSaved = (id, result) => {
+    const pending = pendingSaves.get(id);
+    if (!pending) return;
+    pendingSaves.delete(id);
+    if (result.saved) pending.resolve(result.name);
+    else if (result.error) pending.reject(new Error(result.error));
+    else pending.resolve(null);
+  };
 }

@@ -27,10 +27,9 @@ import {
 } from "./simulator/transportContracts";
 import {
   isMobileRuntime,
-  leaveMobileSimulatorRoute,
+  leaveMobileOverlayRoute,
   readMobileRoutePayload,
   removeMobileRoutePayload,
-  setMobileSimulatorImmersive,
 } from "./mobileRuntime";
 import "../App.css";
 import { OverlayDialogModal } from "../components/OverlayDialogModal";
@@ -64,13 +63,6 @@ function BuiltInSimulatorWindow() {
   useEffect(() => {
     if (transportFailure !== null) loading.finish();
   }, [loading, transportFailure]);
-
-  useEffect(() => {
-    if (!mobile) return;
-    return () => {
-      try { setMobileSimulatorImmersive(false); } catch { /* terminal platform teardown */ }
-    };
-  }, [mobile]);
 
   useEffect(() => {
     let disposed = false;
@@ -187,7 +179,7 @@ function BuiltInSimulatorWindow() {
         },
         async leaveHost() {
           await flushLogs();
-          if (mobile) leaveMobileSimulatorRoute();
+          if (mobile) leaveMobileOverlayRoute();
           else await getCurrentWebviewWindow().close();
         },
       },
@@ -221,7 +213,7 @@ function BuiltInSimulatorWindow() {
       capability: transportFailure === null ? null : "app.simulator.transport-failed",
       boundary: transportFailure,
     });
-    if (mobile) leaveMobileSimulatorRoute();
+    if (mobile) leaveMobileOverlayRoute();
     else await getCurrentWebviewWindow().close();
   }, [mobile, requestId, transportFailure]);
 

@@ -1,52 +1,174 @@
 package com.garupa.editor
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.os.Build
 import android.os.Bundle
-import android.view.View
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import java.io.File
+import org.json.JSONObject
+
+private const val MIN_WEBVIEW_MAJOR = 128
 
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
+  private var webView: WebView? = null
+
+  /*
+   * Exports (project files, chart JSON, preview images) are saved where the user picks, with the system "save as"
+   * (mobileRuntime.saveFileToDevice): the page writes the file into this app's cache, the bridge asks for a document
+   * and copies the file into it, then reports the saved name (or a cancel) back to the page.
+   */
+  private data class PendingSave(val id: String, val source: File)
+  private var pendingSave: PendingSave? = null
+  private val saveLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val pending = pendingSave ?: return@registerForActivityResult
+    pendingSave = null
+    val uri = result.data?.data
+    if (result.resultCode != RESULT_OK || uri == null) {
+      pending.source.delete()
+      reportSave(pending.id, null, null)
+      return@registerForActivityResult
+    }
+    try {
+      val output = contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入所选位置")
+      output.use { out -> pending.source.inputStream().use { it.copyTo(out) } }
+      reportSave(pending.id, displayName(uri) ?: "", null)
+    } catch (error: Exception) {
+      reportSave(pending.id, null, error.message ?: error.toString())
+    } finally {
+      pending.source.delete()
+    }
+  }
+
+  private inner class FileBridge {
+    @JavascriptInterface
+    fun save(id: String, path: String, name: String, mime: String) {
+      runOnUiThread {
+        val source = File(path).canonicalFile
+        val root = File(applicationInfo.dataDir).canonicalFile
+        if (!source.path.startsWith(root.path + File.separator) || !source.isFile) {
+          reportSave(id, null, "导出文件无效")
+          return@runOnUiThread
+        }
+        if (pendingSave != null) {
+          reportSave(id, null, "已有文件正在保存")
+          return@runOnUiThread
+        }
+        pendingSave = PendingSave(id, source)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE)
+          .setType(mime)
+          .putExtra(Intent.EXTRA_TITLE, name)
+        try {
+          saveLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+          pendingSave = null
+          source.delete()
+          reportSave(id, null, "系统不支持保存文件")
+        }
+      }
+    }
+  }
+
+  private fun reportSave(id: String, name: String?, error: String?) {
+    val result = JSONObject()
+    if (name != null) result.put("saved", true).put("name", name)
+    else {
+      result.put("saved", false)
+      if (error != null) result.put("error", error)
+    }
+    webView?.evaluateJavascript(
+      "window.__garupaFileSaved && window.__garupaFileSaved(${JSONObject.quote(id)}, $result)", null)
+  }
+
+  private fun displayName(uri: Uri): String? =
+    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0) else null
+    }
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // The whole app is full screen, as the original is: the page draws under the system bars and
+    // into the display cutout, and keeps its controls clear of the cutout by the CSS safe-area
+    // insets (useUiViewport).
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes = window.attributes.apply {
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+      }
+    }
+    hideSystemBars()
+    warnOutdatedWebView()
+  }
+
+  // A dialog, the keyboard or a swipe brings the bars back; hide them again on returning.
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) hideSystemBars()
+  }
+
+  private fun hideSystemBars() {
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      hide(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+
+  /*
+   * The page lays itself out with CSS zoom. A WebView older than Chromium 128 reports the rects of zoomed elements
+   * unzoomed while touches stay in screen pixels, so no button of the page can be hit: say so natively (the page's
+   * own dialogs could not be tapped either) and point at the store page of the WebView in use.
+   */
+  private fun warnOutdatedWebView() {
+    val webView = WebViewCompat.getCurrentWebViewPackage(this) ?: return
+    val major = webView.versionName?.substringBefore('.')?.toIntOrNull() ?: return
+    if (major >= MIN_WEBVIEW_MAJOR) return
+    AlertDialog.Builder(this)
+      .setMessage("检测到系统 WebView 版本过低，请前往应用商店更新。")
+      .setCancelable(false)
+      .setNegativeButton("忽略", null)
+      .setPositiveButton("确定") { _, _ -> openStorePage(webView.packageName) }
+      .show()
+  }
+
+  private fun openStorePage(packageName: String) {
+    try {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")))
+    } catch (_: ActivityNotFoundException) {
+      try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName")))
+      } catch (_: ActivityNotFoundException) {
+      }
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    webView.addJavascriptInterface(SimulatorHostBridge(), "GarupaSimulatorHost")
+    this.webView = webView
+    webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
+    // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
+    // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (webView.url?.contains("#simulator") == true) {
-          webView.evaluateJavascript(
-            "window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack'}))",
-            null,
-          )
-        } else if (webView.canGoBack()) {
-          webView.goBack()
-        } else {
-          finish()
+        webView.evaluateJavascript("window.__garupaAndroidBack ? window.__garupaAndroidBack() : false") { handled ->
+          if (handled != "true") finish()
         }
       }
     })
-  }
-
-  private inner class SimulatorHostBridge {
-    @JavascriptInterface
-    fun setImmersive(enabled: Boolean) {
-      runOnUiThread {
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (enabled) {
-          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        } else {
-          View.SYSTEM_UI_FLAG_VISIBLE
-        }
-      }
-    }
   }
 }

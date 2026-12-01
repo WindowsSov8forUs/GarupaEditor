@@ -400,6 +400,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
   }
 
   private installListeners(video: HTMLVideoElement): void {
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     video.addEventListener("playing", this.onPlaying);
     video.addEventListener("pause", this.onPause);
     video.addEventListener("seeked", this.onSeeked);
@@ -410,6 +411,8 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
   }
   private removeListeners(video: HTMLVideoElement): void {
     if (!this.listenersInstalled) return;
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.heldInBackground = false;
     video.removeEventListener("playing", this.onPlaying);
     video.removeEventListener("pause", this.onPause);
     video.removeEventListener("seeked", this.onSeeked);
@@ -424,7 +427,26 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
     this.firstFramePresented = true;
   };
   private readonly onPause = (): void => {
+    if (this.heldInBackground) return;
     if (this.state === "playing" || this.state === "play-pending") this.state = "paused";
+  };
+  /**
+   * In the background (the original's onSuspend) the gameplay clock stops but a playing video would run on, ahead of
+   * the chart by the time away. It is held there without a state change, and plays on when the page shows again, so
+   * the session's own pause and resume on return find it playing as they left it.
+   */
+  private heldInBackground = false;
+  private readonly onVisibilityChange = (): void => {
+    const video = this.video;
+    if (video === null) return;
+    if (document.hidden) {
+      if (this.state !== "playing" || video.paused) return;
+      this.heldInBackground = true;
+      try { video.pause(); } catch { this.heldInBackground = false; }
+    } else if (this.heldInBackground) {
+      this.heldInBackground = false;
+      if (this.state === "playing") void video.play().catch(() => {});
+    }
   };
   private readonly onSeeked = (): void => {
     if (this.state !== "seeking") return;

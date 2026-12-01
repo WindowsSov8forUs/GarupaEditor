@@ -13,10 +13,11 @@ import { ResponseShapeError, arrayOf, finite, idKey, integer, nullable, oneOf, o
 import type { ApplicationResourceManager } from "../resources/applicationResourceManager";
 import type { ResourceCatalogProvider } from "../resources/backend";
 import { createResourceRef, resourceAccepted, resourceRejected, type NetworkResourceDescriptor,
-  type ResourceConsumerLease, type ResourceResult } from "../resources/contracts";
+  type ResourceResult } from "../resources/contracts";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
+import { userFacingErrorMessage } from "./downloadError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
 export type OfficialDifficulty = typeof OFFICIAL_DIFFICULTIES[number];
@@ -43,7 +44,9 @@ interface LibraryMetadata {
   bands: BestdoriBandsAll1; previewUrls: Record<string, string>; jacketUrls?: Record<string, string>; capturedAt: number; sourceMedia?: OfficialSourceMedia;
 }
 export interface OfficialLibrary {
-  songs: readonly OfficialSong[]; metadata: LibraryMetadata | null; lease: ResourceConsumerLease | null;
+  songs: readonly OfficialSong[]; metadata: LibraryMetadata | null;
+  /** Each jacket and preview slot's sources, in preference order: downloaded when first read (readOfficialMedia). */
+  media: ReadonlyMap<string, readonly NetworkResourceDescriptor[]>;
   error: string; mediaFailures: readonly string[];
 }
 const owner = "official-music";
@@ -150,16 +153,6 @@ function descriptor(path: string, url: string, kind: "json" | "image" | "audio",
     source: { provider: owner, server, family: "official-selection", nativeId: path,
       manifestUrl: null, assetBaseUrl: url } };
 }
-async function parallel<T>(values: readonly T[], action: (value: T) => Promise<void>, concurrency = 4) {
-  let cursor = 0;
-  let failure: unknown;
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
-    while (failure === undefined && cursor < values.length) {
-      try { await action(values[cursor++]!); } catch (error) { failure = error; }
-    }
-  }));
-  if (failure !== undefined) throw failure;
-}
 export function officialText(values: readonly (string | null)[] | undefined): string {
   return values?.[3]?.trim() || OFFICIAL_SERVER_ORDER.map(server => values?.[OFFICIAL_SERVER_INDEX[server]]?.trim()).find(Boolean) || "";
 }
@@ -193,6 +186,40 @@ export function officialSongIsFullLength(musicId: number): boolean | null {
   const song = library?.metadata?.official.master.masterMusicList.entries.find(row => row.musicId === musicId);
   return song ? song.musicDataType === "full" : null;
 }
+let mediaManager: ApplicationResourceManager | undefined;
+const mediaReads = new Map<string, Promise<Uint8Array>>();
+/**
+ * A jacket's or preview's bytes (its slot in OfficialSong), downloaded on first use: its sources are tried in order
+ * and the first that installs is kept, so a later read (this run or the next) is local. Reads of one slot share one
+ * download.
+ */
+export function readOfficialMedia(slot: string): Promise<Uint8Array> {
+  const candidates = getOfficialMusicLibrary().media.get(slot);
+  const manager = mediaManager;
+  if (!candidates?.length || !manager) return Promise.reject(new Error(`官方资源未收录在资源站清单中：${slot}`));
+  let pending = mediaReads.get(slot);
+  if (!pending) {
+    pending = (async () => {
+      const attempts: string[] = [];
+      for (const resource of candidates) {
+        try {
+          accepted(manager.registerNetworkResource(resource));
+          accepted(await manager.ensureAvailable(resource.ref));
+          const receipt = accepted(await manager.createSnapshotFromRefs({ [slot]: resource.ref }));
+          const lease = accepted(await manager.acquireSnapshot(receipt.snapshotId));
+          try { return await lease.readBytes(slot, "payload"); }
+          finally { await lease.release(); }
+        } catch (failure) {
+          attempts.push(`${resource.source.server}: ${userFacingErrorMessage(failure)}`);
+        }
+      }
+      appLog("warn", "official.media-unavailable", { slot, attempts });
+      throw new Error(`官方资源下载失败：${attempts.join("；")}`);
+    })().finally(() => mediaReads.delete(slot));
+    mediaReads.set(slot, pending);
+  }
+  return pending;
+}
 export function getOfficialMusicLibrary(): OfficialLibrary {
   if (!library) throw new Error("官方曲库尚未完成启动初始化");
   return library;
@@ -200,11 +227,11 @@ export function getOfficialMusicLibrary(): OfficialLibrary {
 export function bootstrapOfficialMusic(manager: ApplicationResourceManager, progress: (ratio: number) => void = () => {}) {
   return pending ??= initialize(manager, progress).catch((error): Initialized => {
     appLog("error", "official.startup-failed", { error });
-    return { library: { songs: [], metadata: null, lease: null, error: String(error), mediaFailures: [] } };
+    return { library: { songs: [], metadata: null, media: new Map(), error: String(error), mediaFailures: [] } };
   }).then(async ({ library: result, revalidate }) => {
-    if (library?.lease && library.lease !== result.lease) await library.lease.release();
     library = result;
-    if (result.error || result.mediaFailures.length) pending = undefined;
+    // Media the asset site does not list is no failure to retry; the next start checks the site again.
+    if (result.error) pending = undefined;
     // A library opened from the cache revalidates after startup has been released.
     if (revalidate) void revalidate();
     return result;
@@ -212,6 +239,24 @@ export function bootstrapOfficialMusic(manager: ApplicationResourceManager, prog
 }
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
+/**
+ * A manager takes one provider per name for good, but each startup attempt (a retry after a failed or incomplete
+ * library included) builds its own around that attempt's state: the manager keeps one that hands every call to the
+ * latest attempt's.
+ */
+const catalogProviders = new WeakMap<ApplicationResourceManager, { current: ResourceCatalogProvider }>();
+function useCatalogProvider(manager: ApplicationResourceManager, provider: ResourceCatalogProvider): void {
+  const registered = catalogProviders.get(manager);
+  if (registered) { registered.current = provider; return; }
+  const slot = { current: provider };
+  catalogProviders.set(manager, slot);
+  accepted(manager.registerCatalogProvider({
+    provider: provider.provider,
+    refresh: previous => slot.current.refresh(previous),
+    validatePackageFiles: (descriptor, paths) => slot.current.validatePackageFiles!(descriptor, paths),
+    install: descriptor => slot.current.install(descriptor),
+  }));
+}
 async function initialize(manager: ApplicationResourceManager, progress: (ratio: number) => void): Promise<Initialized> {
   let previous: LibraryMetadata | undefined;
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
@@ -227,31 +272,46 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       try {
         let bytes: Uint8Array, mediaType: string;
         if (resource.ref.id === metadataDescriptor.ref.id) {
-          mediaScan = fetchOfficialSourceMedia(cachedSourceMedia(previous));
+          // The library's progress (the startup download screen) moves as each of these downloads ends: the masters
+          // take minutes on a slow link, and nothing else reports meanwhile.
+          const downloads = OFFICIAL_SERVER_ORDER.length + 3;
+          let downloaded = 0;
+          const counted = <T,>(task: Promise<T>): Promise<T> => task.finally(() => progress(0.9 * ++downloaded / downloads));
+          mediaScan = counted(fetchOfficialSourceMedia(cachedSourceMedia(previous)));
           // Drain every independent task before publishing or falling back, so
           // failed metadata cannot leave a second scan running in the background.
-          const masterRequests = Promise.allSettled(OFFICIAL_SERVER_ORDER.map(async server => [server,
-            await refreshOfficialMaster(previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined), server),
-          ] as const));
+          // A server whose master does not download keeps its stored one, or is left out (its own songs missing this
+          // run); the library fails only when no server has one.
+          const masterFailures: string[] = [];
+          const masterRequests = Promise.all(OFFICIAL_SERVER_ORDER.map(async server => {
+            const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
+            try { return [server, await counted(refreshOfficialMaster(stored, server))] as const; }
+            catch (failure) {
+              masterFailures.push(`${server} 主表下载失败：${userFacingErrorMessage(failure)}`);
+              appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
+              return [server, stored] as const;
+            }
+          }));
           const results = await Promise.allSettled([
             masterRequests,
             // Revalidated every start: Bestdori corrects these files between master updates.
-            fetchBestdoriSongIndex(previous?.index && previous.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined),
-            revalidateBestdoriBandsAll1(previous?.bandsSource),
+            counted(fetchBestdoriSongIndex(previous?.index && previous.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined)),
+            counted(revalidateBestdoriBandsAll1(previous?.bandsSource)),
             mediaScan,
           ] as const);
           const unwrap = <T,>(result: PromiseSettledResult<T>): T => {
             if (result.status === "rejected") throw result.reason;
             return result.value;
           };
-          const masters = Object.fromEntries(unwrap(results[0]).map(unwrap).flatMap(([server, snapshot]) =>
+          const masters = Object.fromEntries(unwrap(results[0]).flatMap(([server, snapshot]) =>
             snapshot ? [[server, snapshot]] : [])) as Partial<Record<MasterServer, OfficialMasterSnapshot>>;
           const indexSource = unwrap(results[1]), bandsSource = unwrap(results[2]), sourceMedia = unwrap(results[3]);
           appLog("info", "official.bestdori-revalidated", { indexNotModified: indexSource.notModified, bandsNotModified: bandsSource.notModified });
           const index = indexSource.value, bands = structuredClone(bandsSource.value);
           const { cn } = masters;
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
-          if (!base) throw new Error("没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）");
+          if (!base) throw new Error(`没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）${masterFailures.length ? `：${masterFailures.join("；")}` : ""}`);
+          if (masterFailures.length) refreshFailure = masterFailures.join("；");
           const capturedAt = Date.now();
           const merged = mergeOfficialMusic(masters, capturedAt);
           const official = { ...base, master: merged.master };
@@ -306,7 +366,7 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
               length: extra?.length ?? 0, notes: extra?.notes ?? {}, bpm: extra?.bpm ?? {} };
           }
           if (!Object.keys(songs).length) throw new Error("官方主表未返回可用于当前列表的歌曲");
-          progress(0.2);
+          progress(0.9);
           const previewUrls = Object.fromEntries(Object.entries(sourceMedia.previews).map(([key, values]) => [key, values[0]!.url]));
           const jacketUrls = Object.fromEntries(Object.entries(sourceMedia.jackets).map(([key, values]) => [key, values[0]!.url]));
           metadata = { version: 2, official, masters, indexEtag: indexSource.etag,
@@ -339,7 +399,7 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
       }
     },
   };
-  accepted(manager.registerCatalogProvider(provider));
+  useCatalogProvider(manager, provider);
   accepted(manager.registerNetworkResource(metadataDescriptor));
   // Read an installed record without initiating an implicit network refresh.
   const cached = accepted(await manager.listResources({ provider: owner })).find(item => item.ref.id === metadataDescriptor.ref.id && item.files !== null);
@@ -376,7 +436,6 @@ async function initialize(manager: ApplicationResourceManager, progress: (ratio:
         const refreshed = await refresh();
         if (!refreshed.metadata || refreshed.metadata === cachedPrevious) { finish(undefined, { changed: false, error: refreshed.error }); return; }
         const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {});
-        // The opened library's lease stays held: a page may still show media from it this session.
         library = next;
         finish(undefined, { changed: true, songs: next.songs.length, error: refreshed.error });
       } catch (error) { finish(error); }
@@ -391,7 +450,8 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
   progress: (ratio: number) => void): Promise<OfficialLibrary> {
   // The limited skin list is read from the same masters the library carries, online or from the cache.
   setOfficialLimitedSkins(limitedSkinsFromMasters(metadata?.masters ?? {}));
-  if (!metadata) return { songs: [], metadata: null, lease: null, error, mediaFailures: [] };
+  mediaManager = manager;
+  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [] };
   for (const failure of metadata.sourceMedia?.failures ?? []) {
     appLog("warn", "official.media-catalog-incomplete", { failure });
   }
@@ -436,36 +496,13 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
         .map(diff => diff.difficulty.toUpperCase() as OfficialDifficulty).filter(diff => available.includes(diff)),
       artist: officialText(metadata.bands[String(info.bandId)]?.bandName), available, jacketSlot, previewSlot });
   }
-  const bindings: Record<string, NetworkResourceDescriptor["ref"]> = {};
+  // Jackets and previews are fetched when a page first shows or plays them, not at startup: all of them (some
+  // 500 MB, most of it the chorus samples) held the first start behind the download screen.
   const failures: string[] = [...missingJackets, ...songs.filter(song => !song.previewSlot).map(song => `preview.${song.id}`)];
-  let complete = 0;
-  await parallel([...resources.values()], async ({ candidates, slot }) => {
-    const attempts: string[] = [];
-    for (const resource of candidates) {
-      try {
-        accepted(manager.registerNetworkResource(resource));
-        accepted(await manager.ensureAvailable(resource.ref));
-        bindings[slot] = resource.ref;
-        break;
-      } catch (failure) {
-        attempts.push(`${resource.source.server}: ${String(failure)}`);
-      }
-    }
-    if (!bindings[slot]) {
-      failures.push(slot);
-      appLog("warn", "official.media-unavailable", { slot, attempts });
-    } else if (attempts.length) {
-      appLog("info", "official.media-fallback", { slot, selected: bindings[slot].id, attempts });
-    }
-    progress(0.25 + ++complete / resources.size * 0.75);
-  });
-  let lease: ResourceConsumerLease | null = null;
-  if (Object.keys(bindings).length) {
-    const receipt = accepted(await manager.createSnapshotFromRefs(bindings));
-    lease = accepted(await manager.acquireSnapshot(receipt.snapshotId));
-  }
-  appLog("info", "official.startup-ready", { songs: songs.length, media: resources.size, failures: failures.length, offline: !!error });
-  return { songs, metadata, lease, error, mediaFailures: failures };
+  const media = new Map([...resources.values()].map(({ slot, candidates }) => [slot, candidates] as const));
+  progress(1);
+  appLog("info", "official.startup-ready", { songs: songs.length, media: media.size, failures: failures.length, offline: !!error });
+  return { songs, metadata, media, error, mediaFailures: failures };
 }
 function inPeriod(start: number | undefined, end: number | undefined, now: number) {
   return (!start || start <= now) && (!end || end > now);

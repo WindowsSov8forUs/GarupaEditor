@@ -7,6 +7,15 @@ const transfers = new Map<object | string, Transfer>();
 const preparations = new Set<{ downloading: boolean }>();
 const listeners = new Set<() => void>();
 let snapshot: Snapshot = { active: false, progress: undefined, single: undefined, transferring: false };
+/**
+ * The application's first preparation reports its own progress (prepareApplication: stages weighted by the items they
+ * have done): the download screen follows it, and the bytes of the transfers in flight move the bar at most this far
+ * ahead of it, so a long transfer between two reports still shows. Without one the bar is the bytes in flight.
+ */
+const STAGE_LEAD = 0.05;
+let stage: number | undefined;
+/** The bar while the screen is up: transfers end and start (and some have no length) but it never goes back. */
+let shown: number | undefined;
 function publish() {
   const all = [...transfers.values()], values = all.filter(value => !value.background);
   if (values.length) for (const preparation of preparations) preparation.downloading = true;
@@ -15,9 +24,14 @@ function publish() {
   // a transfer outside such an occasion only reports progress.
   const active = [...preparations].some(value => value.downloading);
   const latest = all[all.length - 1];
-  snapshot = { active, progress: values.length && values.every(value => value.total !== null) && total > 0
-    ? Math.min(1, values.reduce((sum, value) => sum + value.received, 0) / total)
-    : values.length ? undefined : active ? snapshot.progress : undefined,
+  const bytes = values.length && values.every(value => value.total !== null) && total > 0
+    ? Math.min(1, values.reduce((sum, value) => sum + value.received, 0) / total) : undefined;
+  let progress = stage === undefined ? bytes : Math.min(1, stage + STAGE_LEAD * (bytes ?? 0));
+  if (active) {
+    if (shown !== undefined) progress = Math.max(shown, progress ?? 0);
+    shown = progress;
+  } else shown = undefined;
+  snapshot = { active, progress,
     single: latest?.total ? Math.min(1, latest.received / latest.total) : undefined, transferring: values.length > 0 };
   listeners.forEach(listener => listener());
 }
@@ -31,7 +45,11 @@ export const downloadActivity = {
     // Background transfers (revalidation) only report progress; they never make a preparation a download.
     const preparation = { downloading: [...transfers.values()].some(value => !value.background) };
     preparations.add(preparation); publish();
-    return () => { if (preparations.delete(preparation)) publish(); };
+    return () => { if (preparations.delete(preparation)) { stage = undefined; publish(); } };
+  },
+  /** The first preparation's own progress, 0–1 (see STAGE_LEAD); it lasts until that preparation is released. */
+  reportStage(ratio: number) {
+    stage = Math.max(stage ?? 0, Math.min(1, Math.max(0, ratio))); publish();
   },
   /** ScreenLayerLoading held without a transfer: live start shows it even when nothing is downloaded. */
   holdScreen() {

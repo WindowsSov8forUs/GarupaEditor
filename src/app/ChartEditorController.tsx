@@ -12,7 +12,7 @@ import { useUiViewport } from "../components/useUiViewport";
 import { TRACK_ZONE_WIDTH, trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
-import { projectDraft, type ChartProject, type ChartProjectDraft } from "../project/chartProject";
+import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
 import { captureChartProject, rememberProjectMedia } from "../project/projectResources";
 import { downloadBytes } from "../services/download";
 import { appLog } from "../logging/applicationLogger";
@@ -62,7 +62,7 @@ import { useEditorPointerLifecycle } from "./hooks/useEditorPointerLifecycle";
 import { useEditorSelectionActions } from "./hooks/useEditorSelectionActions";
 import { usePlayfieldRenderers } from "./hooks/usePlayfieldRenderers";
 import { useSelectionAndEditorSync } from "./hooks/useSelectionAndEditorSync";
-import { isMobileRuntime, setMobileSimulatorImmersive, writeMobileRoutePayload } from "./mobileRuntime";
+import { isMobileRuntime, writeMobileRoutePayload } from "./mobileRuntime";
 import { canMirrorSelection, mirrorSelection, type MirrorAxis, type SelectionMirrorContext } from "./selectionMirror";
 import { cleanupSlideChainsHidden, dropNoteIdsFromChains } from "./slideChainCleanup";
 import { parseSlideSegmentId, slideSegmentId, slideSegmentKey, slideSegmentRanges } from "./slideSegments";
@@ -421,6 +421,8 @@ function ChartEditorController() {
   const canUseSpRhythmMode = canUseSpRhythm(appOptionSettings);
   const isHabahiroEnabled = canUseHabahiro(settings);
   const isExGarupaEnabled = canUseExGarupa(appOptionSettings);
+  /** Editor mode: 基础 (no SP, no ExGarupa), SP 音符 (SP) or ExGarupa (SP and ExGarupa). */
+  const editorMode: ProjectEditorMode = isExGarupaEnabled ? "exgarupa" : canUseSpRhythmMode ? "special" : "basic";
   const [cursorPreview, setCursorPreviewState] = useState<CursorPreviewState | null>(null);
   const [isPlayToolSelected, setIsPlayToolSelected] = useState(false);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
@@ -1152,6 +1154,13 @@ function ChartEditorController() {
   const syncingHabahiroSkinRef = useRef(false);
   const viewBottomTimeSecRef = useRef<number | null>(null);
   const didInitTimelineScrollRef = useRef(false);
+  // Another project (new, or imported) opens at its start, as the editor's first does; the timeline otherwise keeps the
+  // time it showed, which for another chart is an arbitrary place in it.
+  const [timelineStartVersion, setTimelineStartVersion] = useState(0);
+  const restartTimelineAtStart = useCallback(() => {
+    didInitTimelineScrollRef.current = false;
+    setTimelineStartVersion(version => version + 1);
+  }, []);
   const editorConfigCacheRef = useRef<Partial<Record<EditorConfigCacheKey, EditorConfigCacheValue>>>({});
   const lastEditorConfigTypeRef = useRef<EditorConfigCacheKey | null>(null);
   const isApplyingEditorCacheRef = useRef(false);
@@ -2510,8 +2519,9 @@ function ChartEditorController() {
 
   const project = useMemo<ChartProjectDraft>(() => ({ projectId, metadata,
     chart: { settings, notes, slideChains, bpmEvents, timingGroups }, mediaRefs: chartMediaResources,
-    audioFileName, audioDurationSec,
-  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, chartMediaResources, audioFileName, audioDurationSec]);
+    audioFileName, audioDurationSec, editorMode,
+  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, chartMediaResources, audioFileName,
+    audioDurationSec, editorMode]);
   const restoreProject = useCallback((loaded: ChartProject) => {
     const draft = projectDraft(loaded);
     // Timing groups are #0 (global) and #1, #2, …; projects from before that scheme are renumbered.
@@ -2525,6 +2535,10 @@ function ChartEditorController() {
     setNotesState(next.chart.notes); setSlideChainsState(next.chart.slideChains);
     setBpmEventsState(next.chart.bpmEvents); setTimingGroupsState(ensureTimingGroups(next.chart.timingGroups));
     setChartMediaResources(next.mediaRefs); setAudioFileName(next.audioFileName); setAudioDurationSec(next.audioDurationSec);
+    // The project opens in the mode it was saved in: its content is that mode's, so nothing regresses.
+    const savedMode = loaded.editorMode;
+    if (savedMode) setAppOptionSettings(previous => normalizeEditorOptionSettings({ ...previous,
+      spRhythmNoteEnabled: savedMode !== "basic", exGarupaEnabled: savedMode === "exgarupa" }));
     clearSelection();
     // The first project restored after the page loaded takes back the history the last page kept for it, when it is
     // that project with the same content (a reload); any other restore starts without history.
@@ -2548,7 +2562,6 @@ function ChartEditorController() {
   }, [buildCurrentUndoSnapshot]);
 
   const {
-    garupaChartJsonText,
     undoLastNote,
     redoLastNote,
     clearAllNotes,
@@ -2562,6 +2575,10 @@ function ChartEditorController() {
     uploadCommunityPostContent,
     uploadChartAuthor,
     uploadCommunityPostTags,
+    uploadTestLifetime,
+    setUploadTestLifetime,
+    uploadTestHidden,
+    setUploadTestHidden,
     importJsonSelectedPath,
     importBestdoriV2SelectedPath,
     setImportJsonText,
@@ -2584,7 +2601,6 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
@@ -2605,6 +2621,7 @@ function ChartEditorController() {
     project,
     onNewProject: (preserveForPlay = false) => {
       if (preserveForPlay) skipProjectWidthAdjustmentRef.current = true;
+      else restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
     },
     metadata,
@@ -2678,7 +2695,7 @@ function ChartEditorController() {
     pasteAtMousePositionByShortcut,
   });
   const projectFiles = useChartProjectFiles(resourceManager, project, loaded => {
-    restoreProject(loaded); closeImportJsonModal();
+    restoreProject(loaded); restartTimelineAtStart(); closeImportJsonModal();
   }, showDialog);
   // Charts picked for play from the chart list load through the editor state; keep the
   // editor's own chart aside (and out of the session cache) until the play flow ends.
@@ -2883,6 +2900,7 @@ function ChartEditorController() {
     playfieldRef,
     isSkinReady,
     didInitTimelineScrollRef,
+    timelineStartVersion,
     viewBottomTimeSecRef,
     beatDivision,
     boardWidth,
@@ -4608,9 +4626,6 @@ function ChartEditorController() {
     timingGroups,
   ]);
 
-  /** Editor mode: 基础 (no SP, no ExGarupa), SP 音符 (SP) or ExGarupa (SP and ExGarupa). */
-  const editorMode: "basic" | "special" | "exgarupa" = isExGarupaEnabled
-    ? "exgarupa" : canUseSpRhythmMode ? "special" : "basic";
   // The SV view and the timing group view are for ExGarupa: leaving it closes them (the latter back to 全部).
   useEffect(() => {
     if (isExGarupaEnabled) return;
@@ -4870,6 +4885,13 @@ function ChartEditorController() {
     }
     void startPlaybackAt(getPlayfieldBottomTimeSec());
   }, [getPlayfieldBottomTimeSec, startPlaybackAt, stopPlayback]);
+  // On a phone, leaving the app stops playback as the pause button does: the song must not play on behind other apps.
+  useEffect(() => {
+    if (!isMobileRuntime()) return;
+    const onVisibilityChange = () => { if (document.hidden && playbackIsPlayingRef.current) stopPlayback(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [stopPlayback]);
   // Playback clock while playing, otherwise the playfield position that playback would start from.
   const getPlaybackClockSec = useCallback(
     () => (playbackIsPlayingRef.current ? playbackNowSecRef.current : getPlayfieldBottomTimeSec()),
@@ -5531,8 +5553,29 @@ function ChartEditorController() {
     enabled: true,
     skinAssets,
   });
+  // A medium that cannot be opened does not hold startup: the editor runs without it and asks what to do with it.
   const startupMediaReady = Object.entries(chartMediaResources).every(([key, ref]) =>
-    ref === null || Boolean(chartMediaLease.urls[key as keyof typeof chartMediaLease.urls]));
+    ref === null || Boolean(chartMediaLease.urls[key as keyof typeof chartMediaLease.urls])
+      || key in chartMediaLease.unavailable);
+  // A project always has its audio: none set, or its file unreadable, is asked for on entering the editor (the layout
+  // sends the user to 编辑信息, where it is required). The other media may be removed.
+  const projectAudioMissing = startupMediaReady && (chartMediaResources.bgm === null || "bgm" in chartMediaLease.unavailable);
+  const reportedUnavailableMediaRef = useRef("");
+  useEffect(() => {
+    const purposes = (Object.keys(chartMediaLease.unavailable) as (keyof typeof chartMediaLease.unavailable)[])
+      .filter((purpose): purpose is Exclude<typeof purpose, "bgm"> => purpose !== "bgm");
+    const key = purposes.map(purpose => `${purpose}:${chartMediaResources[purpose]?.id ?? ""}`).sort().join("|");
+    if (key === reportedUnavailableMediaRef.current) return;
+    reportedUnavailableMediaRef.current = key;
+    if (purposes.length === 0) return;
+    appLog("warn", "editor.chart-media.unavailable", { unavailable: chartMediaLease.unavailable });
+    const names = { cover: "封面", mv: "MV", illustBackground: "自定义背景" } as const;
+    showDialog(`工程的${purposes.map(purpose => names[purpose]).join("、")}文件无法读取，可能已丢失或损坏。\n`
+      + "确定：从工程中移除，之后可在歌曲信息中重新导入。关闭：暂时保留。", "warning", { onConfirm: () => {
+        setChartMediaResources(current => Object.freeze({ ...current,
+          ...Object.fromEntries(purposes.map(purpose => [purpose, null])) }));
+      } });
+  }, [chartMediaLease.unavailable, chartMediaResources, showDialog]);
   useStartupReadiness("editor", settingsResourcesReady && !isSkinApplying && isSkinReady
     && isCanvasResourceReady && startupMediaReady,
     settingsResourcesReady && !isSkinApplying ? chartMediaLease.error ?? canvasResourceError
@@ -6085,7 +6128,6 @@ function ChartEditorController() {
         if (!writeMobileRoutePayload(requestId, { requestId, descriptor })) {
           throw new Error("移动端播放器数据写入失败。");
         }
-        setMobileSimulatorImmersive(true);
         window.location.hash = targetUrl.hash;
         return;
       }
@@ -6121,6 +6163,7 @@ function ChartEditorController() {
   const createSongProject = useCallback((edit: Parameters<typeof applySongInformationEdit>[0]) =>
     applySongInformationEdit(edit, { beforeApply: () => {
       skipProjectWidthAdjustmentRef.current = true;
+      restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
       setSettingsState(DEFAULT_SETTINGS);
       setNotesState([]); setSlideChainsState([]); setBpmEventsState([]); setTimingGroupsState(ensureTimingGroups(null));
@@ -6128,9 +6171,10 @@ function ChartEditorController() {
       setAudioFileName(""); setAudioDurationSec(0);
       clearSelection();
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
-    } }), [applySongInformationEdit, clearSelection]);
+    } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
         settingsResourcesReady,
+        projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
         jsonImportRef,
         bestdoriV2ImportRef,
@@ -6142,7 +6186,6 @@ function ChartEditorController() {
         downloadJson,
         openStaticRenderWindow,
         openSimulatorWindow,
-        garupaChartJsonText,
         projectFiles,
         isImportJsonModalOpen,
         importJsonModalLevel,
@@ -6153,6 +6196,10 @@ function ChartEditorController() {
         uploadCommunityPostContent,
         uploadChartAuthor,
         uploadCommunityPostTags,
+        uploadTestLifetime,
+        setUploadTestLifetime,
+        uploadTestHidden,
+        setUploadTestHidden,
         importJsonSelectedPath,
         importBestdoriV2SelectedPath,
         setImportJsonText,
@@ -6176,7 +6223,6 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        saveExportJsonToSelectedPath,
         exportBestdoriV2ToFile,
         overlayDialog,
         confirmOverlayDialog,

@@ -9,8 +9,8 @@ const source = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!
 const sourceTabs = [...source.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
 
-/** The window's parts that scroll. */
-const SCROLLING_PARTS = ".transfer-page, .transfer-body > .export-tag-picker-body, textarea.original-form-editor";
+/** The window's parts that scroll; a .transfer-page-static page always fits (only its hit areas reach past it). */
+const SCROLLING_PARTS = ".transfer-page:not(.transfer-page-static), .transfer-body > .export-tag-picker-body, textarea.original-form-editor";
 
 /** Editor-owned content hosted in the existing settings window, in its original coordinate system. */
 function OriginalTransferDialogInner({ open, title, tabs, selected, onSelect, onClose, busy = false, fitContent = false, children }: {

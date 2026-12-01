@@ -16,10 +16,10 @@ import { decodeAppliedSkinResources, type AppliedSkinResources } from "../skin/r
 import { projectSkinRuntimeResourceMap } from "../skin/resourceSkinProjection";
 import {
   isMobileRuntime,
-  navigateBackToEditor,
+  leaveMobileOverlayRoute,
   readMobileRoutePayload,
   removeMobileRoutePayload,
-  shareFile,
+  saveFileToDevice,
 } from "./mobileRuntime";
 import { usePresentRoute } from "./RoutePresentation";
 import { StaticPreviewTitleBar } from "./StaticPreviewTitleBar";
@@ -480,7 +480,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       if (!base64) throw new Error("导出编码失败。");
       const defaultFileName = `${sanitizeFileName(payload.chartTitle)}-preview.png`;
       const savedPath = isMobileRuntime()
-        ? (await shareFile({ fileName: defaultFileName, mimeType: "image/png", base64Data: base64 })).path
+        ? await saveFileToDevice(defaultFileName, "image/png", Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
         : await invoke<string | null>("save_chart_png_via_dialog", { defaultFileName, pngBase64: base64 });
       onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `导出完成：${savedPath}` : "已取消导出。" });
     } catch (error) {
@@ -497,7 +497,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
     <StaticPreviewTitleBar title={payload.chartTitle} difficulty={payload.difficulty} level={payload.difficultyLevel} />
     <div className="static-render-back">
       <OriginalBackButton onBack={() => {
-        if (isMobileRoute) navigateBackToEditor();
+        if (isMobileRoute) leaveMobileOverlayRoute();
         else void getCurrentWebviewWindow().close();
       }} />
     </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { appLog } from "../logging/applicationLogger";
 import type { MusicPreviewRequest } from "./musicSelectionData";
+import { isMobileRuntime } from "../app/mobileRuntime";
 
 // SampleMusicController: a new cue fades in while the old one fades out once the new resource
 // is ready; startGame stops it with StopBGM(0.5).
@@ -50,6 +51,22 @@ export function useMusicPreview(request: MusicPreviewRequest | null, volume: num
     runtime.volume = Math.min(1, Math.max(0, volume));
     if (runtime.current) runtime.current.audio.volume = runtime.current.level * runtime.volume;
   }, [volume]);
+  // On a phone, leaving the app holds the cue where it is (it would loop on behind other apps); returning plays it on.
+  useEffect(() => {
+    if (!isMobileRuntime()) return;
+    let held: HTMLAudioElement | null = null;
+    const onVisibilityChange = () => {
+      const voice = state.current?.current ?? null;
+      if (document.hidden) {
+        if (voice && !voice.audio.paused) { held = voice.audio; voice.audio.pause(); }
+      } else if (held) {
+        if (voice?.audio === held) void held.play().catch(() => {});
+        held = null;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
   const key = request?.key ?? null;
   useEffect(() => {
     const runtime = state.current!;

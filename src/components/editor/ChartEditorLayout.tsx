@@ -177,6 +177,22 @@ function boardPointOf(runtime: any, event: { clientX: number; clientY: number })
   return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 }
 
+/**
+ * A touch also fires the compatibility mouse events, a mousemove at the touch first: it would leave the cursor
+ * preview and the hover frame at the last touch (no mouseleave follows), so the board's hover ignores it.
+ */
+/** The publish dialog's title for each target the options drawer opens it on. */
+const PUBLISH_TITLES = { upload: "发布到 Bestdori", "upload-server": "发布到 NotGarupa", "upload-test": "发布到测试服" } as const;
+/** How long a touch on a selected note is held still before it drags (shorter than Android's long-press menu). */
+const TOUCH_DRAG_HOLD_MS = 400;
+/** How far a touch may move during that hold and still become a drag; further, it scrolls. */
+const TOUCH_DRAG_SLOP = 8;
+
+function firesTouchEvents(event: { nativeEvent: Event }): boolean {
+  return (event.nativeEvent as UIEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } })
+    .sourceCapabilities?.firesTouchEvents === true;
+}
+
 /** How far the right column's foot controls sit above its bottom edge, in design px: none, which lines the beat
  * division up with the left column's 游玩. */
 const RIGHT_COLUMN_FOOT_INSET = 0;
@@ -227,12 +243,15 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     downloadJson,
     openStaticRenderWindow,
     openSimulatorWindow,
-    garupaChartJsonText,
     isImportJsonModalOpen,
     importJsonText,
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     uploadChartAuthor,
+    uploadTestLifetime,
+    setUploadTestLifetime,
+    uploadTestHidden,
+    setUploadTestHidden,
     setUploadChartAuthor,
     setImportJsonText,
     setUploadCommunityPostContent,
@@ -244,7 +263,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     closeImportJsonModal,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    saveExportJsonToSelectedPath,
     exportBestdoriV2ToFile,
     overlayDialog,
     confirmOverlayDialog,
@@ -410,9 +428,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   // 新建工程 (menu) over a project in progress: it is replaced once the new one is saved.
   const [confirmingReplaceProject, setConfirmingReplaceProject] = useState(false);
   // 发布到测试服 asks first: it publishes the chart as it is.
-  const [confirmingTestServer, setConfirmingTestServer] = useState(false);
   // Which publishing page the export window opens on: 发布到 Bestdori (upload) or 发布到 NotGarupa (upload-server).
-  const [publishTarget, setPublishTarget] = useState<"upload" | "upload-server">("upload");
+  const [publishTarget, setPublishTarget] = useState<"upload" | "upload-server" | "upload-test">("upload");
   const openSongEdit = (creating: boolean, open: (stack: PageStack) => PageStack) => {
     setSongEditCreating(creating); setSongEditSession(session => session + 1); setPageStack(open);
   };
@@ -468,6 +485,16 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     bestdoriSkinCatalogOptions?.resources[kind]?.[value] ?? null;
   const [pageStack, setPageStack] = useState<PageStack>(HOME_STACK);
   const page = topPage(pageStack);
+  // A project always has its audio: the editor, entered without one (none set, or its file unreadable), sends the
+  // user to 编辑信息 to import it, and asks again each time until there is one.
+  const askedForAudio = useRef(false);
+  useEffect(() => {
+    if (page !== "editor" || !vm.projectAudioMissing) { askedForAudio.current = false; return; }
+    if (askedForAudio.current) return;
+    askedForAudio.current = true;
+    vm.showDialog("工程没有可用的音频，请在编辑信息中导入音频。", "info", {
+      onConfirm: () => openSongEdit(false, stack => openDetailPage(stack, "songEdit")) });
+  }, [page, vm.projectAudioMissing]);
   const livePreparationOpen = page === "live";
   // Song select stays below live preparation: its sample and play session continue there.
   const musicSelectionOpen = pageStack.includes("search");
@@ -758,6 +785,88 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       window.removeEventListener("resize", updatePlayfieldMeasurements);
     };
   }, [boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
+
+  // Touch: a press held still on a selected note turns into a drag, the mouse's (moving the selection, a Long's or a
+  // Slide node's end with it), fed the touch as mouse events; so does one on blank board, which drags a marquee (not
+  // with the Slide, Hidden or paste tool, whose press on blank board is their own), and released unmoved is a click
+  // there as a quick tap is. Any other touch, or one that moves before the hold ends, scrolls the board as before.
+  const selectedNoteIdsRef = useRef(selectedNoteIdSet);
+  selectedNoteIdsRef.current = selectedNoteIdSet;
+  const blankHoldMarqueeRef = useRef(false);
+  blankHoldMarqueeRef.current = !(isToolArmed && (tool === "slide" || tool === "hidden" || tool === "paste"));
+  useEffect(() => {
+    const board = playfieldBoardRef.current as HTMLElement | null;
+    if (!board) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pressed: { id: number; x: number; y: number } | null = null;
+    let dragging = false;
+    let fromBlank = false;
+    let moved = false;
+    let last = { x: 0, y: 0 };
+    const mouse = (type: "mousedown" | "mousemove" | "mouseup" | "click", x: number, y: number) => {
+      (document.elementFromPoint(x, y) ?? board).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true,
+        view: window, clientX: x, clientY: y, button: 0, buttons: type === "mouseup" || type === "click" ? 0 : 1 }));
+    };
+    const release = () => { clearTimeout(timer); timer = undefined; pressed = null; };
+    const tracked = (event: TouchEvent) => [...event.changedTouches].find(touch => touch.identifier === pressed?.id);
+    const start = (event: TouchEvent) => {
+      release();
+      if (dragging || event.touches.length !== 1) return;
+      const note = (event.target as Element | null)?.closest<HTMLElement>(".note-token.note-hitbox[data-note-id]");
+      const onSelectedNote = Boolean(note?.dataset.noteId && selectedNoteIdsRef.current.has(note.dataset.noteId));
+      const onBlank = !(event.target as Element | null)?.closest(".note-token");
+      if (!onSelectedNote && !(onBlank && blankHoldMarqueeRef.current)) return;
+      fromBlank = !onSelectedNote;
+      moved = false;
+      const touch = event.touches[0]!;
+      pressed = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!pressed) return;
+        dragging = true;
+        last = { x: pressed.x, y: pressed.y };
+        navigator.vibrate?.(15);
+        mouse("mousedown", last.x, last.y);
+      }, TOUCH_DRAG_HOLD_MS);
+    };
+    const move = (event: TouchEvent) => {
+      const touch = tracked(event);
+      if (!touch) return;
+      if (dragging) {
+        // Not the board's own one-finger scroll (useEditorViewportZoom) either.
+        event.preventDefault();
+        event.stopPropagation();
+        if (Math.hypot(touch.clientX - last.x, touch.clientY - last.y) > TOUCH_DRAG_SLOP) moved = true;
+        if (!moved) return;
+        last = { x: touch.clientX, y: touch.clientY };
+        mouse("mousemove", last.x, last.y);
+      } else if (pressed && Math.hypot(touch.clientX - pressed.x, touch.clientY - pressed.y) > TOUCH_DRAG_SLOP) {
+        release();
+      }
+    };
+    const end = (event: TouchEvent) => {
+      if (!tracked(event)) return;
+      if (dragging) {
+        // No compatibility mouse events or click after the drag: it ends here.
+        event.preventDefault();
+        dragging = false;
+        mouse("mouseup", last.x, last.y);
+        if (fromBlank && !moved) mouse("click", last.x, last.y);
+      }
+      release();
+    };
+    board.addEventListener("touchstart", start, { passive: true });
+    board.addEventListener("touchmove", move, { passive: false });
+    board.addEventListener("touchend", end, { passive: false });
+    board.addEventListener("touchcancel", end, { passive: false });
+    return () => {
+      release();
+      board.removeEventListener("touchstart", start);
+      board.removeEventListener("touchmove", move);
+      board.removeEventListener("touchend", end);
+      board.removeEventListener("touchcancel", end);
+    };
+  }, [boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
   const scaledScrollContentHeight = effectiveScrollContentHeight;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
@@ -1607,7 +1716,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
                 style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
                 onMouseDown={handleBoardMouseDown}
-                onMouseMove={handleBoardMouseMove}
+                onMouseMove={(event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); }}
                 onMouseLeave={(event) => {
                   hoveredNoteIdRef.current = null;
                   selectionOverlayRef.current?.setHoverFrame(null);
@@ -1626,6 +1735,14 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   if (eventBubbleHitAt(event)) event.stopPropagation();
                 }}
                 onContextMenuCapture={(event) => {
+                  // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
+                  // delete button); the right click stays the mouse's.
+                  if (mobileRuntime || firesTouchEvents(event)
+                    || (event.nativeEvent as PointerEvent).pointerType === "touch") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
                   const hit = eventBubbleHitAt(event);
                   if (!hit) return;
                   event.preventDefault();
@@ -1633,6 +1750,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   eventBubbleHandlers.remove(hit);
                 }}
                 onMouseMoveCapture={(event) => {
+                  if (firesTouchEvents(event)) return;
                   updateGridHoverFrame(event);
                   const hovering = eventBubbleHitAt(event) !== null;
                   if (event.currentTarget.classList.contains("is-over-event-bubble") !== hovering) {
@@ -1983,7 +2101,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
       <BestdoriLoginModal {...bestdoriAccount.modalProps} />
 
-      <LiveInProgressCover song={liveSong} jacketUrl={vm.coverImageSrc} />
+      {/* The desktop live runs in its own window over this one; on mobile it is drawn in this page, which the
+          cover (fixed, above everything) would hide. */}
+      {!mobileRuntime && <LiveInProgressCover song={liveSong} jacketUrl={vm.coverImageSrc} />}
       <ResourceLoadErrorDialog open={launchFailed} onConfirm={() => setLaunchFailed(false)} />
       <MvDownloadDialog open={mvDownloadAnswer !== null} onCancel={() => answerMvDownload(false)}
         onConfirm={() => answerMvDownload(true)} />
@@ -2026,14 +2146,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onExportProject={() => { setEditorOptionsOpen(false); void vm.projectFiles.save(); }} exportBusy={vm.projectFiles.busy}
         onExportBestdoriV2={() => { setEditorOptionsOpen(false); void exportBestdoriV2ToFile(); }}
         onEditCode={() => { setEditorOptionsOpen(false); openImportJsonModal(); }}
-        onPublishTestServer={() => { setEditorOptionsOpen(false); setConfirmingTestServer(true); }}
+        onPublishTestServer={() => { setEditorOptionsOpen(false); setPublishTarget("upload-test"); downloadJson(); }}
         onPublishBestdori={() => { setEditorOptionsOpen(false); setPublishTarget("upload"); downloadJson(); }}
         onPublishNotGarupa={() => { setEditorOptionsOpen(false); setPublishTarget("upload-server"); downloadJson(); }} />
-      <OriginalChoiceDialog open={confirmingTestServer} title="发布到测试服" message="是否将当前谱面发布到测试服？"
-        onClose={() => setConfirmingTestServer(false)} choices={[
-          { label: "取消", action: () => setConfirmingTestServer(false) },
-          { label: "确定", tone: "pink", action: () => { setConfirmingTestServer(false); void applyUploadTestServerChart(); } },
-        ]} />
       <OriginalChoiceDialog open={confirmingCreate} title="创建工程" message="是否创建新的谱面工程？"
         onClose={() => setConfirmingCreate(false)} choices={[
           { label: "取消", action: () => setConfirmingCreate(false) },
@@ -2149,21 +2264,20 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       />
 
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />
-      {/* Opened from the drawer's 发布到 Bestdori or 发布到 NotGarupa: the description and tags, then 上传. */}
-      <ExportJsonModal only={{ tab: publishTarget, title: publishTarget === "upload" ? "发布到 Bestdori" : "发布到 NotGarupa" }}
-        onSaveProject={() => void vm.projectFiles.save()}
-        projectBusy={vm.projectFiles.busy}
+      {/* Opened from the drawer's 发布到 Bestdori, 发布到 NotGarupa or 发布到测试服: that page's settings, then 上传. */}
+      <ExportJsonModal only={{ tab: publishTarget, title: PUBLISH_TITLES[publishTarget] }}
         open={isExportJsonModalOpen}
-        jsonText={garupaChartJsonText}
         uploadCommunityPostContent={uploadCommunityPostContent}
         uploadChartAuthor={uploadChartAuthor}
         onUploadChartAuthorChange={setUploadChartAuthor}
         uploadCommunityPostTags={uploadCommunityPostTags}
         onClose={closeExportJsonModal}
-        onSaveAs={() => void saveExportJsonToSelectedPath()}
-        onExportBestdoriV2={() => void exportBestdoriV2ToFile()}
         onUploadCommunityPostContentChange={setUploadCommunityPostContent}
         onUploadCommunityPostTagsChange={setUploadCommunityPostTags}
+        uploadTestLifetime={uploadTestLifetime}
+        onUploadTestLifetimeChange={setUploadTestLifetime}
+        uploadTestHidden={uploadTestHidden}
+        onUploadTestHiddenChange={setUploadTestHidden}
         onApplyUploadCommunityChart={() => void applyUploadCommunityChart()}
         onApplyUploadNotGarupaServerChart={() => void applyUploadNotGarupaServerChart()}
         onApplyUploadTestServerChart={() => void applyUploadTestServerChart()}

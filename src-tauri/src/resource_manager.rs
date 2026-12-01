@@ -260,6 +260,7 @@ fn initialize_resources(
         ensure_layout(&root)?;
         ensure_workspace_layout(&workspace_media_root(&app)?)?;
         migrate_legacy_bestdori_cache(&app, &root, state.inner())?;
+        remove_projection_mirrors(&root.join("library"))?;
         runtime.open_snapshots.clear();
         runtime.snapshots.clear();
         runtime.released_snapshots.clear();
@@ -273,7 +274,7 @@ fn initialize_resources(
                 let projection = projection_resource_path(&root, &record.descriptor)?;
                 if !projection.join("current.json").exists() {
                     publish_projection(&root, &projection, &resource_id, &record.revision,
-                        &record.files, &next_identity(state.inner(), "projection-recovery"))?;
+                        &next_identity(state.inner(), "projection-recovery"))?;
                 }
                 state.records.lock().map_err(|e| e.to_string())?.insert(resource_id.clone(), record.clone());
                 records.push(record.dto());
@@ -1134,12 +1135,8 @@ fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
     ensure_layout(root)?;
     ensure_workspace_layout(workspace)?;
     let mut retained = HashSet::new();
-    let mut retained_revisions = HashSet::new();
     for resource_id in read_index(root)?.resource_ids {
         if let Ok(record) = read_record(root, &resource_id) {
-            if let Some(digest) = record.revision.strip_prefix("record/") {
-                retained_revisions.insert(digest.to_string());
-            }
             retained.extend(record.files.into_iter().map(|file| file.blob));
         }
     }
@@ -1159,11 +1156,6 @@ fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
         }
         if let Ok(bytes) = fs::read(&path) {
             if let Ok(snapshot) = serde_json::from_slice::<StoredSnapshot>(&bytes) {
-                for revision in snapshot.revisions.into_values() {
-                    if let Some(digest) = revision.strip_prefix("record/") {
-                        retained_revisions.insert(digest.to_string());
-                    }
-                }
                 for files in snapshot.files_by_slot.into_values() {
                     retained.extend(files.into_iter().map(|file| file.blob));
                 }
@@ -1184,13 +1176,11 @@ fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
                 .map_err(|error| format!("remove orphan resource blob failed: {error}"))?;
         }
     }
-    collect_projection_garbage(&root.join("library"), &retained_revisions)
+    remove_projection_mirrors(&root.join("library"))
 }
 
-fn collect_projection_garbage(
-    directory: &Path,
-    retained_revisions: &HashSet<String>,
-) -> Result<(), String> {
+/// Removes the file mirrors earlier versions kept beside each placement's pointer (`revisions/<digest>/files`).
+fn remove_projection_mirrors(directory: &Path) -> Result<(), String> {
     if !directory.exists() {
         return Ok(());
     }
@@ -1204,24 +1194,10 @@ fn collect_projection_garbage(
             continue;
         }
         if path.file_name().and_then(|value| value.to_str()) == Some("revisions") {
-            for revision in fs::read_dir(&path)
-                .map_err(|error| format!("read projection revisions failed: {error}"))?
-            {
-                let revision_path = revision
-                    .map_err(|error| format!("read projection revision failed: {error}"))?
-                    .path();
-                let name = revision_path
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or_default();
-                if revision_path.is_dir() && !retained_revisions.contains(name) {
-                    fs::remove_dir_all(&revision_path).map_err(|error| {
-                        format!("remove obsolete projection revision failed: {error}")
-                    })?;
-                }
-            }
+            fs::remove_dir_all(&path)
+                .map_err(|error| format!("remove projection file mirror failed: {error}"))?;
         } else {
-            collect_projection_garbage(&path, retained_revisions)?;
+            remove_projection_mirrors(&path)?;
         }
     }
     Ok(())
@@ -1414,7 +1390,6 @@ fn commit_resource(
             &projection_root,
             &resource_id,
             &revision,
-            &record.files,
             transaction_id,
         )?;
         let mut index = read_index(root)?;
@@ -1658,41 +1633,23 @@ fn projection_resource_path(root: &Path, descriptor: &Value) -> Result<PathBuf, 
     Ok(path)
 }
 
+/// Points a resource's logical placement at its current revision. The files are read from `blobs` only: the
+/// placement keeps no copy of them (Android forbids the hard links a copy-free mirror would need, so every file was
+/// stored twice).
 fn publish_projection(
     root: &Path,
     projection_root: &Path,
     resource_id: &str,
     revision: &str,
-    files: &[StoredResourceFile],
     transaction_id: &str,
 ) -> Result<(), String> {
-    let digest = revision
-        .strip_prefix("record/")
-        .ok_or_else(|| "resource revision is invalid".to_string())?;
-    let revision_directory = projection_root.join("revisions").join(digest);
-    let revision_root = revision_directory.join("files");
-    if !revision_root.exists() {
-        for file in files {
-            let target = revision_root.join(&file.logical_path);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|error| format!("create projection parent failed: {error}"))?;
-            }
-            let blob = root.join("blobs").join(&file.blob);
-            if fs::hard_link(&blob, &target).is_err() {
-                fs::copy(&blob, &target)
-                    .map_err(|error| format!("copy projection file failed: {error}"))?;
-            }
-        }
-    }
     let pointer = serde_json::to_vec(&serde_json::json!({
         "storageSchema": STORAGE_SCHEMA,
         "resourceId": resource_id,
         "revision": revision,
     }))
     .map_err(|error| format!("serialize projection current pointer failed: {error}"))?;
-    // Reuse existing projection files. Keep an unchanged pointer
-    // instead of publishing the same bytes again for every resource on startup.
+    // Keep an unchanged pointer instead of publishing the same bytes again for every resource on startup.
     let pointer_path = projection_root.join("current.json");
     if fs::read(&pointer_path).is_ok_and(|current| current == pointer) {
         return Ok(());
@@ -2743,4 +2700,29 @@ fn remove_directory_contents(directory: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+
+    #[test]
+    fn removes_file_mirrors_and_keeps_pointers() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let library = std::env::temp_dir().join(format!("garupa-projection-{}-{nanos}", std::process::id()));
+        let placement = library.join("official").join("jp").join("songs").join("001");
+        let mirror = placement.join("revisions").join("abc").join("files").join("bgm.mp3");
+        fs::create_dir_all(mirror.parent().unwrap()).unwrap();
+        fs::write(&mirror, b"audio").unwrap();
+        fs::write(placement.join("current.json"), b"{}").unwrap();
+
+        remove_projection_mirrors(&library).unwrap();
+
+        assert!(!placement.join("revisions").exists());
+        assert!(placement.join("current.json").exists());
+        fs::remove_dir_all(&library).unwrap();
+    }
 }
