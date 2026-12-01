@@ -271,14 +271,6 @@ type ResolvedPlaybackSeSources = {
   longLoop: string | null;
 };
 
-type LoadingProgressState = {
-  visible: boolean;
-  blocking: boolean;
-  percent: number;
-  message: string;
-  logs: string[];
-};
-
 type EditorUndoSnapshot = {
   notes: ChartNote[];
   slideChains: SlideChain[];
@@ -441,14 +433,6 @@ function ChartEditorController() {
     isDragging: boolean;
   } | null>(null);
 
-  const [previewLoadingProgress, setPreviewLoadingProgress] = useState<LoadingProgressState>({
-    visible: false,
-    blocking: false,
-    percent: 0,
-    message: "",
-    logs: [],
-  });
-  const previewLoadingHideTimerRef = useRef<number | null>(null);
 
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
   const [isSkinSettingsOpen, setIsSkinSettingsOpen] = useState(false);
@@ -498,77 +482,6 @@ function ChartEditorController() {
     appLog(tone === "error" ? "error" : "info", "editor.dialog", { tone, message });
     openOverlayDialog({ tone, message }, handlers);
   }, [openOverlayDialog]);
-
-  const clearPreviewLoadingHideTimer = useCallback(() => {
-    if (previewLoadingHideTimerRef.current !== null) {
-      window.clearTimeout(previewLoadingHideTimerRef.current);
-      previewLoadingHideTimerRef.current = null;
-    }
-  }, []);
-
-  const hidePreviewLoadingProgress = useCallback((delayMs = 0) => {
-    clearPreviewLoadingHideTimer();
-    if (delayMs <= 0) {
-      setPreviewLoadingProgress({
-        visible: false,
-        blocking: false,
-        percent: 0,
-        message: "",
-        logs: [],
-      });
-      return;
-    }
-    previewLoadingHideTimerRef.current = window.setTimeout(() => {
-      setPreviewLoadingProgress({
-        visible: false,
-        blocking: false,
-        percent: 0,
-        message: "",
-        logs: [],
-      });
-      previewLoadingHideTimerRef.current = null;
-    }, delayMs);
-  }, [clearPreviewLoadingHideTimer]);
-
-  const startPreviewLoadingProgress = useCallback((message: string) => {
-    clearPreviewLoadingHideTimer();
-    setPreviewLoadingProgress({
-      visible: true,
-      blocking: true,
-      percent: 8,
-      message,
-      logs: [message],
-    });
-  }, [clearPreviewLoadingHideTimer]);
-
-  const updatePreviewLoadingProgress = useCallback((
-    percent: number,
-    message: string,
-    options?: { blocking?: boolean },
-  ) => {
-    setPreviewLoadingProgress((previous) => {
-      const nextLogs =
-        previous.logs.length > 0 && previous.logs[previous.logs.length - 1] === message
-          ? previous.logs
-          : [...previous.logs, message].slice(-2);
-      return {
-        visible: true,
-        blocking: options?.blocking ?? previous.blocking,
-        percent: Math.max(0, Math.min(100, Math.round(percent))),
-        message,
-        logs: nextLogs,
-      };
-    });
-  }, []);
-
-  const completePreviewLoadingProgress = useCallback((message: string, delayMs = 420) => {
-    updatePreviewLoadingProgress(100, message, { blocking: false });
-    hidePreviewLoadingProgress(delayMs);
-  }, [hidePreviewLoadingProgress, updatePreviewLoadingProgress]);
-
-  useEffect(() => () => {
-    clearPreviewLoadingHideTimer();
-  }, [clearPreviewLoadingHideTimer]);
 
   const notesRef = useRef(notes);
   const slideChainsRef = useRef(slideChains);
@@ -5853,9 +5766,6 @@ function ChartEditorController() {
 
   const openStaticRenderWindow = useCallback(async () => {
     appLog("info", "editor.window.request", { kind: "openStaticRenderWindow" });
-    if (previewLoadingProgress.visible) {
-      hidePreviewLoadingProgress();
-    }
     if (!isSkinReady || !isCanvasResourceReady) {
       showDialog("资源未加载，请稍后再试。");
       return;
@@ -5869,7 +5779,6 @@ function ChartEditorController() {
       showDialog("谱面不合法：\n末尾 BPM 不可为负数", "error");
       return;
     }
-    startPreviewLoadingProgress("正在准备预览数据…");
 
     const requestId = `static-render-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const windowLabel = requestId;
@@ -5899,7 +5808,6 @@ function ChartEditorController() {
           }
           clearReadySubscription();
           try {
-            updatePreviewLoadingProgress(82, "正在同步预览数据…");
             await emitTo(
               readyPayload.label,
               STATIC_RENDER_WINDOW_PAYLOAD_EVENT,
@@ -5908,18 +5816,14 @@ function ChartEditorController() {
                 payload: staticRenderPayload,
               },
             );
-            completePreviewLoadingProgress("预览已就绪。");
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            updatePreviewLoadingProgress(100, `预览数据发送失败：${message}`, { blocking: false });
-            hidePreviewLoadingProgress(900);
             releasePreparation?.();
             void renderWindow?.close();
             showDialog(`预览数据发送失败：\n${message}`, "error");
           }
         },
       );
-      updatePreviewLoadingProgress(24, "正在创建预览窗口…");
 
       const locationHref = typeof window !== "undefined"
         ? window.location.href
@@ -5936,7 +5840,6 @@ function ChartEditorController() {
         if (!wrotePayload) {
           throw new Error("移动端预览数据写入失败。");
         }
-        completePreviewLoadingProgress("预览已就绪。");
         window.location.hash = targetUrl.hash;
         return;
       }
@@ -5954,7 +5857,6 @@ function ChartEditorController() {
       });
 
       renderWindow.once("tauri://created", () => {
-        updatePreviewLoadingProgress(58, "预览窗口已创建，等待连接…");
       });
       renderWindow.once("tauri://error", (event) => {
         releasePreparation?.();
@@ -5962,14 +5864,11 @@ function ChartEditorController() {
         const message = event?.payload
           ? JSON.stringify(event.payload)
           : "未知错误";
-        updatePreviewLoadingProgress(100, `预览窗口创建失败：${message}`, { blocking: false });
-        hidePreviewLoadingProgress(900);
         showDialog(`预览创建失败：\n${message}`, "error");
       });
       renderWindow.once("tauri://destroyed", () => {
         releasePreparation?.();
         clearReadySubscription();
-        hidePreviewLoadingProgress();
       });
 
       timeoutId = window.setTimeout(() => {
@@ -5977,8 +5876,6 @@ function ChartEditorController() {
           return;
         }
         clearReadySubscription();
-        updatePreviewLoadingProgress(100, "预览窗口连接超时。", { blocking: false });
-        hidePreviewLoadingProgress(900);
         releasePreparation?.();
         void renderWindow?.close();
         showDialog("预览窗口握手超时，请重试。", "error");
@@ -5986,25 +5883,18 @@ function ChartEditorController() {
     } catch (error) {
       clearReadySubscription();
       const message = error instanceof Error ? error.message : String(error);
-      updatePreviewLoadingProgress(100, `预览启动失败：${message}`, { blocking: false });
-      hidePreviewLoadingProgress(900);
       releasePreparation?.();
       void renderWindow?.close();
       showDialog(`预览启动失败：\n${message}`, "error");
     }
   }, [
     bpmEvents,
-    completePreviewLoadingProgress,
-    hidePreviewLoadingProgress,
     isCanvasResourceReady,
     isSkinReady,
     metadata.bpm,
     metadata.title,
     buildStaticRenderPayload,
     showDialog,
-    startPreviewLoadingProgress,
-    previewLoadingProgress.visible,
-    updatePreviewLoadingProgress,
   ]);
 
   const openSimulatorWindow = useCallback(async (mode: SimulatorModeSelection = SIMULATOR_PRE_ADAPTATION_DEFAULTS,

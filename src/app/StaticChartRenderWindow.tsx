@@ -53,7 +53,8 @@ const MASK_COLOR = "rgba(12, 28, 72, 0.55)";
 
 type StaticPayloadEnvelope = { requestId: string; payload: StaticRenderPayload };
 
-type PreviewLoadingState = { visible: boolean; blocking: boolean; percent: number; message: string; logs: string[] };
+/** The network indicator until the preview is drawn; blocking also locks input. */
+type PreviewLoadingState = { visible: boolean; blocking: boolean };
 
 type HoverLine = { column: number; y: number; time: number; count: number };
 
@@ -120,28 +121,17 @@ export default function StaticChartRenderWindow() {
   const [payload, setPayload] = useState<StaticRenderPayload | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [overlayDialog, setOverlayDialog] = useState<OverlayDialogState | null>(null);
-  const [loading, setLoading] = useState<PreviewLoadingState>({
-    visible: true, blocking: true, percent: 8, message: "正在初始化预览窗口…", logs: ["正在初始化预览窗口…"],
-  });
+  const [loading, setLoading] = useState<PreviewLoadingState>({ visible: true, blocking: true });
   const hideTimer = useRef<number | null>(null);
 
-  const updateLoading = useCallback((percent: number, message: string, blocking?: boolean) => {
-    setLoading(previous => ({
-      visible: true,
-      blocking: blocking ?? previous.blocking,
-      percent: clamp(Math.round(percent), 0, 100),
-      message,
-      logs: previous.logs[previous.logs.length - 1] === message ? previous.logs : [...previous.logs, message].slice(-2),
-    }));
-  }, []);
-  const completeLoading = useCallback((message: string, delayMs = 420) => {
+  const completeLoading = useCallback((delayMs = 420) => {
     if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
-    updateLoading(100, message, false);
+    setLoading({ visible: true, blocking: false });
     hideTimer.current = window.setTimeout(() => {
       hideTimer.current = null;
-      setLoading({ visible: false, blocking: false, percent: 0, message: "", logs: [] });
+      setLoading({ visible: false, blocking: false });
     }, delayMs);
-  }, [updateLoading]);
+  }, []);
   useEffect(() => () => { if (hideTimer.current !== null) window.clearTimeout(hideTimer.current); }, []);
 
   useEffect(() => {
@@ -165,21 +155,17 @@ export default function StaticChartRenderWindow() {
         if (envelope?.requestId === requestId && envelope.payload) {
           setPayload(envelope.payload);
           removeMobileRoutePayload(requestId);
-          updateLoading(60, "正在生成预览画面…");
           return;
         }
       }
       try {
-        updateLoading(22, "正在等待主窗口连接…");
         const currentWindow = getCurrentWebviewWindow();
         unlisten = await currentWindow.listen<StaticPayloadEnvelope>("static-render:payload", event => {
           const envelope = event.payload;
           if (disposed || envelope?.requestId !== requestId || !envelope.payload) return;
           setPayload(envelope.payload);
-          updateLoading(60, "正在生成预览画面…");
         });
         if (disposed) { unlisten(); return; }
-        updateLoading(36, "连接已建立，等待主窗口发送数据…");
         await emit("static-render:ready", { requestId, label: currentWindow.label });
       } catch (error) {
         appLog("error", "static-render.operation.failed", { error });
@@ -190,12 +176,12 @@ export default function StaticChartRenderWindow() {
       disposed = true;
       unlisten?.();
     };
-  }, [isMobileRoute, requestId, updateLoading]);
+  }, [isMobileRoute, requestId]);
 
   const onReady = useCallback(() => {
     appLog("info", "static-render.ready", {});
     present();
-    completeLoading("预览已就绪。");
+    completeLoading();
   }, [completeLoading, present]);
 
   const validPayload = payload !== null && payload.schemaVersion === 3 ? payload : null;
@@ -208,8 +194,7 @@ export default function StaticChartRenderWindow() {
       ? <PreviewStage payload={validPayload} isMobileRoute={isMobileRoute} onReady={onReady} onError={setErrorMessage}
         onDialog={setOverlayDialog} />
       : <div className="static-render-mask" style={{ background: MASK_COLOR }} />}
-    <DownloadProgressModal visible={loading.visible} blocking={loading.blocking} percent={loading.percent}
-      message={loading.message} logs={loading.logs} />
+    <DownloadProgressModal visible={loading.visible} blocking={loading.blocking} />
     <OverlayDialogModal dialog={overlayDialog} onConfirm={() => setOverlayDialog(null)} onCancel={() => setOverlayDialog(null)} />
   </main>;
 }

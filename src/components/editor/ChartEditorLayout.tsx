@@ -2303,9 +2303,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       <DownloadProgressModal
         visible={downloadProgress?.visible === true}
         blocking={downloadProgress?.blocking === true}
-        percent={downloadProgress?.percent ?? 0}
-        message={downloadProgress?.message ?? ""}
-        logs={Array.isArray(downloadProgress?.logs) ? downloadProgress.logs : []}
       />
     </main>
     </OriginalUiSoundProvider>
