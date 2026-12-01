@@ -1384,7 +1384,8 @@ fn build_bestdori_http_client() -> Result<reqwest::Client, String> {
         .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
         .http1_only()
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(45))
+        // Idle, not total: an MV or a song downloads for minutes on a slow link while data keeps arriving.
+        .read_timeout(Duration::from_secs(45))
         .user_agent("GarupaEditor/0.1.0")
         .build()
         .map_err(|error| format!("build http client failed: {error}"))).clone()

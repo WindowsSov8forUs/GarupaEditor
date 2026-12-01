@@ -45,7 +45,8 @@ pub async fn official_music_request(client_version: String, data_version: Option
     url.query_pairs_mut().append_pair("appVersion", &client_version);
     if let Some(value) = data_version { url.query_pairs_mut().append_pair("dataVersion", &value); }
     let client = reqwest::Client::builder().default_headers(headers)
-        .connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(60))
+        // Idle, not total: a master downloads for minutes on a slow link while data keeps arriving.
+        .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
         .build().map_err(|e| e.to_string())?;
     let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), |_, _| {}, background.unwrap_or(false))
         .await.map_err(|e| e.message)?;
