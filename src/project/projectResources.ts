@@ -34,7 +34,8 @@ export async function captureChartProject(manager: ApplicationResourceManager, i
   }
   const body: Omit<ChartProject, "contentHash"> = { format: PROJECT_FORMAT, schemaVersion: 1 as const, semanticsVersion: PROJECT_SEMANTICS_VERSION,
     projectId: draft.projectId, metadata: draft.metadata, chart: draft.chart, media,
-    audioFileName: draft.audioFileName, audioDurationSec: draft.audioDurationSec };
+    audioFileName: draft.audioFileName, audioDurationSec: draft.audioDurationSec,
+    ...(draft.editorMode ? { editorMode: draft.editorMode } : {}) };
   const project: ChartProject = { ...body, contentHash: await projectHash(projectContent(body)) };
   validateProject(project);
   return project;

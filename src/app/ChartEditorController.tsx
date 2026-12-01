@@ -12,7 +12,7 @@ import { useUiViewport } from "../components/useUiViewport";
 import { TRACK_ZONE_WIDTH, trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
-import { projectDraft, type ChartProject, type ChartProjectDraft } from "../project/chartProject";
+import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
 import { captureChartProject, rememberProjectMedia } from "../project/projectResources";
 import { downloadBytes } from "../services/download";
 import { appLog } from "../logging/applicationLogger";
@@ -421,6 +421,8 @@ function ChartEditorController() {
   const canUseSpRhythmMode = canUseSpRhythm(appOptionSettings);
   const isHabahiroEnabled = canUseHabahiro(settings);
   const isExGarupaEnabled = canUseExGarupa(appOptionSettings);
+  /** Editor mode: 基础 (no SP, no ExGarupa), SP 音符 (SP) or ExGarupa (SP and ExGarupa). */
+  const editorMode: ProjectEditorMode = isExGarupaEnabled ? "exgarupa" : canUseSpRhythmMode ? "special" : "basic";
   const [cursorPreview, setCursorPreviewState] = useState<CursorPreviewState | null>(null);
   const [isPlayToolSelected, setIsPlayToolSelected] = useState(false);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
@@ -2517,8 +2519,9 @@ function ChartEditorController() {
 
   const project = useMemo<ChartProjectDraft>(() => ({ projectId, metadata,
     chart: { settings, notes, slideChains, bpmEvents, timingGroups }, mediaRefs: chartMediaResources,
-    audioFileName, audioDurationSec,
-  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, chartMediaResources, audioFileName, audioDurationSec]);
+    audioFileName, audioDurationSec, editorMode,
+  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, chartMediaResources, audioFileName,
+    audioDurationSec, editorMode]);
   const restoreProject = useCallback((loaded: ChartProject) => {
     const draft = projectDraft(loaded);
     // Timing groups are #0 (global) and #1, #2, …; projects from before that scheme are renumbered.
@@ -2532,6 +2535,10 @@ function ChartEditorController() {
     setNotesState(next.chart.notes); setSlideChainsState(next.chart.slideChains);
     setBpmEventsState(next.chart.bpmEvents); setTimingGroupsState(ensureTimingGroups(next.chart.timingGroups));
     setChartMediaResources(next.mediaRefs); setAudioFileName(next.audioFileName); setAudioDurationSec(next.audioDurationSec);
+    // The project opens in the mode it was saved in: its content is that mode's, so nothing regresses.
+    const savedMode = loaded.editorMode;
+    if (savedMode) setAppOptionSettings(previous => normalizeEditorOptionSettings({ ...previous,
+      spRhythmNoteEnabled: savedMode !== "basic", exGarupaEnabled: savedMode === "exgarupa" }));
     clearSelection();
     // The first project restored after the page loaded takes back the history the last page kept for it, when it is
     // that project with the same content (a reload); any other restore starts without history.
@@ -4619,9 +4626,6 @@ function ChartEditorController() {
     timingGroups,
   ]);
 
-  /** Editor mode: 基础 (no SP, no ExGarupa), SP 音符 (SP) or ExGarupa (SP and ExGarupa). */
-  const editorMode: "basic" | "special" | "exgarupa" = isExGarupaEnabled
-    ? "exgarupa" : canUseSpRhythmMode ? "special" : "basic";
   // The SV view and the timing group view are for ExGarupa: leaving it closes them (the latter back to 全部).
   useEffect(() => {
     if (isExGarupaEnabled) return;
