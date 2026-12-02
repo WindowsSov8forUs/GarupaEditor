@@ -6,5 +6,6 @@
 .ui-scale-origin { position: absolute; width: 0; height: 0; transform: scale(var(--ui-scale)); transform-origin: 0 0; }
 .ui-scale-origin.is-centered { left: 50%; top: 50%; }
 .ui-fit-surface { position: relative; width: 100%; min-width: 0; overflow: clip; overflow-clip-margin: 2px; }
+.ui-fit-surface.is-overflow-visible { overflow: visible; }
 .ui-fallback-page { height: 100%; display: grid; place-items: center; padding: var(--ui-safe-top) var(--ui-safe-right) var(--ui-safe-bottom) var(--ui-safe-left); }
 .ui-fallback-content { padding: 20px; max-width: var(--ui-safe-logical-width); max-height: var(--ui-safe-logical-height); overflow: auto; }

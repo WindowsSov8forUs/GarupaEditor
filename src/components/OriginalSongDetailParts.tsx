@@ -532,13 +532,13 @@ function SongProfilePages({ duration, bpm, count, mv, onChangeMv, illustBackgrou
 }
 
 /** Fit an intact source component into its slot, without independently resizing its widgets. */
-function SourcePiece({ model, bindings, fitSlot = false, boundsModel = model }: { model: OriginalPrefabModel; bindings?: OriginalViewBindings; fitSlot?: boolean; boundsModel?: OriginalPrefabModel }) {
+function SourcePiece({ model, bindings, fitSlot = false, boundsModel = model, overflowVisible = false }: { model: OriginalPrefabModel; bindings?: OriginalViewBindings; fitSlot?: boolean; boundsModel?: OriginalPrefabModel; overflowVisible?: boolean }) {
   const rects = [...boundsModel.components.values()].filter(c => boundsModel.isActive(c.node)
     && ["UISprite", "UILabel", "UITexture"].includes(c.kind)).map(c => model.rect(c));
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
   const width = Math.max(...rects.map(r => r.x + r.width)) - x;
   const height = Math.max(...rects.map(r => r.y + r.height)) - y;
-  return <UiFitSurface width={width} height={height} fillSlot={fitSlot}>
+  return <UiFitSurface width={width} height={height} fillSlot={fitSlot} overflowVisible={overflowVisible}>
     <div className="original-prefab-origin" style={{ left: -x, top: -y }}>
       <OriginalPrefabView model={model} bindings={bindings} />
     </div>
@@ -692,11 +692,12 @@ export function SongJacketPicker({ source: url, difficulty, isFullLength, onPick
     369: { mAtlas: { m_FileID: 2, m_PathID: 1883 } },
   } });
   const imageRect = model.rect(image);
-  // Fitted by the frame alone: the FULL label coming and going does not resize the cover.
+  // Fitted by the frame alone: the FULL label coming and going does not resize the cover. The label reaches past the
+  // frame's right edge, so the surface does not clip it.
   const boundsModel = songJacketPickerBounds();
   const content = url ? <img className="song-jacket-image" src={url} alt="歌曲封面" draggable={false} />
     : <span className="song-jacket-picker-empty">{onPick ? "点击上传封面" : "无"}</span>;
-  return <SourcePiece model={model} boundsModel={boundsModel} fitSlot bindings={{ textures: { 279: onPick
+  return <SourcePiece model={model} boundsModel={boundsModel} fitSlot overflowVisible bindings={{ textures: { 279: onPick
     ? <button type="button" className="original-button original-prefab-texture song-jacket-picker"
       aria-label={url ? "更换封面" : "上传封面"} style={{ width: imageRect.width, height: imageRect.height }} onClick={onPick}>
       {content}
