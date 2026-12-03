@@ -16,6 +16,7 @@ const STORAGE_SCHEMA: u32 = 2;
 const WORKSPACE_STORAGE_SCHEMA: u32 = 1;
 const RESOURCE_DIRECTORY: &str = "resources";
 const INDEX_FILE: &str = "index.json";
+const RAW_MEDIA_CHUNK_LIMIT: usize = 8 * 1024 * 1024;
 /// Starts the reconciliation error that lists, comma-separated, the media whose stored file is unavailable.
 /// The editor reads it (WORKSPACE_MEDIA_UNAVAILABLE_PREFIX in resources/contracts.ts).
 const WORKSPACE_MEDIA_UNAVAILABLE_PREFIX: &str = "workspace-media-unavailable:";
@@ -586,24 +587,52 @@ pub fn resource_append_workspace_media_chunk(
     if chunk.is_empty() || chunk.len() > 512 * 1024 {
         return Err("workspace media chunks must contain 1..524288 bytes".to_string());
     }
-    let path = {
-        let runtime = state
-            .runtime
-            .lock()
-            .map_err(|error| format!("lock resource state failed: {error}"))?;
-        runtime
-            .pending_workspace_imports
-            .get(&transaction_id)
-            .map(|pending| pending.path.clone())
-            .ok_or_else(|| "workspace media import transaction is unavailable".to_string())?
+    append_workspace_media(&pending_workspace_import_path(&state, &transaction_id)?, &chunk)
+}
+
+/// The chunk as the request body itself, its transaction named by a header. For webviews whose IPC carries a
+/// binary body (every platform but Android, which uses resource_append_workspace_media_chunk).
+#[tauri::command]
+pub async fn resource_append_workspace_media_bytes(
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(chunk) = request.body() else {
+        return Err("workspace media bytes require a binary body".to_string());
     };
+    if chunk.is_empty() || chunk.len() > RAW_MEDIA_CHUNK_LIMIT {
+        return Err("workspace media byte chunks must contain 1..8388608 bytes".to_string());
+    }
+    let transaction_id = request
+        .headers()
+        .get("x-transaction-id")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "workspace media bytes require a transaction".to_string())?
+        .to_string();
+    let path = pending_workspace_import_path(&state, &transaction_id)?;
+    let chunk = chunk.clone();
+    blocking(move || append_workspace_media(&path, &chunk)).await
+}
+
+fn pending_workspace_import_path(state: &ApplicationResourceState, transaction_id: &str) -> Result<PathBuf, String> {
+    let runtime = state
+        .runtime
+        .lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?;
+    runtime
+        .pending_workspace_imports
+        .get(transaction_id)
+        .map(|pending| pending.path.clone())
+        .ok_or_else(|| "workspace media import transaction is unavailable".to_string())
+}
+
+fn append_workspace_media(path: &Path, chunk: &[u8]) -> Result<(), String> {
     let mut file = fs::OpenOptions::new()
         .append(true)
         .open(path)
         .map_err(|error| format!("open workspace media transaction failed: {error}"))?;
-    file.write_all(&chunk)
-        .map_err(|error| format!("append workspace media chunk failed: {error}"))?;
-    Ok(())
+    file.write_all(chunk)
+        .map_err(|error| format!("append workspace media chunk failed: {error}"))
 }
 
 #[tauri::command]
@@ -619,24 +648,27 @@ fn resource_commit_workspace_media_import_blocking(
     transaction_id: String,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<StoredResourceRecordDto, String> {
-    // Held to the end: the commit reads and rewrites the workspace index, which reconciliation also rewrites.
-    let mut runtime = state
+    let pending = state
         .runtime
         .lock()
-        .map_err(|error| format!("lock resource state failed: {error}"))?;
-    let pending = runtime
+        .map_err(|error| format!("lock resource state failed: {error}"))?
         .pending_workspace_imports
         .remove(&transaction_id)
         .ok_or_else(|| "workspace media import transaction is unavailable".to_string())?;
     let provenance = pending
         .workspace_provenance
         .ok_or_else(|| "workspace media transaction has no provenance".to_string())?;
-    let bytes = fs::read(&pending.path)
-        .map_err(|error| format!("read workspace media transaction failed: {error}"))?;
-    if bytes.is_empty() {
+    // Hashing a whole MV takes a while and touches nothing shared: the transaction is this command's alone now.
+    let integrity = observe_synced_file(&pending.path)?;
+    if integrity.byte_length == 0 {
         return Err("workspace media transaction is empty".to_string());
     }
-    let integrity = observe_bytes(&bytes);
+    // Held from here to the end: the commit reads and rewrites the workspace index, which reconciliation also
+    // rewrites.
+    let _runtime = state
+        .runtime
+        .lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?;
     let resource_id = format!(
         "workspace/current/chart-media/{}/{}",
         pending.purpose,
@@ -654,11 +686,7 @@ fn resource_commit_workspace_media_import_blocking(
         &root,
         &workspace,
         descriptor,
-        vec![ResourceInstallFileInput {
-            logical_path: "workspace-media.bin".to_string(),
-            media_type: pending.media_type,
-            base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
-        }],
+        StagedWorkspaceMedia { path: pending.path.clone(), media_type: pending.media_type, integrity },
         &transaction_id,
     )?;
     if let Some(directory) = pending.path.parent() {
@@ -1004,11 +1032,29 @@ pub fn resource_open_snapshot(
 }
 
 #[tauri::command]
-pub async fn resource_read_snapshot_file(app: tauri::AppHandle, snapshot_id: String, slot: String, logical_path: String) -> Result<String, String> {
+/// The file's bytes as the response body itself: base64 text made the webview decode a whole MV on its main thread.
+pub async fn resource_read_snapshot_file(app: tauri::AppHandle, snapshot_id: String, slot: String, logical_path: String) -> Result<tauri::ipc::Response, String> {
     blocking(move || {
         let state = app.state::<ApplicationResourceState>();
         resource_read_snapshot_file_blocking(app.clone(), snapshot_id, slot, logical_path, state)
     }).await
+}
+
+/// The bytes as the response body. Not on Android: its webview takes every response through an evaluated script,
+/// where binary data is spelled as a number array several times its size; base64 text is the smaller script.
+#[cfg(not(target_os = "android"))]
+fn snapshot_file_response(bytes: Vec<u8>) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(bytes)
+}
+
+#[cfg(target_os = "android")]
+fn snapshot_file_response(bytes: Vec<u8>) -> tauri::ipc::Response {
+    let mut text = String::with_capacity(bytes.len() / 3 * 4 + 6);
+    text.push('"');
+    base64::engine::general_purpose::STANDARD.encode_string(bytes, &mut text);
+    text.push('"');
+    // A JSON string: the base64 alphabet needs no escaping.
+    tauri::ipc::Response::new(text)
 }
 
 fn resource_read_snapshot_file_blocking(
@@ -1017,7 +1063,7 @@ fn resource_read_snapshot_file_blocking(
     slot: String,
     logical_path: String,
     state: tauri::State<'_, ApplicationResourceState>,
-) -> Result<String, String> {
+) -> Result<tauri::ipc::Response, String> {
     let snapshot_id = normalize_snapshot_id(&snapshot_id)?;
     let snapshot = {
         let runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
@@ -1035,7 +1081,7 @@ fn resource_read_snapshot_file_blocking(
         .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
         .ok_or_else(|| "resource snapshot file is unavailable".to_string())?;
     let bytes = read_resource_blob(&root, file)?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    Ok(snapshot_file_response(bytes))
 }
 
 #[tauri::command]
@@ -1292,17 +1338,25 @@ fn remove_projection_mirrors(directory: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Media already written to a file in the transactions directory, with what its content was observed to be.
+struct StagedWorkspaceMedia {
+    path: PathBuf,
+    media_type: String,
+    integrity: ObservedIntegrityDto,
+}
+
+/// Publishes one staged media file as a workspace record. The file is moved into the blob store, not copied.
 fn commit_workspace_resource(
     root: &Path,
     workspace: &Path,
     mut descriptor: Value,
-    files: Vec<ResourceInstallFileInput>,
+    staged: StagedWorkspaceMedia,
     transaction_id: &str,
 ) -> Result<StoredResourceRecord, String> {
     ensure_layout(root)?;
     ensure_workspace_layout(workspace)?;
     let resource_id = descriptor_resource_id(&descriptor)?;
-    if !resource_id.starts_with("workspace/current/chart-media/") || files.is_empty() {
+    if !resource_id.starts_with("workspace/current/chart-media/") || staged.integrity.byte_length == 0 {
         return Err(
             "workspace media transaction requires one current chart-media identity and file"
                 .to_string(),
@@ -1312,32 +1366,15 @@ fn commit_workspace_resource(
     fs::create_dir_all(&transaction)
         .map_err(|error| format!("create workspace transaction failed: {error}"))?;
     let result = (|| {
-        let mut seen = HashSet::new();
-        let mut stored_files = Vec::new();
-        for (index, file) in files.into_iter().enumerate() {
-            let logical_path = normalize_logical_path(&file.logical_path)?;
-            if !seen.insert(logical_path.to_lowercase()) {
-                return Err("duplicate workspace media path".to_string());
-            }
-            let media_type = normalize_media_type(&file.media_type)?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(file.base64_data)
-                .map_err(|error| format!("decode workspace media failed: {error}"))?;
-            if bytes.is_empty() {
-                return Err("workspace media file is empty".to_string());
-            }
-            let integrity = observe_bytes(&bytes);
-            let temp_path = transaction.join(format!("file-{index}"));
-            write_synced(&temp_path, &bytes)?;
-            let blob_path = root.join("blobs").join(&integrity.sha256);
-            publish_resource_blob(&temp_path, &blob_path, &integrity)?;
-            stored_files.push(StoredResourceFile {
-                logical_path,
-                media_type,
-                blob: integrity.sha256.clone(),
-                integrity,
-            });
-        }
+        let media_type = normalize_media_type(&staged.media_type)?;
+        let blob_path = root.join("blobs").join(&staged.integrity.sha256);
+        publish_resource_blob(&staged.path, &blob_path, &staged.integrity)?;
+        let mut stored_files = vec![StoredResourceFile {
+            logical_path: "workspace-media.bin".to_string(),
+            media_type,
+            blob: staged.integrity.sha256.clone(),
+            integrity: staged.integrity,
+        }];
         stored_files.sort_by(|left, right| left.logical_path.cmp(&right.logical_path));
         let revision = record_revision(&resource_id, &stored_files);
         let public_files: Vec<ResourceFileRecordDto> = stored_files
@@ -1643,6 +1680,18 @@ fn blob_matches(path: &Path, expected: &ObservedIntegrityDto) -> bool {
     let mut hasher = Sha256::new();
     std::io::copy(&mut file, &mut hasher).is_ok()
         && format!("{:X}", hasher.finalize()).eq_ignore_ascii_case(&expected.sha256)
+}
+
+/// The length and digest of a file read in pieces (never held whole in memory), flushed to disk on the way.
+fn observe_synced_file(path: &Path) -> Result<ObservedIntegrityDto, String> {
+    // Opened for writing as well: Windows refuses to flush a file through a read-only handle.
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(path)
+        .map_err(|error| format!("read workspace media transaction failed: {error}"))?;
+    let mut hasher = Sha256::new();
+    let byte_length = std::io::copy(&mut file, &mut hasher)
+        .map_err(|error| format!("read workspace media transaction failed: {error}"))?;
+    file.sync_all().map_err(|error| format!("flush workspace media transaction failed: {error}"))?;
+    Ok(ObservedIntegrityDto { byte_length, sha256: format!("{:X}", hasher.finalize()) })
 }
 
 fn observe_bytes(bytes: &[u8]) -> ObservedIntegrityDto {
@@ -2885,10 +2934,13 @@ mod storage_safety_tests {
         let import = |bytes: &[u8], purpose: &str, transaction: &str| {
             let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
             let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
-            commit_workspace_resource(&root, &workspace, descriptor, vec![ResourceInstallFileInput {
-                logical_path: "workspace-media.bin".to_string(), media_type: "image/png".to_string(),
-                base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
-            }], transaction).unwrap();
+            let path = root.join("transactions").join(format!("staged-{transaction}"));
+            write_synced(&path, bytes).unwrap();
+            let integrity = observe_synced_file(&path).unwrap();
+            assert!(integrity == observe_bytes(bytes));
+            commit_workspace_resource(&root, &workspace, descriptor,
+                StagedWorkspaceMedia { path: path.clone(), media_type: "image/png".to_string(), integrity }, transaction).unwrap();
+            assert!(!path.exists());
             id
         };
         let cover = import(b"cover", "cover", "a");

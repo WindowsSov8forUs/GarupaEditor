@@ -16,7 +16,8 @@ mod official_music;
 mod resource_manager;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
 use resource_manager::{
-    resource_abort_workspace_media_import, resource_append_workspace_media_chunk,
+    resource_abort_workspace_media_import, resource_append_workspace_media_bytes,
+    resource_append_workspace_media_chunk,
     resource_begin_workspace_media_import, resource_collect_garbage,
     resource_commit_catalog_snapshot, resource_commit_workspace_media_import,
     resource_create_snapshot, resource_finalize_legacy_media_migration,
@@ -355,7 +356,7 @@ fn persist_bestdori_auth_cache(app: &tauri::AppHandle, snapshot: &BestdoriAuthCa
     // discards as damaged, signing the user out.
     let temp_path = cache_path.with_extension("tmp");
     fs::write(&temp_path, text)
-        .and_then(|()| fs::File::open(&temp_path)?.sync_all())
+        .and_then(|()| fs::OpenOptions::new().write(true).open(&temp_path)?.sync_all())
         .and_then(|()| fs::rename(&temp_path, &cache_path))
         .map_err(|error| format!("write bestdori auth cache failed: {error}"))
 }
@@ -1486,6 +1487,7 @@ pub fn run() {
             resource_install_network_package,
             resource_install_display_image,
             resource_begin_workspace_media_import,
+            resource_append_workspace_media_bytes,
             resource_append_workspace_media_chunk,
             resource_commit_workspace_media_import,
             resource_reconcile_workspace_media,
