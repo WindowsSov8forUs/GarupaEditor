@@ -484,6 +484,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const judgeSkinTypes = bestdoriSkinCatalogOptions?.judge ?? [];
   const catalogResource = (kind: keyof NonNullable<typeof bestdoriSkinCatalogOptions>["resources"], value: string) =>
     bestdoriSkinCatalogOptions?.resources[kind]?.[value] ?? null;
+  /** A category's type change: the chosen type, with the catalog's rip and server for it when it lists one. */
+  const changeSkinType = (kind: Parameters<typeof catalogResource>[0], typeKey: string, ripKey: string, serverKey: string) =>
+    (value: string) => setPendingSkinSelection((current: any) => {
+      const resource = catalogResource(kind, value);
+      return normalizeSkinSelection({
+        ...current,
+        [typeKey]: value,
+        [ripKey]: resource?.id ?? current[ripKey],
+        [serverKey]: resource?.server ?? current[serverKey],
+      });
+    });
   const [pageStack, setPageStack] = useState<PageStack>(HOME_STACK);
   const page = topPage(pageStack);
   // A project always has its audio: the editor, entered without one (none set, or its file unreadable), sends the
@@ -1105,13 +1116,28 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       hide(canvasDirectionalWidenPreviewRef.current);
     };
 
+    // No tool armed: nothing to follow, so no frame loop runs at all.
+    if (!isToolArmed) {
+      hideAll();
+      return;
+    }
+    // The pointer position last drawn. Everything below derives from it and from this effect's dependencies,
+    // so a frame whose position is unchanged has nothing to redo (the note lookups are full scans).
+    let drawn: { x: number; y: number; snappedLane: number | null; snappedBeat: number | null } | null | undefined;
     const tick = () => {
       const livePreview = cursorPreviewRef?.current ?? null;
-      if (!isToolArmed || !livePreview) {
-        hideAll();
+      if (!livePreview) {
+        if (drawn !== null) hideAll();
+        drawn = null;
         rafId = requestAnimationFrame(tick);
         return;
       }
+      if (drawn && drawn.x === livePreview.x && drawn.y === livePreview.y
+        && drawn.snappedLane === livePreview.snappedLane && drawn.snappedBeat === livePreview.snappedBeat) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      drawn = { x: livePreview.x, y: livePreview.y, snappedLane: livePreview.snappedLane, snappedBeat: livePreview.snappedBeat };
 
       if (tool === "bpm" || tool === "sv" || tool === "laneChange") {
         hide(canvasNoteCursorPreviewRef.current);
@@ -1223,14 +1249,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      hide(canvasBpmCursorPreviewRef.current);
-      hide(canvasBpmSnapPreviewRef.current);
-      hide(canvasSvCursorPreviewRef.current);
-      hide(canvasSvSnapPreviewRef.current);
-      hide(canvasNoteCursorPreviewRef.current);
-      hide(canvasNoteSnapPreviewRef.current);
-      hide(canvasNoteReplacePreviewRef.current);
-      hide(canvasDirectionalWidenPreviewRef.current);
+      hideAll();
     };
   }, [
     LANE_WIDTH,
@@ -1301,7 +1320,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     return Boolean(runtime?.isToolArmed && runtime.tool !== "copy" && runtime.tool !== "paste");
   };
   // The hover frame follows the pointer over the board (updateGridHoverFrame), not a button's enter and leave.
-  const handleSharedNoteMouseEnter = useCallback(() => {}, []);
   const updateGridHoverFrame = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     const runtime = noteInteractionRef.current;
     if (!runtime) return;
@@ -1312,7 +1330,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     hoveredNoteIdRef.current = id;
     placeHoverFrame();
   }, [placeHoverFrame]);
-  const handleSharedNoteMouseLeave = useCallback(() => {}, []);
   useLayoutEffect(() => {
     if (hoveredNoteIdRef.current) placeHoverFrame();
   });
@@ -1456,8 +1473,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 height: editorHiddenButtonHeight(LANE_WIDTH, noteVisualScale) }}
               title={`Hidden | Lane ${note.lane} | Beat ${formatBeat(note.beat)}`}
               onMouseDown={handleSharedNoteMouseDown}
-              onMouseEnter={handleSharedNoteMouseEnter}
-              onMouseLeave={handleSharedNoteMouseLeave}
               onClick={handleSharedNoteClick}
               onContextMenu={handleSharedNoteContextMenu}
             >
@@ -1516,8 +1531,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             style={style}
             title={`${spec.label} | Lane ${note.lane} | Beat ${formatBeat(note.beat)}${widthHint}`}
             onMouseDown={handleSharedNoteMouseDown}
-            onMouseEnter={handleSharedNoteMouseEnter}
-            onMouseLeave={handleSharedNoteMouseLeave}
             onClick={handleSharedNoteClick}
             onContextMenu={handleSharedNoteContextMenu}
           >
@@ -1537,8 +1550,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       handleSharedNoteClick,
       handleSharedNoteContextMenu,
       handleSharedNoteMouseDown,
-      handleSharedNoteMouseEnter,
-      handleSharedNoteMouseLeave,
       isDirectionalNoteType,
       isNoteOutsideActiveTimingGroup,
       isSlideBuilding,
@@ -2180,84 +2191,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         catalogStatus={bestdoriCatalogStatus}
         rhythmTypeTitle={isHabahiroEnabled ? "节奏图示样式（幅广）" : "节奏图示样式"}
         rhythmCatalogKind={isHabahiroEnabled ? "habahiroRhythm" : "rhythm"}
-        onRhythmTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const kind = isHabahiroEnabled ? "habahiroRhythm" : "rhythm";
-            const resource = catalogResource(kind, value);
-            return normalizeSkinSelection({
-              ...current,
-              rhythmType: value,
-              rhythmRipName: resource?.id ?? current.rhythmRipName,
-              rhythmServer: resource?.server ?? current.rhythmServer,
-            });
-          })
-        }
-        onDirectionalTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("directional", value);
-            return normalizeSkinSelection({
-              ...current,
-              directionalType: value,
-              directionalRipName: resource?.id ?? current.directionalRipName,
-              directionalServer: resource?.server ?? current.directionalServer,
-            });
-          })
-        }
-        onRhythmSeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("rhythmSe", value);
-            return normalizeSkinSelection({
-              ...current,
-              rhythmSeType: value,
-              rhythmSeRipName: resource?.id ?? current.rhythmSeRipName,
-              rhythmSeServer: resource?.server ?? current.rhythmSeServer,
-            });
-          })
-        }
-        onDirectionalSeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("directionalSe", value);
-            return normalizeSkinSelection({
-              ...current,
-              directionalSeType: value,
-              directionalSeRipName: resource?.id ?? current.directionalSeRipName,
-              directionalSeServer: resource?.server ?? current.directionalSeServer,
-            });
-          })
-        }
-        onBgTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("bg", value);
-            return normalizeSkinSelection({
-              ...current,
-              bgType: value,
-              bgSkinRipName: resource?.id ?? current.bgSkinRipName,
-              bgSkinServer: resource?.server ?? current.bgSkinServer,
-            });
-          })
-        }
-        onFieldTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("field", value);
-            return normalizeSkinSelection({
-              ...current,
-              fieldType: value,
-              fieldSkinRipName: resource?.id ?? current.fieldSkinRipName,
-              fieldSkinServer: resource?.server ?? current.fieldSkinServer,
-            });
-          })
-        }
-        onJudgeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("judge", value);
-            return normalizeSkinSelection({
-              ...current,
-              judgeType: value,
-              judgeSkinRipName: resource?.id ?? current.judgeSkinRipName,
-              judgeSkinServer: resource?.server ?? current.judgeSkinServer,
-            });
-          })
-        }
+        onRhythmTypeChange={changeSkinType(isHabahiroEnabled ? "habahiroRhythm" : "rhythm", "rhythmType", "rhythmRipName", "rhythmServer")}
+        onDirectionalTypeChange={changeSkinType("directional", "directionalType", "directionalRipName", "directionalServer")}
+        onRhythmSeTypeChange={changeSkinType("rhythmSe", "rhythmSeType", "rhythmSeRipName", "rhythmSeServer")}
+        onDirectionalSeTypeChange={changeSkinType("directionalSe", "directionalSeType", "directionalSeRipName", "directionalSeServer")}
+        onBgTypeChange={changeSkinType("bg", "bgType", "bgSkinRipName", "bgSkinServer")}
+        onFieldTypeChange={changeSkinType("field", "fieldType", "fieldSkinRipName", "fieldSkinServer")}
+        onJudgeTypeChange={changeSkinType("judge", "judgeType", "judgeSkinRipName", "judgeSkinServer")}
         // HABAHIRO locks the note skin to the HABAHIRO skin the mode applied.
         rhythmSkinTypes={isHabahiroEnabled ? [pendingSkinSelection.rhythmType] : rhythmSkinTypes}
         directionalSkinTypes={directionalSkinTypes}
@@ -2268,7 +2208,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         judgeSkinTypes={judgeSkinTypes}
         formatTypeLabel={formatTypeLabel}
         isSkinApplying={isSkinApplying}
-        onApplySkinSelection={() => void applyBestdoriSkinSelection(pendingSkinSelection, true)}
+        onApplySkinSelection={() => void applyBestdoriSkinSelection(pendingSkinSelection)}
       />
 
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />

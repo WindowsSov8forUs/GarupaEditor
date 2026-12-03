@@ -3,9 +3,7 @@ import {
   isDirectionalNoteType,
   isRhythmWidthEditableType,
   limitDirectionalWidening,
-  normalizeDirectionalWidth,
-  normalizeRhythmWidth,
-  noteLaneSpanStart,
+  noteLaneBounds,
   type ChartNote,
 } from "../chartCore";
 
@@ -27,17 +25,6 @@ export type SelectionWidthContext = {
 
 /** HABAHIRO caps a rhythm note's width; a Directional is capped only outside HABAHIRO and ExGarupa (directionalUnlimited). */
 const RHYTHM_WIDTH_MAX = 7;
-
-function spanLanes(note: ChartNote, habahiro: boolean): number {
-  if (isDirectionalNoteType(note.type)) return normalizeDirectionalWidth(note.width);
-  return habahiro ? normalizeRhythmWidth(note.width) : 1;
-}
-
-function laneBounds(note: ChartNote, habahiro: boolean): { start: number; end: number } {
-  const span = spanLanes(note, habahiro);
-  const start = noteLaneSpanStart(note.type, note.lane, span);
-  return { start, end: start + span - 1 };
-}
 
 /** The note with its lane span set to [start, end]: a Directional is anchored at its root end, any other note at its
  * centre. */
@@ -89,7 +76,7 @@ export function planSelectionWidthChange(context: SelectionWidthContext, edge: S
   for (const id of selectedNoteIds) {
     const note = byId.get(id);
     if (!note) continue;
-    const bounds = laneBounds(note, habahiro);
+    const bounds = noteLaneBounds(note, habahiro);
     const start = edge === "left" ? bounds.start + delta : bounds.start;
     const end = edge === "right" ? bounds.end + delta : bounds.end;
     if (end < start) return null;
@@ -123,13 +110,13 @@ export function planSelectionWidthChange(context: SelectionWidthContext, edge: S
   const movedIds = new Set(moved.map(note => note.id));
   for (const note of moved) {
     if (note.type === "hidden") continue;
-    const bounds = laneBounds(note, habahiro);
+    const bounds = noteLaneBounds(note, habahiro);
     if (bounds.start < laneMin - 1e-6 || bounds.end > laneMax + 1e-6) return null;
     for (const other of next) {
       if (other.id === note.id || other.type === "hidden" || !approxEq(other.beat, note.beat)) continue;
       // A pair of moved notes is checked once.
       if (movedIds.has(other.id) && other.id < note.id) continue;
-      const otherBounds = laneBounds(other, habahiro);
+      const otherBounds = noteLaneBounds(other, habahiro);
       if (bounds.start <= otherBounds.end && otherBounds.start <= bounds.end) return null;
     }
   }

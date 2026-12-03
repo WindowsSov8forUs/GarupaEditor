@@ -57,14 +57,19 @@ export function flushLogs(): Promise<void> {
   flushing = (async () => {
     while (queue.length) {
       const batch = queue.splice(0, 32);
+      const lost = batch.length + dropped;
       if (dropped) {
         batch.push({ time: new Date().toISOString(), level: "warn", event: "logger.suppressed", session, window: windowRole, context: { count: dropped } });
         dropped = 0;
       }
       try { await invoke("application_log_batch", { entries: batch }); failureReported = false; }
       catch (error) {
-        dropped += batch.length;
+        // The batch is gone; the entries it reported as suppressed stay counted with it, beside any dropped
+        // while the write was pending.
+        dropped += lost;
         if (!failureReported) { originalWarn("文件日志写入失败", error); failureReported = true; }
+        // Whatever is still queued is retried later rather than waiting for the next entry to arrive.
+        if (queue.length && timer === undefined) timer = setTimeout(() => { timer = undefined; void flushLogs(); }, 5000);
         break;
       }
     }

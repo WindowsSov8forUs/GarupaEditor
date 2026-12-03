@@ -2,9 +2,8 @@ import { isGarupaLongSlideShape } from "../chart";
 import {
   approxEq,
   isDirectionalNoteType,
-  normalizeDirectionalWidth,
-  normalizeRhythmWidth,
-  noteLaneSpanStart,
+  noteLaneBounds,
+  noteSpanLanes,
   type ChartNote,
 } from "../chartCore";
 
@@ -29,17 +28,6 @@ export type SelectionMirrorResult<T extends SlideChainLike = SlideChainLike> =
 
 const EPSILON = 1e-6;
 const toFixed6 = (value: number) => Number(value.toFixed(6));
-
-function spanLanes(note: ChartNote, habahiro: boolean): number {
-  if (isDirectionalNoteType(note.type)) return normalizeDirectionalWidth(note.width);
-  return habahiro && note.type !== "hidden" ? normalizeRhythmWidth(note.width) : 1;
-}
-
-function laneBounds(note: ChartNote, habahiro: boolean): { start: number; end: number } {
-  const span = spanLanes(note, habahiro);
-  const start = noteLaneSpanStart(note.type, note.lane, span);
-  return { start, end: start + span - 1 };
-}
 
 /** The mirror tools work on several selected notes, or on selected notes of a Slide that holds Hidden nodes (its
  * Hidden nodes then go with them). */
@@ -99,7 +87,7 @@ function chainShapeValid(chain: SlideChainLike, byId: ReadonlyMap<string, ChartN
     const connection = (note: ChartNote) => ({
       type: isDirectionalNoteType(note.type) ? "Directional" : note.type === "skill" ? "Skill"
         : note.type === "flick" ? "Flick" : note.type === "hidden" ? "Hidden" : "Single",
-      beat: note.beat, lane: note.lane, width: spanLanes(note, context.habahiro),
+      beat: note.beat, lane: note.lane, width: noteSpanLanes(note, context.habahiro),
       ...(isDirectionalNoteType(note.type) ? { direction: note.type === "directional_flick_left" ? "Left" : "Right" } : {}),
     });
     return isGarupaLongSlideShape({ connections: list.map(connection) as never });
@@ -129,10 +117,10 @@ export function mirrorSelection<T extends SlideChainLike>(context: SelectionMirr
   const visible = [...selected].map(id => byId.get(id)!);
   const moving = [...visible, ...[...hiddenNodesWithSelection(context, selected, byId)].map(id => byId.get(id)!)];
   if (axis === "horizontal") {
-    const bounds = visible.map(note => laneBounds(note, habahiro));
+    const bounds = visible.map(note => noteLaneBounds(note, habahiro));
     const sum = Math.min(...bounds.map(bound => bound.start)) + Math.max(...bounds.map(bound => bound.end));
     for (const note of moving) {
-      const bound = laneBounds(note, habahiro);
+      const bound = noteLaneBounds(note, habahiro);
       const start = toFixed6(sum - bound.end), end = toFixed6(sum - bound.start);
       const type = note.type === "directional_flick_left" ? "directional_flick_right"
         : note.type === "directional_flick_right" ? "directional_flick_left" : note.type;
@@ -149,12 +137,12 @@ export function mirrorSelection<T extends SlideChainLike>(context: SelectionMirr
   const nextNotes = notes.map(note => changed.get(note.id) ?? note);
   const nextById = new Map(nextNotes.map(note => [note.id, note] as const));
   for (const note of changed.values()) {
-    const bound = laneBounds(note, habahiro);
+    const bound = noteLaneBounds(note, habahiro);
     if (bound.start < laneMin - EPSILON || bound.end > laneMax + EPSILON) return { ok: false, reason: "out-of-board" };
     if (note.type === "hidden") continue;
     for (const other of nextNotes) {
       if (changed.has(other.id) || other.type === "hidden" || !approxEq(other.beat, note.beat)) continue;
-      const otherBound = laneBounds(other, habahiro);
+      const otherBound = noteLaneBounds(other, habahiro);
       if (bound.start <= otherBound.end + EPSILON && otherBound.start <= bound.end + EPSILON) return { ok: false, reason: "overlap" };
     }
   }

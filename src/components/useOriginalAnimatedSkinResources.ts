@@ -31,7 +31,11 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
     setFailure(undefined);
     let active = true, finished = false, lease: ResourceConsumerLease | null = null;
     const derived = new Set<string>();
+    // Crops still encoding when the resources are released hand their URLs over afterwards; those are revoked
+    // as they arrive.
+    let released = false;
     const release = () => {
+      released = true;
       derived.forEach(url => URL.revokeObjectURL(url)); derived.clear();
       const owner = lease; lease = null;
       if (owner) void owner.release().catch(error => console.error("Animated preview cleanup failed", error));
@@ -39,7 +43,9 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
     const createImageUrl = async (canvas: HTMLCanvasElement): Promise<string> => {
       const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value =>
         value ? resolve(value) : reject(new Error("Preview sprite encoding failed."))));
-      const url = URL.createObjectURL(blob); derived.add(url); return url;
+      const url = URL.createObjectURL(blob);
+      if (released) URL.revokeObjectURL(url); else derived.add(url);
+      return url;
     };
     setResult(null);
     void (async () => {

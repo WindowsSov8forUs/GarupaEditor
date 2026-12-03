@@ -177,6 +177,7 @@ import "../App.css";
 import { type OverlayDialogState } from "../components/OverlayDialogModal";
 import type { StaticRenderPayload } from "./staticRenderTypes";
 import { resolveOriginalPreviewSkin } from "../simulator/public/settings";
+import { SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY } from "../simulator/public/contracts";
 import { buildSimulatorLaunchDescriptor, createSimulatorLaunchRequestId } from "./simulator/buildSimulatorLaunchDescriptor";
 import { chartProjectionError } from "../project/projectChartAdapter";
 import { SIMULATOR_PRE_ADAPTATION_DEFAULTS, type SimulatorModeSelection } from "./simulator/preAdaptationContract";
@@ -2385,7 +2386,6 @@ function ChartEditorController() {
   });
 
   const {
-    applySettingsPatch,
     stepActiveLane,
     stepActiveWidth,
     setActiveDirectionalType,
@@ -3866,11 +3866,10 @@ function ChartEditorController() {
       if (!src) {
         return;
       }
-      if (audioContext) {
-        void playOneShotViaWebAudio(src);
-        return;
+      // A sound whose buffer is still decoding, or failed to decode, plays through its element instead.
+      if (!playOneShotViaWebAudio(src)) {
+        playOneShotViaHtml(src);
       }
-      playOneShotViaHtml(src);
     };
     const resolveNoteHitSe = (note: ChartNote): string | null => {
       if (note.type === "single") {
@@ -4660,7 +4659,7 @@ function ChartEditorController() {
       try {
         const next = buildHabahiroSkinSelection();
         syncingHabahiroSkinRef.current = true;
-        void applyBestdoriSkinSelectionRef.current(next, true)
+        void applyBestdoriSkinSelectionRef.current(next)
           .finally(() => {
             syncingHabahiroSkinRef.current = false;
           });
@@ -4673,7 +4672,7 @@ function ChartEditorController() {
       try {
         const next = buildStandardRhythmSkinSelection();
         syncingHabahiroSkinRef.current = true;
-        void applyBestdoriSkinSelectionRef.current(next, true)
+        void applyBestdoriSkinSelectionRef.current(next)
           .finally(() => {
             syncingHabahiroSkinRef.current = false;
           });
@@ -5841,6 +5840,8 @@ function ChartEditorController() {
           throw new Error("移动端预览数据写入失败。");
         }
         window.location.hash = targetUrl.hash;
+        // The mobile route reads its payload from storage and never announces readiness.
+        clearReadySubscription();
         return;
       }
 
@@ -5856,8 +5857,6 @@ function ChartEditorController() {
         url: targetUrl.toString(),
       });
 
-      renderWindow.once("tauri://created", () => {
-      });
       renderWindow.once("tauri://error", (event) => {
         releasePreparation?.();
         clearReadySubscription();
@@ -5968,19 +5967,27 @@ function ChartEditorController() {
       const requestId = createSimulatorLaunchRequestId();
       activeRequestId = requestId;
       const playbackPreset = WINDOW_SIZE_PRESETS.find((item) => item.id === playbackWindowPresetId)
-        ?? WINDOW_SIZE_PRESETS[0] ?? WINDOW_SIZE_PRESETS[1];
+        ?? WINDOW_SIZE_PRESETS[0];
       const width = Number(playbackPreset?.width ?? 1366);
       const height = Number(playbackPreset?.height ?? 768);
       const targetUrl = new URL(window.location.href);
       targetUrl.hash = `simulator?request=${encodeURIComponent(requestId)}`;
       closedUnlisten = await listen<SimulatorWindowClosedPayload>(SIMULATOR_WINDOW_CLOSED_EVENT, (event) => {
         if (event.payload?.requestId !== requestId) return;
-        exit(event.payload.status === "rejected" ? "failed" : event.payload.reason === "play-again" ? "play-again" : "leave");
+        // A lost graphics context ends a live that did run: the opener stays where it was ("blocked", no
+        // resource-read notice of its own) behind this notice of the cause.
+        const contextLost = event.payload.status === "rejected"
+          && event.payload.capability === SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY;
+        exit(contextLost ? "blocked" : event.payload.status === "rejected" ? "failed"
+          : event.payload.reason === "play-again" ? "play-again" : "leave");
         abandon();
         if (event.payload.status === "rejected") {
           const capability = event.payload.capability ?? "app.simulator.action-unavailable";
           const boundary = event.payload.boundary?.trim() ?? "当前播放器动作不可用，编辑器状态未改变。";
-          if (onExit) appLog("error", "simulator.window.launch-rejected", { capability, boundary });
+          if (contextLost) {
+            appLog("error", "simulator.window.graphics-context-lost", { boundary });
+            showDialog(boundary, "error");
+          } else if (onExit) appLog("error", "simulator.window.launch-rejected", { capability, boundary });
           else showDialog(`播放器未启动：\n${boundary}`, "error");
         }
       });
@@ -6301,7 +6308,6 @@ function ChartEditorController() {
         canDeleteSelection,
         deleteSelectedNotes,
         settings,
-        applySettingsPatch,
         minimapNotes,
         minimapWidth,
         trackZoneShiftX,

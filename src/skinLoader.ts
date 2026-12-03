@@ -525,154 +525,31 @@ export function normalizeSkinSelection(
     judgeSkinServer: unknown;
   }>,
 ): SkinSelection {
-  const rhythmType =
-    typeof input.rhythmType === "string" && input.rhythmType.trim().length > 0
-      ? input.rhythmType.trim()
-      : DEFAULT_SKIN_SELECTION.rhythmType;
-  const directionalType =
-    typeof input.directionalType === "string" && input.directionalType.trim().length > 0
-      ? input.directionalType.trim()
-      : DEFAULT_SKIN_SELECTION.directionalType;
-  const rhythmSeType =
-    typeof input.rhythmSeType === "string" && input.rhythmSeType.trim().length > 0
-      ? input.rhythmSeType.trim()
-      : DEFAULT_SKIN_SELECTION.rhythmSeType;
-  const directionalSeType =
-    typeof input.directionalSeType === "string" && input.directionalSeType.trim().length > 0
-      ? input.directionalSeType.trim()
-      : DEFAULT_SKIN_SELECTION.directionalSeType;
-  const bgType =
-    typeof input.bgType === "string" && input.bgType.trim().length > 0
-      ? input.bgType.trim()
-      : DEFAULT_SKIN_SELECTION.bgType;
-  const fieldType =
-    typeof input.fieldType === "string" && input.fieldType.trim().length > 0
-      ? input.fieldType.trim()
-      : DEFAULT_SKIN_SELECTION.fieldType;
-  const judgeType =
-    typeof input.judgeType === "string" && input.judgeType.trim().length > 0
-      ? input.judgeType.trim()
-      : DEFAULT_SKIN_SELECTION.judgeType;
-
-  const rhythmFallbackRip = RIP_NAME_PATTERN.test(rhythmType) ? rhythmType : DEFAULT_SKIN_SELECTION.rhythmRipName;
-  const directionalFallbackRip = RIP_NAME_PATTERN.test(directionalType) ? directionalType : DEFAULT_SKIN_SELECTION.directionalRipName;
-  const rhythmSeFallbackRip = RIP_NAME_PATTERN.test(rhythmSeType) ? rhythmSeType : DEFAULT_SKIN_SELECTION.rhythmSeRipName;
-  const directionalSeFallbackRip = RIP_NAME_PATTERN.test(directionalSeType) ? directionalSeType : DEFAULT_SKIN_SELECTION.directionalSeRipName;
-  const bgSkinFallbackRip = RIP_NAME_PATTERN.test(bgType) ? bgType : DEFAULT_SKIN_SELECTION.bgSkinRipName;
-  const fieldSkinFallbackRip = RIP_NAME_PATTERN.test(fieldType) ? fieldType : DEFAULT_SKIN_SELECTION.fieldSkinRipName;
-  const judgeSkinFallbackRip = RIP_NAME_PATTERN.test(judgeType) ? judgeType : DEFAULT_SKIN_SELECTION.judgeSkinRipName;
-
-  const rhythmRipName =
-    typeof input.rhythmRipName === "string" &&
-      input.rhythmRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.rhythmRipName.trim())
-      ? input.rhythmRipName.trim()
-      : rhythmFallbackRip;
-  const directionalRipName =
-    typeof input.directionalRipName === "string" &&
-      input.directionalRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.directionalRipName.trim())
-      ? input.directionalRipName.trim()
-      : directionalFallbackRip;
-  const rhythmSeRipName =
-    typeof input.rhythmSeRipName === "string" &&
-      input.rhythmSeRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.rhythmSeRipName.trim())
-      ? input.rhythmSeRipName.trim()
-      : rhythmSeFallbackRip;
-  const directionalSeRipName =
-    typeof input.directionalSeRipName === "string" &&
-      input.directionalSeRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.directionalSeRipName.trim())
-      ? input.directionalSeRipName.trim()
-      : directionalSeFallbackRip;
-  const bgSkinRipName =
-    typeof input.bgSkinRipName === "string" &&
-      input.bgSkinRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.bgSkinRipName.trim())
-      ? input.bgSkinRipName.trim()
-      : bgSkinFallbackRip;
-  const fieldSkinRipName =
-    typeof input.fieldSkinRipName === "string" &&
-      input.fieldSkinRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.fieldSkinRipName.trim())
-      ? input.fieldSkinRipName.trim()
-      : fieldSkinFallbackRip;
-  const judgeSkinRipName =
-    typeof input.judgeSkinRipName === "string" &&
-      input.judgeSkinRipName.trim().length > 0 &&
-      RIP_NAME_PATTERN.test(input.judgeSkinRipName.trim())
-      ? input.judgeSkinRipName.trim()
-      : judgeSkinFallbackRip;
-
-  const rhythmServer = normalizeBestdoriAssetServer(
-    typeof input.rhythmServer === "string"
-      ? input.rhythmServer
-      : null,
-  );
-  const directionalServer = normalizeBestdoriAssetServer(
-    typeof input.directionalServer === "string"
-      ? input.directionalServer
-      : null,
-  );
-  const rhythmSeServer = normalizeBestdoriAssetServer(
-    typeof input.rhythmSeServer === "string"
-      ? input.rhythmSeServer
-      : null,
-  );
-  const directionalSeServer = normalizeBestdoriAssetServer(
-    typeof input.directionalSeServer === "string"
-      ? input.directionalSeServer
-      : null,
-  );
-  const bgSkinServer = normalizeBestdoriAssetServer(
-    typeof input.bgSkinServer === "string"
-      ? input.bgSkinServer
-      : null,
-  );
-  const fieldSkinServer = normalizeBestdoriAssetServer(
-    typeof input.fieldSkinServer === "string"
-      ? input.fieldSkinServer
-      : null,
-  );
-  const judgeSkinServer = normalizeBestdoriAssetServer(
-    typeof input.judgeSkinServer === "string" ? input.judgeSkinServer : DEFAULT_BESTDORI_ASSET_SERVER,
-  );
-
-  return {
-    rhythmType: rhythmRipName,
-    directionalType: directionalRipName,
-    rhythmSeType: rhythmSeRipName,
-    directionalSeType: directionalSeRipName,
-    bgType: bgSkinRipName,
-    fieldType: fieldSkinRipName,
-    judgeType,
-    rhythmRipName,
-    directionalRipName,
-    rhythmSeRipName,
-    directionalSeRipName,
-    bgSkinRipName,
-    fieldSkinRipName,
-    judgeSkinRipName,
-    rhythmServer,
-    directionalServer,
-    rhythmSeServer,
-    directionalSeServer,
-    bgSkinServer,
-    fieldSkinServer,
-    judgeSkinServer,
-  };
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+  const selection = { ...DEFAULT_SKIN_SELECTION };
+  // Each category is a type, the rip it loads and the server holding it. A valid rip wins; otherwise a type
+  // that is itself a rip name; otherwise the default. The type always reports the rip in use.
+  for (const [typeKey, ripKey, serverKey] of SKIN_SELECTION_CATEGORIES) {
+    const type = text(input[typeKey]) ?? DEFAULT_SKIN_SELECTION[typeKey];
+    const rip = text(input[ripKey]);
+    const ripName = rip !== null && RIP_NAME_PATTERN.test(rip)
+      ? rip
+      : RIP_NAME_PATTERN.test(type) ? type : DEFAULT_SKIN_SELECTION[ripKey];
+    const server = input[serverKey];
+    selection[typeKey] = ripName;
+    selection[ripKey] = ripName;
+    selection[serverKey] = normalizeBestdoriAssetServer(typeof server === "string" ? server : null);
+  }
+  return selection;
 }
 
-export function combineSkinAssets<
-  TRhythmSkin extends AnyRhythmSkinAssets,
-  TDirectionalSkin extends DirectionalSkinAssets,
->(
-  rhythm: TRhythmSkin,
-  directional: TDirectionalSkin,
-): SkinAssets<TRhythmSkin, TDirectionalSkin> {
-  return {
-    rhythm,
-    directional,
-  };
-}
+const SKIN_SELECTION_CATEGORIES = [
+  ["rhythmType", "rhythmRipName", "rhythmServer"],
+  ["directionalType", "directionalRipName", "directionalServer"],
+  ["rhythmSeType", "rhythmSeRipName", "rhythmSeServer"],
+  ["directionalSeType", "directionalSeRipName", "directionalSeServer"],
+  ["bgType", "bgSkinRipName", "bgSkinServer"],
+  ["fieldType", "fieldSkinRipName", "fieldSkinServer"],
+  ["judgeType", "judgeSkinRipName", "judgeSkinServer"],
+] as const;

@@ -329,9 +329,6 @@ export function ensureOfficialMusicLibrary(
   pending = run;
   return run;
 }
-export function bootstrapOfficialMusic(manager: ApplicationResourceManager, progress: (ratio: number) => void = () => {}) {
-  return ensureOfficialMusicLibrary(manager, { progress });
-}
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
 /**
@@ -352,6 +349,13 @@ function useCatalogProvider(manager: ApplicationResourceManager, provider: Resou
     install: descriptor => slot.current.install(descriptor),
   }));
 }
+/**
+ * The metadata the catalog install last produced. The manager's one provider slot serves every startup attempt, so
+ * an attempt's refresh may be answered by a later attempt's install; it reads the result here, not from its own
+ * closure, which that install never writes.
+ */
+let lastMetadataInstall: { readonly seq: number; readonly metadata: LibraryMetadata | undefined; readonly failure: string } =
+  { seq: 0, metadata: undefined, failure: "" };
 async function initialize(
   manager: ApplicationResourceManager,
   progress: (ratio: number) => void,
@@ -359,8 +363,6 @@ async function initialize(
 ): Promise<Initialized> {
   let previous: LibraryMetadata | undefined;
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
-  let metadata: LibraryMetadata | undefined;
-  let refreshFailure = "";
   const provider: ResourceCatalogProvider = {
     provider: owner,
     refresh: async () => resourceRejected("catalog-unavailable", "official.startup-only", "Official metadata refresh is owned by startup."),
@@ -368,6 +370,9 @@ async function initialize(
       ? resourceAccepted(undefined) : resourceRejected("invalid-resource-request", "official.incomplete-cache", "Expected one payload."),
     install: async resource => {
       let mediaScan: Promise<OfficialSourceMedia> | undefined;
+      let metadata: LibraryMetadata | undefined;
+      let refreshFailure = "";
+      const publish = () => { lastMetadataInstall = { seq: lastMetadataInstall.seq + 1, metadata, failure: refreshFailure }; };
       try {
         let bytes: Uint8Array, mediaType: string;
         if (resource.ref.id === metadataDescriptor.ref.id) {
@@ -470,6 +475,7 @@ async function initialize(
           const jacketUrls = Object.fromEntries(Object.entries(sourceMedia.jackets).map(([key, values]) => [key, values[0]!.url]));
           metadata = { version: 2, official, masters, indexEtag: indexSource.etag,
             bandsSource: { etag: bandsSource.etag, value: bandsSource.value }, songServers: merged.songServers, difficultyServers: merged.difficultyServers, index, songs, bands, previewUrls, jacketUrls, sourceMedia, capturedAt };
+          publish();
           bytes = new TextEncoder().encode(JSON.stringify(metadata)); mediaType = "application/json";
         } else {
           const blob = await fetchBestdoriFileBlob(resource.source.assetBaseUrl,
@@ -488,6 +494,7 @@ async function initialize(
           try {
             const sourceMedia = await (mediaScan ?? fetchOfficialSourceMedia(cachedSourceMedia(previous)));
             metadata = { ...previous, sourceMedia };
+            publish();
             return resourceAccepted({ descriptor: resource, files: [{ logicalPath: "payload", mediaType: "application/json",
               bytes: new TextEncoder().encode(JSON.stringify(metadata)) }] });
           } catch (repairError) {
@@ -514,10 +521,11 @@ async function initialize(
   }
   /** One network revalidation through the provider; offline falls back to the cache it started from. */
   const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string }> => {
-    metadata = undefined; refreshFailure = "";
+    const before = lastMetadataInstall.seq;
     try {
       accepted(await manager.ensureAvailable(metadataDescriptor.ref, { refresh: true }));
-      return { metadata, error: refreshFailure };
+      const installed = lastMetadataInstall;
+      return installed.seq === before ? { metadata: undefined, error: "" } : { metadata: installed.metadata, error: installed.failure };
     } catch (failure) {
       const error = String(failure);
       appLog("warn", "official.catalog-offline", { error });
@@ -568,6 +576,12 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
   const songs: OfficialSong[] = [];
   const startupTime = Date.now();
   const masterSongs = new Map(metadata.official.master.masterMusicList.entries.map(song => [song.musicId, song]));
+  const specialNoteDifficulties = new Map<number, string[]>();
+  for (const diff of metadata.official.master.masterMusicDifficultyList.entries) {
+    if (!diff.enableSpecialNotes) continue;
+    const list = specialNoteDifficulties.get(diff.musicId);
+    if (list) list.push(diff.difficulty); else specialNoteDifficulties.set(diff.musicId, [diff.difficulty]);
+  }
   const resources = new Map<string, { candidates: NetworkResourceDescriptor[]; slot: string }>();
   const missingJackets: string[] = [];
   for (const [id, info] of Object.entries(metadata.songs)) {
@@ -602,8 +616,8 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
         const video = metadata!.official.master.masterMusicVideo3dMap.entries[String(videoId)];
         return !!video && inPeriod(video.startAt, video.endAt, startupTime);
       }),
-      specialNotes: metadata.official.master.masterMusicDifficultyList.entries.filter(diff => diff.musicId === Number(id) && diff.enableSpecialNotes)
-        .map(diff => diff.difficulty.toUpperCase() as OfficialDifficulty).filter(diff => available.includes(diff)),
+      specialNotes: (specialNoteDifficulties.get(Number(id)) ?? [])
+        .map(difficulty => difficulty.toUpperCase() as OfficialDifficulty).filter(diff => available.includes(diff)),
       artist: officialText(metadata.bands[String(info.bandId)]?.bandName), available, jacketSlot, previewSlot });
   }
   // Jackets and previews are fetched when a page first shows or plays them, not at startup: all of them (some
