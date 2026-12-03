@@ -320,11 +320,6 @@ export function buildGameClearParticleBundle(
   });
 }
 
-export interface GameClearParticleActivation {
-  readonly systemId: string;
-  readonly activateAtSeconds: number;
-}
-
 export interface GameClearParticleLifecycleMutation {
   readonly systemId: string;
   readonly atSeconds: number;
@@ -398,18 +393,6 @@ export function buildGameClearParticleLifecycleSchedule(
   }
   return Object.freeze(mutations.sort((left, right) => left.atSeconds - right.atSeconds ||
     Number(left.active) - Number(right.active) || left.systemId.localeCompare(right.systemId)));
-}
-
-export function buildGameClearParticleActivationSchedule(
-  profile: GameClearRuntimeProfile,
-  clearStatus: 1 | 2 | 3,
-): readonly GameClearParticleActivation[] {
-  const first = new Map<string, number>();
-  for (const mutation of buildGameClearParticleLifecycleSchedule(profile, clearStatus, 0)) {
-    if (mutation.active && !first.has(mutation.systemId)) first.set(mutation.systemId, mutation.atSeconds);
-  }
-  return Object.freeze([...first].map(([systemId, activateAtSeconds]) => Object.freeze({ systemId, activateAtSeconds }))
-    .sort((left, right) => left.activateAtSeconds - right.activateAtSeconds || left.systemId.localeCompare(right.systemId)));
 }
 
 function activeGameClearBranchSystems(

@@ -7,11 +7,7 @@ import { useOriginalFontRevision } from "./useOriginalFontRevision";
 import { originalLabelBaseline, originalLabelFirstBaseline } from "./text/originalLabelMetrics";
 import formProfile from "../data/originalFormProfile.json";
 import "./OriginalFormParts.css";
-
-const caption = ORIGINAL_PREFABS.optionpagecaption!;
 const settingsLayout = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
-const captionToSubtitle = settingsLayout.transform(settingsLayout.components.get(516)!.node).y
-  - settingsLayout.transform(settingsLayout.components.get(561)!.node).y;
 const subtitleRowHeight = Math.max(44, settingsLayout.rect(settingsLayout.components.get(561)!).height);
 /** Height of the OriginalFormSubtitle row, in design px; its bar is centred in it. */
 export const ORIGINAL_FORM_SUBTITLE_HEIGHT = subtitleRowHeight;
@@ -437,43 +433,6 @@ export function OriginalDifficultySelect({ value, onChange, layout, children, av
         </div>
       </div>;
     })}
-  </div>;
-}
-/** Editor content inside the original caption prefab; only the available width is adapted. */
-export function OriginalFormTitle({ text, followedBySubtitle = false }: { text: string; followedBySubtitle?: boolean }) {
-  const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(caption);
-  const sourceBackground = source.components.get(11)!;
-  const background = source.rect(sourceBackground);
-  const sourceLabel = source.components.get(9)!;
-  const sourceLabelRect = source.rect(sourceLabel);
-  const sourceStar = source.components.get(12)!;
-  const inset = sourceLabelRect.x - background.x;
-  const horizontalShift = (background.width - width) / 2;
-  const model = new OriginalPrefabModel(caption, {
-    nodes: {
-      [sourceLabel.node]: { x: source.nodes.get(sourceLabel.node)!.position.x + horizontalShift },
-      [sourceStar.node]: { x: source.nodes.get(sourceStar.node)!.position.x + horizontalShift },
-    },
-    components: {
-      9: { mText: text, mWidth: Math.max(1, width - inset * 2), mMaxLineCount: 1 },
-      11: { mWidth: Math.max(1, width / Math.abs(source.transform(sourceBackground.node).scaleX)) },
-    },
-  });
-  // The label is taller than the painted strip. Reserve its complete authored
-  // widget and effect extent so a scrolling page cannot clip the heading.
-  const bounds = [9, 11, 12].map(id => model.rect(model.components.get(id)!));
-  const effect = sourceLabel.data.mEffectStyle ? Math.abs(sourceLabel.data.mEffectDistance?.y ?? 0) : 0;
-  const top = Math.min(...bounds.map(box => box.y)) - effect;
-  const bottom = Math.max(...bounds.map(box => box.y + box.height)) + effect;
-  const painted = model.rect(model.components.get(11)!);
-  const nextRowTop = painted.y + painted.height / 2 - top + captionToSubtitle - subtitleRowHeight / 2;
-  return <div ref={ref} className="original-form-title" role="heading" aria-level={2} aria-label={text}
-    style={{ height: bottom - top, marginBottom: followedBySubtitle
-      ? `calc(${nextRowTop - (bottom - top)}px - var(--transfer-section-gap))` : undefined }}>
-    {width > 0 && <div className="original-prefab-origin" style={{ left: width / 2, top: -top }}>
-      <OriginalPrefabView model={model} />
-    </div>}
   </div>;
 }
 

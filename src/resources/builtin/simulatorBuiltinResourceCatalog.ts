@@ -341,10 +341,6 @@ export function simulatorBuiltinResourceRef(logicalResource: string): ResourceRe
       );
 }
 
-export function listSimulatorBuiltinDefinitionsForTesting(): readonly SimulatorBuiltinResourceDefinition[] {
-  return DEFINITIONS;
-}
-
 function resource(
   logicalResource: string,
   title: string,

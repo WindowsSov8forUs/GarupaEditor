@@ -7,36 +7,6 @@ import {
 } from "../data/singlePlayScoreGauge";
 import { integrityFailure, ok, type SimulatorResult } from "../result";
 
-export function createNativeScoreGaugeThresholdProfile(input: Readonly<{
-  readonly musicId: number;
-  readonly difficulty: string;
-  readonly scoreC: number;
-  readonly scoreB: number;
-  readonly scoreA: number;
-  readonly scoreS: number;
-  readonly scoreSS: number;
-}>): SimulatorResult<ScoreGaugeThresholdProfile> {
-  const scoreMaximum = Math.trunc(
-    Math.fround(Math.fround(input.scoreSS) * Math.fround(1.111111044883728)),
-  );
-  const profile: ScoreGaugeThresholdProfile = Object.freeze({
-    profileIdentity: `native-score-rank-data:${input.musicId}:${input.difficulty}`,
-    source: Object.freeze({ kind: "native-score-rank-data", musicId: input.musicId, difficulty: input.difficulty }),
-    scoreC: input.scoreC,
-    scoreB: input.scoreB,
-    scoreA: input.scoreA,
-    scoreS: input.scoreS,
-    scoreSS: input.scoreSS,
-    scoreMaximum,
-  });
-  return validThresholdProfile(profile)
-    ? ok(freezeThresholdProfile(profile))
-    : integrityFailure(
-        "score-gauge.invalid-native-score-rank-data",
-        "Native ScoreRankData requires exact music/difficulty identity, ordered UInt32 thresholds and the binary32 1.111111044883728 score maximum without fallback.",
-      );
-}
-
 export class SinglePlayScoreGauge {
   readonly thresholdProfile: ScoreGaugeThresholdProfile;
   readonly scoreMax: number;

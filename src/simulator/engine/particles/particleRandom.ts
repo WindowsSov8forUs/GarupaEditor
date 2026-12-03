@@ -96,24 +96,6 @@ export function particleWordRatio(word: number): number {
   return f32Multiply(Math.fround((word >>> 0) & 0x007fffff), FLOAT32_SCALE);
 }
 
-export function particleRandomValues(
-  state: ParticleRandomStateU32,
-  count: number,
-): {
-  readonly state: ParticleRandomStateU32;
-  readonly values: readonly number[];
-} {
-  if (!Number.isSafeInteger(count) || count < 0) throw new Error("Particle random draw count must be one non-negative safe integer.");
-  let current = state;
-  const values: number[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const step = particleXorshift128(current);
-    current = step.state;
-    values.push(particleWordRatio(step.value));
-  }
-  return Object.freeze({ state: current, values: Object.freeze(values) });
-}
-
 function float32FromUint32(value: number): number {
   const view = new DataView(new ArrayBuffer(4));
   view.setUint32(0, value >>> 0, true);

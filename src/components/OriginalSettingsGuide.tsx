@@ -5,7 +5,6 @@ import { OriginalPrefabModel, ORIGINAL_PREFABS, ORIGINAL_WORDING } from "./origi
 import { useOriginalSettingsGuideResources } from "./useOriginalSettingsGuideResources";
 
 export type OriginalSettingsGuideKey = "sudden" | "timingA" | "timingB";
-export const ORIGINAL_SETTINGS_GUIDE_ROUTES = profile.routes;
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.tutorialslidewindow!);
 const ids = profile.sourceComponents;
 const panel = source.components.get(ids.contentPanel)!;

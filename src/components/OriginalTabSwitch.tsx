@@ -14,8 +14,6 @@ const layout = new OriginalPrefabModel(prefab);
 const base = layout.componentAt(layout.nodeAt("SwitchTab/TabBase").id, "UISprite")!;
 const sourceTabs = [...layout.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
-/** The bar's authored height, in design px. */
-export const ORIGINAL_TAB_SWITCH_HEIGHT = base.data.mHeight as number;
 /** The authored gap between neighbouring tabs (their spacing less their width), in design px. */
 const TAB_GAP = layout.transform(sourceTabs[1]!.node).x - layout.transform(sourceTabs[0]!.node).x
   - (layout.components.get(originalRef(sourceTabs[0]!.data.tabSprite))!.data.mWidth as number);

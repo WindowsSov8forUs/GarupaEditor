@@ -366,14 +366,6 @@ export function listApplicationBuiltinImages(): readonly { slot: ApplicationReso
     .map(({ slot, url }) => ({ slot, url }));
 }
 
-export function listBuiltinDefinitionsForTesting(): readonly Readonly<{
-  slot: ApplicationResourceSlot;
-  id: string;
-  path: string;
-}>[] {
-  return Object.freeze(DEFINITIONS.map(({ slot, id, path }) => Object.freeze({ slot, id, path })));
-}
-
 function icon(
   slot: ApplicationResourceSlot,
   id: string,

@@ -2905,19 +2905,7 @@ export class NoteMultipleDirectionalVisual extends NoteFrontBase {
   }
 }
 
-export class NoteFlickAfter extends NoteAfterBase {}
-
-export class NoteDirectionalFlickAfter extends NoteAfterBase {}
-
-export class NoteMultipleDirectionalFlickAfter extends NoteAfterBase {}
-
 export class NoteSlideAfter extends NoteAfterBase {}
-
-export class NoteSlideFlickAfter extends NoteAfterBase {}
-
-export class NoteSlideDirectionalFlickAfter extends NoteAfterBase {}
-
-export class NoteSlideMultipleDirectionalFlickAfter extends NoteAfterBase {}
 
 export class LongAfterRuntime {
   private judgedValue = false;

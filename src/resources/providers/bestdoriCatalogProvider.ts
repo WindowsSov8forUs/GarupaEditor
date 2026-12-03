@@ -79,15 +79,6 @@ export function createBestdoriNetworkMediaDescriptor(input: {
   }));
 }
 
-export function createBestdoriNetworkResourceRef(
-  server: BestdoriAssetServer,
-  family: BestdoriAssetFamily,
-  nativeId: string,
-): ResourceResult<NetworkResourceDescriptor["ref"]> {
-  const reference = createResourceRef(`bestdori/${server}/${packageLogicalPath(family, nativeId)}`);
-  return reference.status === "rejected" ? reference : resourceAccepted(reference.value);
-}
-
 export function bestdoriNoteskinSampleNativeId(nativeId: string): string {
   return nativeId === "habahiro" ? "habahiro_sample" : `${nativeId}sample`;
 }

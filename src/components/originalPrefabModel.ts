@@ -35,7 +35,6 @@ export function originalUiText(value: string): string {
   const text = value.replace(/\\n/g, "\n");
   return ambiguousLiterals.has(text) ? text : localizedLiterals.get(text) ?? text;
 }
-export const ORIGINAL_UI_SOURCE = profile.reverseCommit;
 export const originalRef = (value: unknown): number =>
   value !== null && typeof value === "object" ? Number((value as OriginalData).m_PathID ?? 0) : 0;
 

@@ -9,12 +9,6 @@ export interface MultiRangeSourceIdentity {
 
 const sourceIdentityByNote = new WeakMap<NoteInformation, MultiRangeSourceIdentity>();
 
-export function getMultiRangeSourceIdentity(
-  note: NoteInformation,
-): MultiRangeSourceIdentity {
-  return sourceIdentityByNote.get(note) ?? { ccNums: [], afterCcNums: [] };
-}
-
 export function registerMultiRangeSourceIdentity(
   note: NoteInformation,
   identity: MultiRangeSourceIdentity,
