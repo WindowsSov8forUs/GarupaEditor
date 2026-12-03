@@ -1,3 +1,4 @@
+import { lowerBasename } from "../skin/lowerBasename";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -17,9 +18,8 @@ export interface OriginalSkinPreviewResources extends Samples {
   judge: OriginalPreviewSprite | null;
 }
 const EMPTY_SAMPLES: Samples = Object.freeze({ note: Object.freeze({}), directional: Object.freeze({}) });
-const basename = (path: string) => path.split("\\").join("/").split("/").pop()!.toLowerCase();
 async function image(lease: ResourceConsumerLease, slot: string, name: string): Promise<string> {
-  const files = lease.listFiles(slot).filter(file => basename(file.logicalPath) === name);
+  const files = lease.listFiles(slot).filter(file => lowerBasename(file.logicalPath) === name);
   if (files.length !== 1) throw new Error(`SkinPreview requires one ${slot}/${name}; found ${files.length}.`);
   return lease.openObjectUrl(slot, files[0]!.logicalPath);
 }

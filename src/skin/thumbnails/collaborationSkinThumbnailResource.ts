@@ -1,3 +1,4 @@
+import { lowerBasename } from "../lowerBasename";
 import { startOperation } from "../../logging/applicationLogger";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { originalSkinResourceRef } from "../../resources/originalSkinResourceRef";
@@ -6,7 +7,6 @@ import { generateCollaborationSkinThumbnail } from "./generateCollaborationSkinT
 
 type Skin = { readonly notesBundleName: string | null; readonly laneBundleName: string | null };
 const pending = new WeakMap<ApplicationResourceManager, Map<string, Promise<Blob>>>();
-const basename = (path: string) => path.replace(/\\/g, "/").split("/").pop()!.toLowerCase();
 
 export function collaborationThumbnailSources(skin: Skin) {
   const noteName = skin.notesBundleName ?? "skin00", fieldName = skin.laneBundleName ?? "skin00";
@@ -44,7 +44,7 @@ async function load(manager: ApplicationResourceManager, source: ReturnType<type
     if (cached.status === "rejected") throw new Error(cached.failure.boundary);
     if (cached.value) return new Blob([new Uint8Array(cached.value)], { type: "image/png" });
     const readFieldImage = async (name: string) => {
-      const file = lease.listFiles("field").find(file => basename(file.logicalPath) === name);
+      const file = lease.listFiles("field").find(file => lowerBasename(file.logicalPath) === name);
       if (!file) throw new Error(`Missing field texture: ${name}`);
       return new Blob([new Uint8Array(await lease.readBytes("field", file.logicalPath))], { type: "image/png" });
     };

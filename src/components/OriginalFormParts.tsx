@@ -300,14 +300,18 @@ export function OriginalFormInput({ multiline = false, rows = 6, className = "",
 }
 
 /** SubTitle/base is a separate source component, not an OptionPageCaption. */
-export function OriginalFormSubtitle({ text }: { text: string }) {
-  const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
+// The subtitle's subtree, cut out once: only the text and width differ between renders.
+const subtitlePrefab = (() => {
+  const source = settingsLayout;
   const root = source.nodeAt("HiSpeed/SubTitle");
   const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, root.id))
     .map(node => node.id === root.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-  const prefab = { ...source.prefab, nodes,
+  return { ...source.prefab, nodes,
     components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+})();
+export function OriginalFormSubtitle({ text }: { text: string }) {
+  const { ref, width } = useFormWidth();
+  const prefab = subtitlePrefab;
   const local = new OriginalPrefabModel(prefab), background = local.components.get(561)!;
   const rect = local.rect(background), label = local.components.get(574)!;
   const inset = local.rect(label).x - rect.x;
@@ -372,9 +376,10 @@ export function OriginalCaptionField({ caption, ...props }: { caption: string } 
   </div>;
 }
 
+const noteSource = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
 export function OriginalFormNote({ text, lines }: { text: string; lines?: number }) {
   const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
+  const source = noteSource;
   const label = source.components.get(351)!, node = source.nodes.get(label.node)!;
   const height = lines === undefined ? label.data.mHeight
     : lines * (label.data.mFontSize + label.data.mSpacingY);
@@ -392,7 +397,7 @@ export function OriginalFormNote({ text, lines }: { text: string; lines?: number
  */
 export function OriginalFormMessage({ text, lines = 1 }: { text: string; lines?: number }) {
   const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.selectablecommondialog!);
+  const source = buttonSource;
   const label = source.componentAt(source.nodeAt("Window/ContentsText").id, "UILabel")!, node = source.nodes.get(label.node)!;
   const height = lines * (label.data.mFontSize + label.data.mSpacingY);
   const model = new OriginalPrefabModel({ resource: source.prefab.resource,

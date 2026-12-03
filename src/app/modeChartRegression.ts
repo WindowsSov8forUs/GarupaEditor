@@ -8,6 +8,7 @@ import {
   type ChartSvEvent,
   type ChartTimingGroupMap,
   type EditorOptionSettings,
+  isDirectionalNoteType,
 } from "../chartCore";
 import type { SlideChain } from "./editorHelpers";
 
@@ -25,12 +26,8 @@ function normalizeNoteWidth(value: unknown): number {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : 1;
 }
 
-function isDirectionalType(type: ChartNote["type"]): boolean {
-  return type === "directional_flick_left" || type === "directional_flick_right";
-}
-
 function degradeDirectionalToFlick(note: ChartNote): ChartNote {
-  if (!isDirectionalType(note.type)) {
+  if (!isDirectionalNoteType(note.type)) {
     return {
       ...note,
       width: normalizeNoteWidth(note.width),
@@ -71,7 +68,7 @@ export function normalizeSlideNodeForMode(
     return note;
   }
 
-  if (role === "head" && (note.type === "flick" || isDirectionalType(note.type))) {
+  if (role === "head" && (note.type === "flick" || isDirectionalNoteType(note.type))) {
     return {
       ...note,
       type: "single",
@@ -98,7 +95,7 @@ export function normalizeSlideNodeForMode(
 /** SP features: directional flicks and hidden slide nodes. */
 export function isChartUsingSpRhythm(input: ChartStateLike): boolean {
   return input.notes.some(
-    (note) => isDirectionalType(note.type) || note.type === "hidden",
+    (note) => isDirectionalNoteType(note.type) || note.type === "hidden",
   );
 }
 
@@ -130,7 +127,7 @@ function slideChainUsesExGarupa(chain: SlideChain, noteById: Map<string, ChartNo
     return true;
   }
   const head = notes[firstVisibleIndex];
-  if (head && (head.type === "flick" || isDirectionalType(head.type))) {
+  if (head && (head.type === "flick" || isDirectionalNoteType(head.type))) {
     return true;
   }
   const middleNotes = notes.slice(firstVisibleIndex + 1, lastVisibleIndex);
@@ -177,7 +174,7 @@ export function isChartUsingExGarupa(input: ChartStateLike): boolean {
 
 export function isChartUsingHabahiro(input: ChartStateLike): boolean {
   return input.notes.some(
-    (note) => !isDirectionalType(note.type) && normalizeNoteWidth(note.width) > 1,
+    (note) => !isDirectionalNoteType(note.type) && normalizeNoteWidth(note.width) > 1,
   );
 }
 
@@ -204,7 +201,7 @@ export function regressChartWithoutSpRhythm(input: ChartStateLike): ChartStateLi
 }
 
 function regressExGarupaHead(note: ChartNote): ChartNote {
-  if (note.type === "flick" || isDirectionalType(note.type)) {
+  if (note.type === "flick" || isDirectionalNoteType(note.type)) {
     return { ...note, type: "single", width: normalizeNoteWidth(note.width), timingGroup: undefined };
   }
   return { ...note, timingGroup: undefined };
@@ -300,7 +297,7 @@ export function regressChartWithoutExGarupa(input: ChartStateLike): ChartStateLi
  */
 export function regressChartWithoutHabahiro(input: ChartStateLike): ChartStateLike {
   const nextNotes = input.notes.map((note) => {
-    if (isDirectionalType(note.type)) {
+    if (isDirectionalNoteType(note.type)) {
       return {
         ...note,
         width: normalizeNoteWidth(note.width),

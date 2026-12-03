@@ -40,7 +40,6 @@ import { LiveInProgressCover, type LiveInProgressSong } from "../LiveInProgressC
 import { downloadActivity } from "../../services/downloadActivity";
 import { SAMPLE_START_GAME_FADE_SECONDS, useMusicPreview } from "../useMusicPreview";
 import type { MusicPreviewRequest } from "../musicSelectionData";
-import songDetailSource from "../../data/originalSongDetailProfile.json";
 import { songHasSpecialNotes } from "../songNoteStatistics";
 import { SIMULATOR_PRE_ADAPTATION_DEFAULTS, type SimulatorModeSelection } from "../../app/simulator/preAdaptationContract";
 import type { SimulatorWindowExit } from "../../app/simulator/transportContracts";
@@ -1613,7 +1612,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           .map(entry => pageSwitchKey(entry, appOptionSettings.musicSelectionSource))}
         pageId={page}
         section={page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
-        title={page === "live" ? songDetailSource.wording[preparationMode.sessionMode === "rehearsal"
+        title={page === "live" ? profile.wording[preparationMode.sessionMode === "rehearsal"
           ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"] : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         onBack={() => {

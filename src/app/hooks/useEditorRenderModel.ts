@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { noteLaneSpanStart, type ChartNote } from "../../chartCore";
+import { isDirectionalNoteType, noteLaneSpanStart, type ChartNote } from "../../chartCore";
 import { slideSegmentId, slideSegmentRanges } from "../slideSegments";
 
 type RenderTimingSegment = {
@@ -72,10 +72,6 @@ type RenderNoteSpriteItem = {
   spanLanes: number;
 };
 
-function isDirectionalType(type: ChartNote["type"]): boolean {
-  return type === "directional_flick_left" || type === "directional_flick_right";
-}
-
 /**
  * The sync lines between notes at the same beat, placed by `beatToY` (or `getNoteDisplayY`) and `laneToColumn`.
  * The hook below keeps it memoized; the static preview calls it with its own (seconds) axis.
@@ -110,7 +106,7 @@ export function buildSimultaneousSegments(params: any): RenderSimultaneousSegmen
       const startLane = noteLaneSpanStart(note.type, placement.lane, spanLanes);
       const endLane = startLane + spanLanes - 1;
       // A note's sync line ends at its centre; a Directional's at the centre of its lane nearest the other note.
-      const directional = isDirectionalType(note.type);
+      const directional = isDirectionalNoteType(note.type);
       const centerX = (laneToColumn(startLane) + spanLanes / 2) * LANE_WIDTH;
       const leftX = directional ? ((laneToColumn(startLane) + 0.5) * LANE_WIDTH) : centerX;
       const rightX = directional ? ((laneToColumn(endLane) + 0.5) * LANE_WIDTH) : centerX;
@@ -225,7 +221,7 @@ export function buildConnectionSegments(params: any): RenderConnectionSegment[] 
     }
     const chainNodeAnchors = chainNotes.map((note: ChartNote) => {
       const placement = getRenderedNotePlacement(note);
-      const spanLanes = isDirectionalType(note.type)
+      const spanLanes = isDirectionalNoteType(note.type)
         ? 1
         : Math.max(1, getNoteSpanLanes(note));
       const incomingAnchorLane = getSlideAnchorLane(
@@ -241,7 +237,7 @@ export function buildConnectionSegments(params: any): RenderConnectionSegment[] 
         outgoingX: (laneToColumn(outgoingAnchorLane) + 0.5) * LANE_WIDTH,
         y: getNoteDisplayY?.(note, placement.beat) ?? beatToY(placement.beat),
         spanLanes,
-        directional: isDirectionalType(note.type),
+        directional: isDirectionalNoteType(note.type),
       };
     });
 

@@ -147,7 +147,7 @@ export function OriginalSpecialSkinSelectDialog({ kind, initial, equipped, open,
     nodes: { [list.nodeAt("List/EmptyMessage").id]: { active: false } },
     components: { 53: { mText: "设置期间限定演出皮肤" },
       52: { mText: specialSkinWording("dialog_button_ok") } },
-  }), [kind]);
+  }), []);
   const selected = choices.find(row => `${row.kind}:${row.selectionId}` === choice);
   const confirm = () => {
     if (!selected || busy) return;

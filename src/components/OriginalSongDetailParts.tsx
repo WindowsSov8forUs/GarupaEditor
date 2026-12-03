@@ -15,6 +15,9 @@ import { ORIGINAL_MARQUEE, ORIGINAL_MARQUEE_MASK, useOriginalMarquee } from "./O
 const prefabs = source.prefabs as unknown as Record<keyof typeof source.prefabs, OriginalPrefab>;
 
 const profileMaskModel = new OriginalPrefabModel(prefabs.profilePageMask);
+// Unmodified models the components below read their source measurements from.
+const jacketSource = new OriginalPrefabModel(prefabs.jacket);
+const mvHeaderSource = new OriginalPrefabModel(prefabs.profileMvHeader);
 const profilePanel = profileMaskModel.components.get(745)!;
 const profileMask = profilePanel.data;
 const maskWidth = profileMask.mClipRange.z, maskHeight = profileMask.mClipRange.w;
@@ -308,7 +311,7 @@ function songJacketBoundsModel(withChangeButton: boolean) {
 export function SongJacket({ source: url, charter, difficulty, isFullLength = false, onChangeCover }: {
   source: string | null; charter: string; difficulty: ChartMetadata["difficulty"]; isFullLength?: boolean; onChangeCover?(): void;
 }) {
-  const original = new OriginalPrefabModel(prefabs.jacket);
+  const original = jacketSource;
   const caption = original.components.get(264)!;
   const value = original.components.get(270)!;
   const badge = original.components.get(373)!;
@@ -431,7 +434,7 @@ export function SongJacketPicker({ source: url, difficulty, isFullLength, onPick
   /** Without it the cover is only shown (歌曲信息), "无" when there is none. */
   onPick?(): void;
 }) {
-  const original = new OriginalPrefabModel(prefabs.jacket);
+  const original = jacketSource;
   const frame = original.components.get(313)!;
   const image = original.components.get(279)!;
   // The frame's top stays 4 above the image; its bottom is as far below it.
@@ -551,7 +554,7 @@ const TITLE_FIELD_RAISE = 6;
 export function ProfileSmallButton({ text, label, width, x, y, on = false, onClick }: {
   text: string; label: string; width: number; x: number; y: number; on?: boolean; onClick(): void;
 }) {
-  const source = new OriginalPrefabModel(prefabs.profileMvHeader);
+  const source = mvHeaderSource;
   const sprite = source.components.get(849)!, collider = source.components.get(644)!, caption = source.components.get(964)!;
   const extraHit = collider.data.m_Size.x - sprite.data.mWidth, extraLabel = caption.data.mWidth - sprite.data.mWidth;
   const spriteName = on ? "button_pink" : "button_gray";
@@ -658,7 +661,7 @@ export function SongProfileEditor({ width, title, artist, isFullLength, difficul
   editPages?: readonly SongProfileEditPage[];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const inputs = new OriginalPrefabModel(prefabs.profileInformation);
+  const inputs = profileInformationModel;
   // The name's field as the detail's name row: 44 high, 28 text.
   const nameInputs = new OriginalPrefabModel(prefabs.profileInformation, { components: {
     662: { mHeight: TITLE_ROW_HEIGHT }, 657: { mFontSize: TITLE_FONT, mHeight: TITLE_ROW_HEIGHT },

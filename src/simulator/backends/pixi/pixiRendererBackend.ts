@@ -4371,7 +4371,6 @@ function ensureScoreHighRankSprites(
   }
   visual.animationLayer.visible = true;
   if (visual.scoreHighRankSprites.length > 0) return;
-  visual.animationLayer.visible = true;
   visual.scoreHighRankGeneration += 1;
   const componentOwners = new Map<string, Container>();
   for (const node of animation.nodes) {

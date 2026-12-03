@@ -1,3 +1,4 @@
+import { lowerBasename } from "../skin/lowerBasename";
 import type { ResourceConsumerLease } from "../resources/contracts";
 import { appLog } from "../logging/applicationLogger";
 import { extractNamedSprites, parseBundleJsonOrThrow, parseSpritesJsonOrThrow } from "../noteSkinAssetTool";
@@ -10,7 +11,6 @@ export interface OriginalPreviewSprite {
   readonly pivotX: number;
   readonly pivotY: number;
 }
-const basename = (value: string) => value.replace(/\\/g, "/").split("/").pop()!.toLowerCase();
 
 /** Use the same sprite decoder as live/editor skins; PNG dimensions alone are not world geometry. */
 export async function readOriginalPreviewSprites(lease: ResourceConsumerLease, slot: string, identity: string,
@@ -18,13 +18,13 @@ export async function readOriginalPreviewSprites(lease: ResourceConsumerLease, s
   names: ReadonlySet<string>): Promise<ReadonlyMap<string, OriginalPreviewSprite>> {
   const files = lease.listFiles(slot), urls: Record<string, string> = {};
   for (const file of files) {
-    const name = basename(file.logicalPath);
+    const name = lowerBasename(file.logicalPath);
     if (!name.endsWith(".png")) continue;
     if (name in urls) throw new Error(`Ambiguous preview asset ${slot}/${name}.`);
     urls[name] = await lease.openObjectUrl(slot, file.logicalPath);
   }
   const text = async (suffix: string) => {
-    const matches = files.filter(file => basename(file.logicalPath).endsWith(suffix));
+    const matches = files.filter(file => lowerBasename(file.logicalPath).endsWith(suffix));
     if (matches.length !== 1) {
       appLog("error", "skin.preview.metadata-invalid", { slot, identity, suffix, count: matches.length,
         files: files.map(file => file.logicalPath) });

@@ -1705,6 +1705,7 @@ function ChartEditorController() {
       }
       const overlappedExistingNoteIds = new Set<string>();
       const pastedNotes: ChartNote[] = [];
+      const pastedNotesByPosition = new Map<string, ChartNote[]>();
 
       for (const source of copiedChartPayload.notes) {
         const normalized = normalizeNote(
@@ -1727,16 +1728,9 @@ function ChartEditorController() {
           continue;
         }
         const positionKey = notePositionKey(normalized.lane, normalized.beat);
-        if (normalized.type !== "hidden") {
-          const hasOverlappedPastedNote = pastedNotes.some(
-            (note) =>
-              note.type !== "hidden" &&
-              notePositionKey(note.lane, note.beat) === positionKey &&
-              shouldPasteNoteOverlap(note, normalized),
-          );
-          if (hasOverlappedPastedNote) {
-            continue;
-          }
+        const pastedAtPosition = pastedNotesByPosition.get(positionKey);
+        if (pastedAtPosition?.some((note) => shouldPasteNoteOverlap(note, normalized))) {
+          continue;
         }
         const overlappedExistingNotes = existingNotesByPosition.get(positionKey) ?? [];
         for (const existingNote of overlappedExistingNotes) {
@@ -1746,6 +1740,8 @@ function ChartEditorController() {
         }
         sourceToPastedId.set(source.id, normalized.id);
         pastedNotes.push(normalized);
+        if (pastedAtPosition) pastedAtPosition.push(normalized);
+        else pastedNotesByPosition.set(positionKey, [normalized]);
       }
 
       const pastedNoteMap = new Map(pastedNotes.map((note) => [note.id, note] as const));

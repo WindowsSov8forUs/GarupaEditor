@@ -533,22 +533,6 @@ export class DeterministicParticleSimulation {
     for (const [identity, record] of staged) this.definitions.set(identity, record);
   }
 
-  particleEmitterOrigin(particleId: string): readonly [number, number, number] {
-    for (const owner of this.owners.values()) {
-      for (const runtime of owner.systems.values()) {
-        const particle = runtime.particles.find((candidate) => candidate.particleId === particleId);
-        if (particle !== undefined) return Object.freeze([...particle.emitterOrigin] as const);
-      }
-    }
-    throw fault("particle.simulation.particle-origin-missing", "A rendered particle must retain the emitter Transform origin captured at birth.");
-  }
-
-  currentSystemDefinition(systemId: string): ParticleSystemDefinition {
-    const record = this.definitions.get(systemId);
-    if (record === undefined) throw fault("particle.simulation.system-definition-missing", "A rendered particle must retain its prepared system definition.");
-    return record.definition;
-  }
-
   deactivateRootSystems(ownerKey: string, systemIds: readonly string[]): void {
     const owner = this.owners.get(ownerKey);
     if (owner === undefined || !Array.isArray(systemIds) || systemIds.some((identity) => !owner.systems.has(identity))) {

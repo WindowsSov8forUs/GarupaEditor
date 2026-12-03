@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { sanitizeFileName } from "../chartCore";
+import { clamp, sanitizeFileName } from "../chartCore";
 import { DownloadProgressModal } from "../components/DownloadProgressModal";
 import { EditorSquareTool } from "../components/editor/EditorControlColumn";
 import { loadPreviewLaneImage, unprojectFieldRows } from "../components/editor/previewLaneStrip";
@@ -61,9 +61,6 @@ type HoverLine = { column: number; y: number; time: number; count: number };
 /** A pending zoom's anchor: the time under the pointer, where in its column's lanes it was and the pointer's x. */
 type ZoomAnchor = { time: number; lanes: number; viewX: number };
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 function parseStaticRenderRouteParams(): { requestId: string; isMobileRoute: boolean } {
   const hash = window.location.hash ?? "";

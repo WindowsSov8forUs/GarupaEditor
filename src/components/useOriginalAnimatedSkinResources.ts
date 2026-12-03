@@ -1,3 +1,4 @@
+import { lowerBasename } from "../skin/lowerBasename";
 import { usePreparationPending } from "./PagePreparation";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +18,6 @@ export interface OriginalAnimatedSkinResources {
   readonly flickAnimations: OriginalPreviewFlickAnimations;
   readonly slideAmong: OriginalPreviewSprite | null;
 }
-const basename = (value: string) => value.replace(/\\/g, "/").split("/").pop()!.toLowerCase();
 
 export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRecipe,
   onError?: (message: string) => void, includeSlideAmong = false): OriginalAnimatedSkinResources | null {
@@ -68,7 +68,7 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
       if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
       lease = acquired.value;
       if (!active) return;
-      const profiles = lease.listFiles("preview.motion.animations").filter(file => basename(file.logicalPath) === "profile.json");
+      const profiles = lease.listFiles("preview.motion.animations").filter(file => lowerBasename(file.logicalPath) === "profile.json");
       if (profiles.length !== 1) throw new Error("Original preview requires one animation profile.");
       const flickAnimations = parseOriginalPreviewFlickAnimations(JSON.parse(new TextDecoder("utf-8", { fatal: true })
         .decode(await lease.readBytes("preview.motion.animations", profiles[0]!.logicalPath))));
@@ -89,7 +89,7 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
         3: take(note, "note_long_3"), 5: take(note, "note_long_3"),
         6: take(directional, "note_flick_r_3"), 7: take(directional, "note_flick_l_3"),
       };
-      const lines = lease.listFiles("preview.motion.note").filter(file => basename(file.logicalPath) === "longnoteline.png");
+      const lines = lease.listFiles("preview.motion.note").filter(file => lowerBasename(file.logicalPath) === "longnoteline.png");
       if (lines.length !== 1) throw new Error("Original preview requires one longNoteLine texture.");
       const longNoteLine = await lease.openObjectUrl("preview.motion.note", lines[0]!.logicalPath);
       const flickTops = { up: take(note, flickAnimations.directionalSpriteKeys.up),
