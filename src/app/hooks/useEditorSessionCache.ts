@@ -1,3 +1,4 @@
+import { decodeBase64 } from "../../base64";
 import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSettingsCache";
 import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
@@ -22,12 +23,12 @@ import {
 import type { SlideChain } from "../editorHelpers";
 import { applyHabahiroLongWidths } from "../habahiroLongWidth";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
-import { createResourceRef, type ResourceRef } from "../../resources/contracts";
+import { createResourceRef, unavailableWorkspaceMediaIds, type ResourceRef } from "../../resources/contracts";
 import type { ChartMediaResources } from "../../resources/selections";
 import { resolveSimulatorAllPerfectStatusDisplayMode } from "../simulator/preAdaptationContract";
 
-const SESSION_SCHEMA_VERSION = 1;
 const SETTINGS_SCHEMA_VERSION = 2;
+const MEDIA_NAMES = [["cover", "封面"], ["bgm", "音频"], ["mv", "MV"], ["illustBackground", "自定义背景"]] as const;
 const SESSION_AUTOSAVE_DELAY_MS = 1000;
 type LoadedEditorChartCache = {
   chartJson: string;
@@ -102,15 +103,6 @@ function parseDataUrl(dataUrl: string | null | undefined): ParsedDataUrl | null 
     mimeType,
     base64Data,
   };
-}
-
-function decodeBase64ToBytes(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
 }
 
 function parseChartMediaResources(value: unknown): ChartMediaResources | null {
@@ -215,6 +207,8 @@ export function useEditorSessionCache(params: any) {
   const blockedRestoreProjectIdRef = useRef<string | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastSavedChartFingerprintRef = useRef<string | null>(null);
+  /** The lost media the user was last told about (their ids), until a reconciliation passes again. */
+  const reportedUnavailableMediaRef = useRef<string | null>(null);
   const lastSavedSettingsFingerprintRef = useRef<string | null>(null);
   const migratedLegacyMediaRefsRef = useRef<readonly ResourceRef[]>(Object.freeze([]));
   const legacyMediaFinalizedRef = useRef(false);
@@ -223,7 +217,6 @@ export function useEditorSessionCache(params: any) {
     let cancelled = false;
     void (async () => {
       let initialSkinSelection = skinSelection;
-      let persistInitialSkin = false;
       try {
         const [loadedChart, loadedSettingsJson] = await Promise.all([
           invoke<LoadedEditorChartCache | null>("load_editor_chart_cache"),
@@ -324,7 +317,6 @@ export function useEditorSessionCache(params: any) {
             : skinSelection;
           if (typeof applyBestdoriSkinSelection === "function" && normalizedSkinSelection) {
             initialSkinSelection = normalizedSkinSelection;
-            persistInitialSkin = true;
           }
 
           lastSavedSettingsFingerprintRef.current = JSON.stringify({
@@ -514,7 +506,7 @@ export function useEditorSessionCache(params: any) {
                 purpose: "bgm",
                 fileName: restoredAudioFileName || "legacy-audio.bin",
                 mediaType: loadedAudioMimeType,
-                bytes: decodeBase64ToBytes(loadedAudioBase64),
+                bytes: decodeBase64(loadedAudioBase64),
               });
               if (imported.status === "rejected") throw new Error(`${imported.failure.capability}: ${imported.failure.boundary}`);
               bgm = imported.value.ref;
@@ -530,7 +522,7 @@ export function useEditorSessionCache(params: any) {
                 purpose: "cover",
                 fileName: "legacy-cover.bin",
                 mediaType: restoredCoverParsed.mimeType,
-                bytes: decodeBase64ToBytes(restoredCoverParsed.base64Data),
+                bytes: decodeBase64(restoredCoverParsed.base64Data),
               });
               if (imported.status === "rejected") throw new Error(`${imported.failure.capability}: ${imported.failure.boundary}`);
               cover = imported.value.ref;
@@ -543,7 +535,7 @@ export function useEditorSessionCache(params: any) {
                 purpose: "mv",
                 fileName: normalizeOptionalText(loadedChart.mvFileName) ?? "legacy-mv.bin",
                 mediaType: restoredMvParsed.mimeType,
-                bytes: decodeBase64ToBytes(restoredMvParsed.base64Data),
+                bytes: decodeBase64(restoredMvParsed.base64Data),
               });
               if (imported.status === "rejected") throw new Error(`${imported.failure.capability}: ${imported.failure.boundary}`);
               mv = imported.value.ref;
@@ -568,18 +560,6 @@ export function useEditorSessionCache(params: any) {
           setAudioFileName(restoredAudioFileName);
           setChartMediaResources(restoredMedia);
 
-          const restoredMetadataForChartCache = nextMetadata;
-          lastSavedChartFingerprintRef.current = JSON.stringify({
-            schemaVersion: SESSION_SCHEMA_VERSION,
-            metadata: restoredMetadataForChartCache,
-            settings: nextSettings,
-            notes: nextNotes,
-            slideChains: nextSlideChains,
-            bpmEvents: sortedNormalizedBpmEvents,
-            timingGroups: restoredTimingGroups,
-            audioFileName: restoredAudioFileName,
-            audioDurationSec: safeAudioDuration,
-          } as Omit<ChartSnapshotV1, "savedAt">);
           restoredChart = true;
           }
         }
@@ -601,7 +581,7 @@ export function useEditorSessionCache(params: any) {
         showDialog(`会话缓存恢复失败：\n${message}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
       } finally {
         if (!cancelled) {
-          await applyBestdoriSkinSelection(initialSkinSelection, persistInitialSkin);
+          await applyBestdoriSkinSelection(initialSkinSelection);
           if (cancelled) return;
           setDidRestoreAttemptFinish(true);
         }
@@ -626,15 +606,25 @@ export function useEditorSessionCache(params: any) {
           if (lastSavedChartFingerprintRef.current === fingerprint) return;
           const captured = await captureChartProject(resourceManager, project);
           if (latestProjectRef.current !== project) return;
-          await invoke("save_editor_chart_cache", { payload: {
-            chartJson: canonicalJson(captured), resourceRefs: null,
-            cover: null, audio: null, mv: null, coverCleared: false, audioCleared: false, mvCleared: false,
-          } });
+          await invoke("save_editor_chart_cache", { chartJson: canonicalJson(captured) });
           if (latestProjectRef.current !== project) return;
           const reconciled = await resourceManager.reconcileCurrentChartMedia(chartMediaResources);
           if (reconciled.status === "rejected") {
-            throw new Error(`${reconciled.failure.capability}: ${reconciled.failure.boundary}`);
+            const unavailable = unavailableWorkspaceMediaIds(reconciled.failure);
+            if (unavailable === null) throw new Error(`${reconciled.failure.capability}: ${reconciled.failure.boundary}`);
+            // The chart itself is saved; what failed is media whose stored file is gone, and uploading it again
+            // restores it. One notice per set of lost media. The fingerprint stays unset, so the next change
+            // (that upload included) reconciles again.
+            const names = [...new Set(unavailable.map(id =>
+              MEDIA_NAMES.find(([role]) => chartMediaResources[role]?.id === id)?.[1] ?? "媒体"))];
+            const key = [...unavailable].sort().join(",");
+            if (reportedUnavailableMediaRef.current !== key) {
+              reportedUnavailableMediaRef.current = key;
+              showDialog(`${names.join("、")}文件已丢失或损坏，请在编辑信息中重新上传。`, "error");
+            }
+            return;
           }
+          reportedUnavailableMediaRef.current = null;
           if (!legacyMediaFinalizedRef.current) {
             const finalized = await resourceManager.finalizeLegacyMediaMigration(
               migratedLegacyMediaRefsRef.current,

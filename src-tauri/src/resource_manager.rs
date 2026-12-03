@@ -16,6 +16,9 @@ const STORAGE_SCHEMA: u32 = 2;
 const WORKSPACE_STORAGE_SCHEMA: u32 = 1;
 const RESOURCE_DIRECTORY: &str = "resources";
 const INDEX_FILE: &str = "index.json";
+/// Starts the reconciliation error that lists, comma-separated, the media whose stored file is unavailable.
+/// The editor reads it (WORKSPACE_MEDIA_UNAVAILABLE_PREFIX in resources/contracts.ts).
+const WORKSPACE_MEDIA_UNAVAILABLE_PREFIX: &str = "workspace-media-unavailable:";
 const WORKSPACE_MEDIA_DIRECTORY: &str = "project-media";
 
 #[derive(Default)]
@@ -227,6 +230,15 @@ impl Default for WorkspaceMediaIndex {
     }
 }
 
+/// Runs a command's file work on the blocking pool: neither the main thread nor an async worker waits on the disk.
+pub(crate) async fn blocking<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("blocking command task failed: {error}"))?
+}
+
 #[tauri::command]
 pub async fn resource_initialize(app: tauri::AppHandle) -> Result<Vec<StoredResourceRecordDto>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -251,21 +263,19 @@ fn initialize_resources(
             .filter(|record| record.descriptor.get("origin").and_then(Value::as_str) != Some("workspace"))
             .map(|record| record.dto()).collect());
     }
-    if !runtime.initialized {
-        ensure_layout_without_index(&root)?;
-        remove_directory_contents(&root.join("transactions"))?;
-        remove_directory_contents(&root.join("snapshots"))?;
-        migrate_storage_schema_v1(&root, state.inner())?;
-        migrate_resource_ids_to_logical(&root, state.inner())?;
-        ensure_layout(&root)?;
-        ensure_workspace_layout(&workspace_media_root(&app)?)?;
-        migrate_legacy_bestdori_cache(&app, &root, state.inner())?;
-        remove_projection_mirrors(&root.join("library"))?;
-        runtime.open_snapshots.clear();
-        runtime.snapshots.clear();
-        runtime.released_snapshots.clear();
-        runtime.pending_workspace_imports.clear();
-    }
+    ensure_layout_without_index(&root)?;
+    remove_directory_contents(&root.join("transactions"))?;
+    remove_directory_contents(&root.join("snapshots"))?;
+    migrate_storage_schema_v1(&root, state.inner())?;
+    migrate_resource_ids_to_logical(&root, state.inner())?;
+    ensure_layout(&root)?;
+    ensure_workspace_layout(&workspace_media_root(&app)?)?;
+    migrate_legacy_bestdori_cache(&app, &root, state.inner())?;
+    remove_projection_mirrors(&root.join("library"))?;
+    runtime.open_snapshots.clear();
+    runtime.snapshots.clear();
+    runtime.released_snapshots.clear();
+    runtime.pending_workspace_imports.clear();
     let index = read_index(&root)?;
     let mut records = Vec::new();
     for resource_id in index.resource_ids {
@@ -397,7 +407,14 @@ pub fn resource_commit_catalog_snapshot(
 }
 
 #[tauri::command]
-pub fn resource_install_builtin_package(
+pub async fn resource_install_builtin_package(app: tauri::AppHandle, input: ResourceInstallNetworkInput) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_builtin_package_blocking(app.clone(), input, state)
+    }).await
+}
+
+fn resource_install_builtin_package_blocking(
     app: tauri::AppHandle,
     input: ResourceInstallNetworkInput,
     state: tauri::State<'_, ApplicationResourceState>,
@@ -421,7 +438,14 @@ pub fn resource_install_builtin_package(
 }
 
 #[tauri::command]
-pub fn resource_install_network_package(
+pub async fn resource_install_network_package(app: tauri::AppHandle, input: ResourceInstallNetworkInput) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_network_package_blocking(app.clone(), input, state)
+    }).await
+}
+
+fn resource_install_network_package_blocking(
     app: tauri::AppHandle,
     input: ResourceInstallNetworkInput,
     state: tauri::State<'_, ApplicationResourceState>,
@@ -455,7 +479,14 @@ pub fn resource_install_network_package(
 }
 
 #[tauri::command]
-pub fn resource_install_display_image(
+pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_display_image_blocking(app.clone(), file, state)
+    }).await
+}
+
+fn resource_install_display_image_blocking(
     app: tauri::AppHandle,
     file: ResourceInstallFileInput,
     state: tauri::State<'_, ApplicationResourceState>,
@@ -576,21 +607,27 @@ pub fn resource_append_workspace_media_chunk(
 }
 
 #[tauri::command]
-pub fn resource_commit_workspace_media_import(
+pub async fn resource_commit_workspace_media_import(app: tauri::AppHandle, transaction_id: String) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_commit_workspace_media_import_blocking(app.clone(), transaction_id, state)
+    }).await
+}
+
+fn resource_commit_workspace_media_import_blocking(
     app: tauri::AppHandle,
     transaction_id: String,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<StoredResourceRecordDto, String> {
-    let pending = {
-        let mut runtime = state
-            .runtime
-            .lock()
-            .map_err(|error| format!("lock resource state failed: {error}"))?;
-        runtime
-            .pending_workspace_imports
-            .remove(&transaction_id)
-            .ok_or_else(|| "workspace media import transaction is unavailable".to_string())?
-    };
+    // Held to the end: the commit reads and rewrites the workspace index, which reconciliation also rewrites.
+    let mut runtime = state
+        .runtime
+        .lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?;
+    let pending = runtime
+        .pending_workspace_imports
+        .remove(&transaction_id)
+        .ok_or_else(|| "workspace media import transaction is unavailable".to_string())?;
     let provenance = pending
         .workspace_provenance
         .ok_or_else(|| "workspace media transaction has no provenance".to_string())?;
@@ -683,6 +720,9 @@ fn reconcile_workspace_media(
     ensure_layout(&root)?;
     ensure_workspace_layout(&workspace)?;
     let mut retained = HashSet::new();
+    // Media whose record or file is gone or cut short. Importing the same media again writes both back, so
+    // these are reported together, by identity, for the editor to name; any other failure is reported as it is.
+    let mut unavailable = Vec::new();
     for reference in refs {
         let resource_id = normalize_resource_id(&reference.id)?;
         if !resource_id.starts_with("workspace/current/chart-media/")
@@ -692,8 +732,19 @@ fn reconcile_workspace_media(
                 "workspace reconciliation requires unique current chart-media refs".to_string(),
             );
         }
+        if !workspace_record_path(&workspace, &resource_id).exists() {
+            unavailable.push(resource_id);
+            continue;
+        }
         let record = read_workspace_record(&workspace, &resource_id)?;
+        if !record_blobs_intact(&root, &record) {
+            unavailable.push(resource_id);
+            continue;
+        }
         verify_workspace_record(&root, &record)?;
+    }
+    if !unavailable.is_empty() {
+        return Err(format!("{WORKSPACE_MEDIA_UNAVAILABLE_PREFIX}{}", unavailable.join(",")));
     }
     // Retain both published project revisions: the backup must remain recoverable
     // even when the editor has already selected new media or another project.
@@ -871,7 +922,14 @@ pub fn resource_finalize_legacy_media_migration(
 }
 
 #[tauri::command]
-pub fn resource_create_snapshot(
+pub async fn resource_create_snapshot(app: tauri::AppHandle, slots: HashMap<String, ResourceRefDto>) -> Result<OpenedResourceSnapshotDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_create_snapshot_blocking(app.clone(), slots, state)
+    }).await
+}
+
+fn resource_create_snapshot_blocking(
     app: tauri::AppHandle,
     slots: HashMap<String, ResourceRefDto>,
     state: tauri::State<'_, ApplicationResourceState>,
@@ -946,7 +1004,14 @@ pub fn resource_open_snapshot(
 }
 
 #[tauri::command]
-pub fn resource_read_snapshot_file(
+pub async fn resource_read_snapshot_file(app: tauri::AppHandle, snapshot_id: String, slot: String, logical_path: String) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_read_snapshot_file_blocking(app.clone(), snapshot_id, slot, logical_path, state)
+    }).await
+}
+
+fn resource_read_snapshot_file_blocking(
     app: tauri::AppHandle,
     snapshot_id: String,
     slot: String,
@@ -1033,7 +1098,14 @@ pub fn resource_verify(app: tauri::AppHandle, reference: ResourceRefDto) -> Resu
 }
 
 #[tauri::command]
-pub fn resource_remove(
+pub async fn resource_remove(app: tauri::AppHandle, reference: ResourceRefDto) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_remove_blocking(app.clone(), reference, state)
+    }).await
+}
+
+fn resource_remove_blocking(
     app: tauri::AppHandle,
     reference: ResourceRefDto,
     state: tauri::State<'_, ApplicationResourceState>,
@@ -1083,7 +1155,14 @@ pub fn resource_remove(
 }
 
 #[tauri::command]
-pub fn resource_collect_garbage(
+pub async fn resource_collect_garbage(app: tauri::AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_collect_garbage_blocking(app.clone(), state)
+    }).await
+}
+
+fn resource_collect_garbage_blocking(
     app: tauri::AppHandle,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<(), String> {
@@ -1135,14 +1214,20 @@ fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
     ensure_layout(root)?;
     ensure_workspace_layout(workspace)?;
     let mut retained = HashSet::new();
+    // A record that exists but cannot be read still owns its blobs; deleting them as orphans would turn a
+    // recoverable record into lost data, so collection stops instead. A record whose file is gone owns nothing.
     for resource_id in read_index(root)?.resource_ids {
-        if let Ok(record) = read_record(root, &resource_id) {
-            retained.extend(record.files.into_iter().map(|file| file.blob));
+        match read_record(root, &resource_id) {
+            Ok(record) => retained.extend(record.files.into_iter().map(|file| file.blob)),
+            Err(_) if !record_path(root, &resource_id).exists() => {}
+            Err(error) => return Err(format!("garbage collection stopped at unreadable record {resource_id}: {error}")),
         }
     }
     for resource_id in read_workspace_index(workspace)?.resource_ids {
-        if let Ok(record) = read_workspace_record(workspace, &resource_id) {
-            retained.extend(record.files.into_iter().map(|file| file.blob));
+        match read_workspace_record(workspace, &resource_id) {
+            Ok(record) => retained.extend(record.files.into_iter().map(|file| file.blob)),
+            Err(_) if !workspace_record_path(workspace, &resource_id).exists() => {}
+            Err(error) => return Err(format!("garbage collection stopped at unreadable record {resource_id}: {error}")),
         }
     }
     for entry in fs::read_dir(root.join("snapshots"))
@@ -1154,12 +1239,16 @@ fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
         if !path.is_file() {
             continue;
         }
-        if let Ok(bytes) = fs::read(&path) {
-            if let Ok(snapshot) = serde_json::from_slice::<StoredSnapshot>(&bytes) {
-                for files in snapshot.files_by_slot.into_values() {
-                    retained.extend(files.into_iter().map(|file| file.blob));
-                }
-            }
+        // A lease released meanwhile removes its snapshot file: gone is not unreadable.
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("garbage collection stopped at unreadable snapshot: {error}")),
+        };
+        let snapshot = serde_json::from_slice::<StoredSnapshot>(&bytes)
+            .map_err(|error| format!("garbage collection stopped at unreadable snapshot: {error}"))?;
+        for files in snapshot.files_by_slot.into_values() {
+            retained.extend(files.into_iter().map(|file| file.blob));
         }
     }
     for entry in fs::read_dir(root.join("blobs"))
@@ -1506,7 +1595,7 @@ fn verify_record(root: &Path, record: &StoredResourceRecord) -> Result<(), Strin
     verify_record_files(root, record)
 }
 
-fn verify_record_files(_root: &Path, record: &StoredResourceRecord) -> Result<(), String> {
+fn verify_record_files(root: &Path, record: &StoredResourceRecord) -> Result<(), String> {
     let mut seen = HashSet::new();
     for file in &record.files {
         normalize_logical_path(&file.logical_path)?;
@@ -1516,9 +1605,21 @@ fn verify_record_files(_root: &Path, record: &StoredResourceRecord) -> Result<()
                 file.logical_path
             ));
         }
-
+        if !blob_intact(root, file) {
+            return Err(format!("stored resource file {} is missing or truncated", file.logical_path));
+        }
     }
     Ok(())
+}
+
+/// Length only: this runs on every autosave reconciliation, where hashing whole media files is too slow.
+fn blob_intact(root: &Path, file: &StoredResourceFile) -> bool {
+    fs::metadata(root.join("blobs").join(&file.blob)).map(|metadata| metadata.len()).ok()
+        == Some(file.integrity.byte_length)
+}
+
+fn record_blobs_intact(root: &Path, record: &StoredResourceRecord) -> bool {
+    record.files.iter().all(|file| blob_intact(root, file))
 }
 
 fn read_resource_blob(root: &Path, file: &StoredResourceFile) -> Result<Vec<u8>, String> {
@@ -1526,20 +1627,22 @@ fn read_resource_blob(root: &Path, file: &StoredResourceFile) -> Result<Vec<u8>,
     fs::read(path).map_err(|error| format!("read resource blob failed: {error}"))
 }
 
-fn publish_resource_blob(temp: &Path, target: &Path, _expected: &ObservedIntegrityDto) -> Result<(), String> {
-    if target.exists() {
+fn publish_resource_blob(temp: &Path, target: &Path, expected: &ObservedIntegrityDto) -> Result<(), String> {
+    if blob_matches(target, expected) {
         return fs::remove_file(temp).map_err(|error| format!("remove duplicate resource blob failed: {error}"));
     }
-    let backup = temp.with_extension("previous");
-    if target.exists() {
-        fs::rename(target, &backup).map_err(|error| format!("stage damaged resource blob failed: {error}"))?;
+    // Absent, or present with other content (a damaged blob): the verified bytes replace it.
+    fs::rename(temp, target).map_err(|error| format!("publish resource blob failed: {error}"))
+}
+
+fn blob_matches(path: &Path, expected: &ObservedIntegrityDto) -> bool {
+    let Ok(mut file) = fs::File::open(path) else { return false };
+    if file.metadata().map(|metadata| metadata.len()).ok() != Some(expected.byte_length) {
+        return false;
     }
-    if let Err(error) = fs::rename(temp, target) {
-        if backup.exists() { let _ = fs::rename(&backup, target); }
-        return Err(format!("publish repaired resource blob failed: {error}"));
-    }
-    // The enclosing transaction removes the old, invalid blob after publication.
-    Ok(())
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).is_ok()
+        && format!("{:X}", hasher.finalize()).eq_ignore_ascii_case(&expected.sha256)
 }
 
 fn observe_bytes(bytes: &[u8]) -> ObservedIntegrityDto {
@@ -1672,7 +1775,13 @@ fn resource_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub fn resource_read_skin_thumbnail(
+pub async fn resource_read_skin_thumbnail(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+    blocking(move || {
+        resource_read_skin_thumbnail_blocking(app, key)
+    }).await
+}
+
+fn resource_read_skin_thumbnail_blocking(
     app: tauri::AppHandle,
     key: String,
 ) -> Result<Option<String>, String> {
@@ -1687,7 +1796,14 @@ pub fn resource_read_skin_thumbnail(
 }
 
 #[tauri::command]
-pub fn resource_write_skin_thumbnail(
+pub async fn resource_write_skin_thumbnail(app: tauri::AppHandle, key: String, base64_data: String) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_write_skin_thumbnail_blocking(app.clone(), state, key, base64_data)
+    }).await
+}
+
+fn resource_write_skin_thumbnail_blocking(
     app: tauri::AppHandle,
     state: tauri::State<'_, ApplicationResourceState>,
     key: String,
@@ -1829,19 +1945,12 @@ fn atomic_write(root: &Path, target: &Path, bytes: &[u8], identity: &str) -> Res
         fs::create_dir_all(parent)
             .map_err(|error| format!("create atomic write target directory failed: {error}"))?;
     }
-    let backup = transaction.join("previous.bak");
-    if target.exists() {
-        fs::rename(target, &backup)
-            .map_err(|error| format!("stage previous resource record failed: {error}"))?;
-    }
-    if let Err(error) = fs::rename(&temp, target) {
-        if backup.exists() {
-            let _ = fs::rename(&backup, target);
-        }
-        return Err(format!("publish atomic resource record failed: {error}"));
-    }
+    // rename replaces an existing target in one step on every supported platform, so the target is never
+    // absent: staging the previous file aside first would lose it if the process died between the two renames.
+    let published = fs::rename(&temp, target)
+        .map_err(|error| format!("publish atomic resource record failed: {error}"));
     let _ = fs::remove_dir_all(transaction);
-    Ok(())
+    published
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -2724,5 +2833,96 @@ mod projection_tests {
         assert!(!placement.join("revisions").exists());
         assert!(placement.join("current.json").exists());
         fs::remove_dir_all(&library).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod storage_safety_tests {
+    use super::*;
+
+    fn scratch(label: &str) -> PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("garupa-{label}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn atomic_write_replaces_an_existing_target() {
+        let root = scratch("atomic");
+        let target = root.join("index.json");
+        atomic_write(&root, &target, b"first", "a").unwrap();
+        atomic_write(&root, &target, b"second", "b").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+        assert!(!root.join("transactions").join("write-b").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn publishing_a_blob_repairs_damaged_content_and_keeps_intact_content() {
+        let root = scratch("blob");
+        let integrity = observe_bytes(b"payload");
+        let target = root.join(&integrity.sha256);
+        let temp = root.join("temp");
+
+        fs::write(&target, b"damaged").unwrap();
+        fs::write(&temp, b"payload").unwrap();
+        publish_resource_blob(&temp, &target, &integrity).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"payload");
+
+        fs::write(&temp, b"payload").unwrap();
+        publish_resource_blob(&temp, &target, &integrity).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"payload");
+        assert!(!temp.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn reconciliation_names_media_whose_file_is_gone_and_passes_once_it_is_back() {
+        let root = scratch("reconcile");
+        let (workspace, session) = (root.join("workspace"), root.join("session"));
+        let state = ApplicationResourceState::default();
+        let import = |bytes: &[u8], purpose: &str, transaction: &str| {
+            let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
+            commit_workspace_resource(&root, &workspace, descriptor, vec![ResourceInstallFileInput {
+                logical_path: "workspace-media.bin".to_string(), media_type: "image/png".to_string(),
+                base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            }], transaction).unwrap();
+            id
+        };
+        let cover = import(b"cover", "cover", "a");
+        let audio = import(b"audio", "bgm", "b");
+        let refs = || vec![ResourceRefDto { id: cover.clone() }, ResourceRefDto { id: audio.clone() }];
+        reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap();
+
+        fs::remove_file(root.join("blobs").join(observe_bytes(b"cover").sha256)).unwrap();
+        let error = reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap_err();
+        assert_eq!(error, format!("{WORKSPACE_MEDIA_UNAVAILABLE_PREFIX}{cover}"));
+
+        import(b"cover", "cover", "c");
+        reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn garbage_collection_stops_at_an_unreadable_record() {
+        let root = scratch("gc");
+        let workspace = root.join("workspace");
+        ensure_layout(&root).unwrap();
+        ensure_workspace_layout(&workspace).unwrap();
+        let blob = root.join("blobs").join("ORPHAN-OR-OWNED");
+        fs::write(&blob, b"media").unwrap();
+        let resource_id = "network/bestdori/jp/songs/001";
+        write_index(&root, &ResourceIndex { storage_schema: STORAGE_SCHEMA, resource_ids: vec![resource_id.to_string()] }, "t").unwrap();
+
+        fs::write(record_path(&root, resource_id), b"{ truncated").unwrap();
+        assert!(collect_garbage_paths(&root, &workspace).is_err());
+        assert!(blob.exists());
+
+        fs::remove_file(record_path(&root, resource_id)).unwrap();
+        collect_garbage_paths(&root, &workspace).unwrap();
+        assert!(!blob.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

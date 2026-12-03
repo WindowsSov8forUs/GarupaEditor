@@ -1,3 +1,4 @@
+import { decodeBase64, encodeBase64 } from "../../base64";
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
 import type {
   ApplicationResourceBackend,
@@ -27,6 +28,12 @@ interface TauriOpenedSnapshot {
 }
 
 export class TauriApplicationResourceBackend implements ApplicationResourceBackend {
+  /**
+   * Reads still in flight, by snapshot. A read runs on a worker thread and a release does not, so a release
+   * sent after a read could reach the store first and close the snapshot under it; a release waits for them.
+   */
+  private readonly snapshotReads = new Map<string, Set<Promise<unknown>>>();
+
   async installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>> {
     return invokeResult("resource_install_display_image", { file: {
       logicalPath: input.logicalPath, mediaType: input.mediaType, base64Data: encodeBase64(input.bytes),
@@ -142,11 +149,21 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     slot: string,
     logicalPath: string,
   ): Promise<ResourceResult<Uint8Array>> {
-    const result = await invokeResult<string>("resource_read_snapshot_file", {
+    const request = invokeResult<string>("resource_read_snapshot_file", {
       snapshotId,
       slot,
       logicalPath,
     });
+    let reads = this.snapshotReads.get(snapshotId);
+    if (!reads) { reads = new Set(); this.snapshotReads.set(snapshotId, reads); }
+    reads.add(request);
+    let result: ResourceResult<string>;
+    try {
+      result = await request;
+    } finally {
+      reads.delete(request);
+      if (reads.size === 0 && this.snapshotReads.get(snapshotId) === reads) this.snapshotReads.delete(snapshotId);
+    }
     if (result.status === "rejected") return result;
     try {
       return resourceAccepted(decodeBase64(result.value));
@@ -160,6 +177,8 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
   }
 
   async releaseSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<void>> {
+    const reads = this.snapshotReads.get(snapshotId);
+    if (reads) await Promise.allSettled([...reads]);
     return invokeResult("resource_release_snapshot", { snapshotId });
   }
 
@@ -202,23 +221,4 @@ function mapSnapshot(
         revisions: result.value.revisions,
         filesBySlot: result.value.filesBySlot,
       }));
-}
-
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize));
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
-}
-
-function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
 }

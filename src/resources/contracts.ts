@@ -193,9 +193,6 @@ export type ResourceResult<T> =
   | { readonly status: "rejected"; readonly failure: ResourceFailure };
 
 const RESOURCE_ID_PATTERN = /^(?:builtin|bestdori|official-music|workspace|user)\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/;
-const SNAPSHOT_ID_PATTERN = /^snapshot\/[A-Za-z0-9_-]+$/;
-const LEASE_ID_PATTERN = /^lease\/[A-Za-z0-9_-]+$/;
-const SHA256_PATTERN = /^[0-9A-F]{64}$/;
 
 export function parseResourceId(value: unknown): ResourceResult<ResourceId> {
   if (typeof value !== "string" || !RESOURCE_ID_PATTERN.test(value) || value.includes("//")) {
@@ -206,26 +203,6 @@ export function parseResourceId(value: unknown): ResourceResult<ResourceId> {
     );
   }
   return accepted(value as ResourceId);
-}
-
-export function parseResourceSnapshotId(value: unknown): ResourceResult<ResourceSnapshotId> {
-  return typeof value === "string" && SNAPSHOT_ID_PATTERN.test(value)
-    ? accepted(value as ResourceSnapshotId)
-    : rejected(
-        "invalid-resource-request",
-        "resources.contract.invalid-snapshot-id",
-        "Resource snapshots require one opaque main-program-owned identity.",
-      );
-}
-
-export function parseResourceLeaseId(value: unknown): ResourceResult<ResourceLeaseId> {
-  return typeof value === "string" && LEASE_ID_PATTERN.test(value)
-    ? accepted(value as ResourceLeaseId)
-    : rejected(
-        "invalid-resource-request",
-        "resources.contract.invalid-lease-id",
-        "Resource leases require one opaque main-program-owned identity.",
-      );
 }
 
 export function createResourceRef(value: unknown): ResourceResult<ResourceRef> {
@@ -269,35 +246,18 @@ export function validateResourceLogicalPlacement(value: unknown): ResourceResult
   }));
 }
 
-export function validateObservedIntegrity(value: unknown): ResourceResult<ObservedIntegrity> {
-  if (
-    value === null || typeof value !== "object" || Array.isArray(value)
-  ) {
-    return rejected(
-      "invalid-resource-request",
-      "resources.contract.invalid-integrity-shape",
-      "Observed integrity must contain only byteLength and SHA-256.",
-    );
-  }
-  const candidate = value as { byteLength?: unknown; sha256?: unknown };
-  if (
-    !Number.isSafeInteger(candidate.byteLength) || (candidate.byteLength as number) <= 0 ||
-    typeof candidate.sha256 !== "string" || !SHA256_PATTERN.test(candidate.sha256.toUpperCase())
-  ) {
-    return rejected(
-      "invalid-resource-request",
-      "resources.contract.invalid-integrity-value",
-      "Observed integrity requires one positive safe byte length and uppercase SHA-256 digest.",
-    );
-  }
-  return accepted(Object.freeze({
-    byteLength: candidate.byteLength as number,
-    sha256: (candidate.sha256 as string).toUpperCase(),
-  }));
-}
-
 export function resourceAccepted<T>(value: T): ResourceResult<T> {
   return accepted(value);
+}
+
+/** Starts the reconciliation failure that lists the workspace media whose stored file is missing or damaged. */
+const WORKSPACE_MEDIA_UNAVAILABLE_PREFIX = "workspace-media-unavailable:";
+
+/** The media a reconciliation failure reports as missing or damaged, or null for any other failure. */
+export function unavailableWorkspaceMediaIds(failure: { readonly boundary: string }): readonly string[] | null {
+  const at = failure.boundary.indexOf(WORKSPACE_MEDIA_UNAVAILABLE_PREFIX);
+  if (at < 0) return null;
+  return failure.boundary.slice(at + WORKSPACE_MEDIA_UNAVAILABLE_PREFIX.length).split(",").filter(id => id.length > 0);
 }
 
 export function resourceRejected<T>(
