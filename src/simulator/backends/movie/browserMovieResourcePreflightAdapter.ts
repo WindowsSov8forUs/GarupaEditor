@@ -9,7 +9,7 @@ import {
   movieRejected,
   validateMovieDecodedMetadata,
 } from "../movieValidation";
-import { sha256UpperHex } from "../resources/sha256";
+import { sha256UpperHexAsync } from "../resources/sha256";
 
 export class BrowserMovieResourcePreflightAdapter
   implements MovieResourcePreflightAdapter {
@@ -24,7 +24,8 @@ export class BrowserMovieResourcePreflightAdapter
         "Browser movie SHA-256 accepts only one non-empty simulator-owned direct Uint8Array.",
       );
     }
-    return movieAccepted(sha256UpperHex(bytes));
+    // The platform digest: the script implementation takes minutes over a whole movie on a phone.
+    return movieAccepted(await sha256UpperHexAsync(bytes));
   }
 
   async prepare(

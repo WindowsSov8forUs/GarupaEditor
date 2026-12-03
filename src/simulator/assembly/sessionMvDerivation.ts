@@ -7,7 +7,7 @@ import {
   inspectMovieContainer,
   validateMoviePreparedResource,
 } from "../backends/movieValidation";
-import { sha256UpperHex } from "../backends/resources/sha256";
+import { sha256UpperHexAsync } from "../backends/resources/sha256";
 import type { SimulatorPresentationMvPackage } from "../public/contracts";
 import {
   rejected,
@@ -48,7 +48,18 @@ export async function deriveSessionMvResource(
     );
   }
   if (hashed.status !== "accepted") return fromMovie(hashed);
-  const expectedHash = sha256UpperHex(bytes);
+  // The simulator's own digest of the same bytes, which the adapter's answer must equal. Computed by the
+  // platform (as the BGM's is): the script implementation blocked the page for about a minute per pass.
+  let expectedHash;
+  try {
+    expectedHash = await sha256UpperHexAsync(bytes);
+  } catch {
+    return rejected(
+      "launch-failed",
+      "simulator.mv-live.sha256-threw",
+      "Movie SHA-256 derivation threw before graphics mount, scheduler start or domain mutation.",
+    );
+  }
   if (hashed.value !== expectedHash) {
     return rejected(
       "resource-integrity",

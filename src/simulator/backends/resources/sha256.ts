@@ -100,6 +100,8 @@ function add32(...values: readonly number[]): number {
 
 /** Startup hashing uses the host crypto worker instead of blocking the render thread. */
 export async function sha256UpperHexAsync(source: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", Uint8Array.from(source));
+  // Hashed in place; only bytes over a shared buffer, which the digest does not take, are copied first.
+  const input = source.buffer instanceof ArrayBuffer ? source as Uint8Array<ArrayBuffer> : Uint8Array.from(source);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
