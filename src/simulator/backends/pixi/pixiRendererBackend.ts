@@ -586,14 +586,18 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     if (frozenProfile.status !== "ok") return frozenProfile;
     const cache = new CachingProvider(provider);
     const validator = new RecordingSimulatorRendererBackend(false);
-    const validated = await validator.prepare(
-      sessionId,
-      frozenProfile.value,
-      cache,
-      preflight,
-    );
+    let validated: SimulatorResult<void>;
+    try {
+      validated = await validator.prepare(
+        sessionId,
+        frozenProfile.value,
+        cache,
+        preflight,
+      );
+    } finally {
+      validator.dispose();
+    }
     if (validated.status !== "ok") return validated;
-    validator.dispose();
 
     try {
       for (const asset of frozenProfile.value.assets) {
@@ -673,12 +677,14 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
   async prepareResultResources(report: (completed: number) => Promise<void>): Promise<SimulatorResult<void>> {
     if (this.profile === null) return reject("render.result.renderer-unavailable", "Result resources require an active renderer generation.");
     const decoding = this.startResultImageDecode();
-    // Report the images that finish while Loading is shown; earlier ones are already done.
-    let reported = this.decodedResultImages;
+    // Report the images that finish while Loading is shown; earlier ones are already done, and the work count
+    // the caller read (resultPreparationWorkCount) no longer includes them.
+    const alreadyDecoded = this.decodedResultImages;
+    let reported = alreadyDecoded;
     while (this.deferredResultImages.size > 0) {
       const decoded = await Promise.race([decoding, new Promise<null>(resolve => setTimeout(() => resolve(null), 16))]);
       if (decoded !== null && decoded.status !== "ok") return decoded;
-      while (reported < this.decodedResultImages) await report(++reported);
+      while (reported < this.decodedResultImages) await report(++reported - alreadyDecoded);
       if (decoded !== null) break;
     }
     return decoding;
@@ -1388,6 +1394,10 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     }
     this.spriteTextures.clear();
     this.spriteReferenceCounts.clear();
+    for (const texture of this.suddenFieldTextures.values()) {
+      release("sudden-field-texture", () => texture.destroy(false));
+    }
+    this.suddenFieldTextures.clear();
     for (const [logicalAssetId, texture] of this.baseTextures) {
       release(`base-texture:${logicalAssetId}`, () => texture.destroy(true));
     }
@@ -2599,7 +2609,8 @@ class PixiInGameControlOverlayOwner implements PixiInGameControlOverlay {
       if (key === "resume-countdown" && countdownVisible) this.updateCountdownGraph(graph, snapshot);
       const dialogProfile = key === "pause-menu" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.retryable :
         key === "retry-confirm" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.selectable :
-        key === "abort-confirm" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.annotated : null;
+        key === "abort-confirm" ? (snapshot.mode.sessionMode === "rehearsal"
+          ? CURRENT_PAUSE_SERIALIZED_GRAPHS.selectable : CURRENT_PAUSE_SERIALIZED_GRAPHS.annotated) : null;
       if (dialogProfile !== null) for (const button of dialogProfile.buttons) {
         const cover = graph.getChildByLabel(`${dialogProfile.identity}:${button.identity}-pressed`, true);
         if (cover !== null) cover.visible = key === graphKey && snapshot.pressedButtons.includes(button.identity);

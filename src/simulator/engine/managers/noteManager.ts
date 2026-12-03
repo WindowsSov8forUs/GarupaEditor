@@ -1038,7 +1038,6 @@ export class NoteManager {
   }
 
   dispose(): SimulatorResult<void> {
-    this.pendingTapLaneEffects.length = 0;
     for (const pool of this.notePoolsValue.values()) {
       for (const note of pool.objects) {
         const reset = note.resetForDispose();
@@ -1061,15 +1060,25 @@ export class NoteManager {
   }
 
   private clearRuntimeForDispose(): void {
-    this.connectionPoolCursors.sync = 0;
-    this.connectionPoolCursors.directional = 0;
-    this.activeBySource.clear();
+    this.clearActiveNotes();
     this.pendingHoldSounds.length = 0;
     for (const bpm of this.bpmPoolValue) {
       bpm.resetForDispose();
     }
-    this.activeNotesValue.length = 0;
     this.activeBpmChangesValue.length = 0;
+    this.bpmPoolCursorValue = 0;
+    this.outerFrameIndexValue = 0;
+    this.slideNoteManager.dispose();
+  }
+
+  /** Everything the active notes own, and the input events queued for the frame that no longer plays them. */
+  private clearActiveNotes(): void {
+    this.pendingTapLaneEffects.length = 0;
+    this.pendingEmptyTaps.length = 0;
+    this.connectionPoolCursors.sync = 0;
+    this.connectionPoolCursors.directional = 0;
+    this.activeBySource.clear();
+    this.activeNotesValue.length = 0;
     this.activeOrdinarySyncLines.fill(null);
     this.pendingSyncTailNotes.length = 0;
     this.pendingDirectionalSyncTailNotes.length = 0;
@@ -1080,9 +1089,6 @@ export class NoteManager {
     this.completedSlidePresentationRoots.clear();
     this.ordinaryLongRenderStates.clear();
     this.ordinarySlideRenderStates.clear();
-    this.bpmPoolCursorValue = 0;
-    this.outerFrameIndexValue = 0;
-    this.slideNoteManager.dispose();
   }
 
   private trackGroupOwner(owner: MultipleDirectionalGroupOwner): MultipleDirectionalGroupOwner {
@@ -1141,21 +1147,7 @@ export class NoteManager {
     }
     // MoveTime already turned every lane effect off; Hold ends from the returned notes still
     // release their sound owners on the next replay step.
-    this.pendingTapLaneEffects.length = 0;
-    this.connectionPoolCursors.sync = 0;
-    this.connectionPoolCursors.directional = 0;
-    this.activeBySource.clear();
-    this.activeNotesValue.length = 0;
-    this.activeOrdinarySyncLines.fill(null);
-    this.pendingSyncTailNotes.length = 0;
-    this.pendingDirectionalSyncTailNotes.length = 0;
-    this.syncConnectionSequence = 0;
-    this.suppressedOrdinarySyncLinePairCountValue = 0;
-    this.activeMultipleDirectionalLines.fill(null);
-    this.directionalVisualTailOwners.clear();
-    this.completedSlidePresentationRoots.clear();
-    this.ordinaryLongRenderStates.clear();
-    this.ordinarySlideRenderStates.clear();
+    this.clearActiveNotes();
     return ok(undefined);
   }
 

@@ -147,6 +147,9 @@ export interface SimulatorModuleFinalResult {
   readonly clearStatus: 1 | 2 | 3;
 }
 
+/** The failure capability of a session ended because the platform took its graphics context away. */
+export const SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY = "simulator.runtime.graphics-context-lost";
+
 export interface SimulatorModuleCleanupFailure {
   readonly capability: string;
   readonly boundary: string;

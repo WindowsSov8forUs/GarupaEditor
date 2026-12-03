@@ -11,6 +11,7 @@ import type {
   SimulatorModuleLaunchRequest,
   SimulatorModuleLaunchResult,
 } from "../public/contracts";
+import { SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY } from "../public/contracts";
 import { rejected, type SimulatorAssemblyResult } from "../assembly/result";
 import { consumeRehearsalControlCommand } from "../scene/rehearsalControlScene";
 import {
@@ -219,7 +220,13 @@ export class AutonomousSimulatorModule {
         }
         manualFrame = routed.value.manualFrame;
         for (const command of routed.value.commands) {
-          const applied = await this.applyCommand(command, controlState.value, surface.value);
+          // As above: each command observes the state its predecessor committed.
+          const commandState = this.session!.getControlState();
+          if (commandState.status === "rejected") {
+            this.closeTerminal(commandState.failure);
+            return;
+          }
+          const applied = await this.applyCommand(command, commandState.value, surface.value);
           if (applied.status === "rejected") {
             this.closeTerminal(applied.failure);
             return;
@@ -282,12 +289,17 @@ export class AutonomousSimulatorModule {
       );
     }
     diagnosticEvent("info", "simulator.runtime.command", { kind: command.kind });
-    if (command.kind === "user-close") {
-      const report = this.session!.close("user-closed");
-      this.closePublished(report);
+    if (command.kind === "platform-abort") {
+      // The platform took the graphics context (driver reset, memory pressure, a backgrounded WebView). Nothing
+      // restores it, so the session ends as a fault the user is told about, not as if they had closed it.
+      this.closeTerminal(moduleFailure(
+        "platform-unavailable",
+        SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY,
+        "画面渲染被系统中断，本次播放已中止，请重试。",
+      ));
       return accepted(undefined);
     }
-    if (command.kind === "platform-abort") {
+    if (command.kind === "user-close") {
       const report = this.session!.close("user-closed");
       this.closePublished(report);
       return accepted(undefined);
@@ -448,8 +460,11 @@ export class AutonomousSimulatorModule {
 
   private disposeInput(): SimulatorModuleFailure | null {
     try {
-      this.environment.input.dispose();
-      this.pauseControl.dispose();
+      try {
+        this.environment.input.dispose();
+      } finally {
+        this.pauseControl.dispose();
+      }
       return null;
     } catch {
       return moduleFailure(

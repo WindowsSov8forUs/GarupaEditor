@@ -539,7 +539,12 @@ class BrowserPointerInputSource implements SimulatorRuntimeInputSource {
     event.preventDefault();
     this.hardwareBack = true;
   };
-  private readonly onContextLost = (event: Event) => { event.preventDefault(); this.enqueue({ kind: "platform-abort" }); };
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault();
+    // In the background the system reclaims the context as a matter of course (Android does for a hidden
+    // WebView): the live leaves quietly. In the foreground it is a fault the user is told about.
+    this.enqueue({ kind: document.hidden || this.lifecyclePaused ? "user-close" : "platform-abort" });
+  };
   private readonly onWindowBlur = () => {
     for (const pointer of this.pointers.values()) {
       if (pointer.terminal) continue;
