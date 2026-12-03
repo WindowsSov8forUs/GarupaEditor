@@ -1,3 +1,4 @@
+import { encodeBase64 } from "../base64";
 import { loggedInvoke as invoke } from "../logging/applicationLogger";
 
 export type RuntimePlatform = "desktop" | "android" | "ios";
@@ -140,11 +141,7 @@ export async function saveFileToDevice(fileName: string, mimeType: string, bytes
   const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
     .GarupaFiles;
   if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)));
-  }
-  const prepared = await shareFile({ fileName, mimeType, base64Data: btoa(binary) });
+  const prepared = await shareFile({ fileName, mimeType, base64Data: encodeBase64(bytes) });
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     pendingSaves.set(id, { resolve, reject });

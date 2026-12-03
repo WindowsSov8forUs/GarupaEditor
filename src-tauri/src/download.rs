@@ -43,7 +43,6 @@ const ATTEMPTS: usize = 3;
 pub struct DownloadError {
     pub message: String,
     summary: String,
-    pub status: Option<reqwest::StatusCode>,
     retryable: bool,
     retry_after: Option<Duration>,
 }
@@ -55,11 +54,11 @@ impl DownloadError {
             else if error.is_connect() { "无法连接资源服务器" }
             else if error.is_body() || error.is_decode() { "资源传输中断" }
             else { "资源请求失败" }.to_owned();
-        Self { message: super::describe_request_error(error), summary, status: None, retryable, retry_after: None }
+        Self { message: super::describe_request_error(error), summary, retryable, retry_after: None }
     }
 
     fn local(error: std::io::Error) -> Self {
-        Self { message: format!("download destination failed: {error}"), summary: "无法写入下载文件，请检查存储空间和目录权限".to_owned(), status: None,
+        Self { message: format!("download destination failed: {error}"), summary: "无法写入下载文件，请检查存储空间和目录权限".to_owned(),
             retryable: false, retry_after: None }
     }
 }
@@ -98,9 +97,8 @@ pub async fn get<W: Write>(
     url: &str,
     cookie: Option<&str>,
     destination: impl FnMut() -> std::io::Result<W>,
-    progress: impl FnMut(u64, Option<u64>),
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, progress, false, true, false, None).await
+    receive(client, url, cookie, destination, false, None).await
 }
 
 /// `get`, reported as a background transfer when `background`: progress only, never the download screen.
@@ -109,10 +107,9 @@ pub async fn get_in<W: Write>(
     url: &str,
     cookie: Option<&str>,
     destination: impl FnMut() -> std::io::Result<W>,
-    progress: impl FnMut(u64, Option<u64>),
     background: bool,
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, progress, false, true, background, None).await
+    receive(client, url, cookie, destination, background, None).await
 }
 
 /// A conditional GET: with the ETag of a stored copy, the server answers 304 when it still holds.
@@ -126,25 +123,7 @@ pub async fn get_conditional_in<W: Write>(
     destination: impl FnMut() -> std::io::Result<W>,
     background: bool,
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, |_, _| {}, false, true, background, Some(conditional)).await
-}
-
-/// A background transfer: it reports progress but does not open the application's download screen.
-pub async fn get_untracked<W: Write>(
-    client: &reqwest::Client,
-    url: &str,
-    cookie: Option<&str>,
-    destination: impl FnMut() -> std::io::Result<W>,
-) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, |_, _| {}, false, true, true, None).await
-}
-
-pub async fn probe(client: &reqwest::Client, url: &str, cookie: Option<&str>) -> Result<bool, String> {
-    match receive(client, url, cookie, || Ok(std::io::sink()), |_, _| {}, true, true, false, None).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.status.is_some() => Ok(false),
-        Err(error) => Err(error.message),
-    }
+    receive(client, url, cookie, destination, background, Some(conditional)).await
 }
 
 async fn receive<W: Write>(
@@ -152,15 +131,12 @@ async fn receive<W: Write>(
     url: &str,
     cookie: Option<&str>,
     mut destination: impl FnMut() -> std::io::Result<W>,
-    mut progress: impl FnMut(u64, Option<u64>),
-    headers_only: bool,
-    track: bool,
     background: bool,
     mut conditional: Option<&mut Conditional<'_>>,
 ) -> Result<W, DownloadError> {
-    let mut activity = track.then(|| if background { ActiveTransfer::begin_background() } else { ActiveTransfer::begin() });
+    let mut activity = if background { ActiveTransfer::begin_background() } else { ActiveTransfer::begin() };
     for attempt in 1..=ATTEMPTS {
-        if let Some(activity) = activity.as_mut() { activity.progress(0, None); }
+        activity.progress(0, None);
         let result = async {
             let mut request = super::with_optional_cookie_header(client.get(url), cookie);
             if let Some(etag) = conditional.as_ref().and_then(|c| c.if_none_match) {
@@ -183,26 +159,23 @@ async fn receive<W: Write>(
                             .map(|time| time.duration_since(std::time::SystemTime::now()).unwrap_or_default())));
                 return Err(DownloadError { message: format!("http status {status} at {}", endpoint(url)),
                     summary: format!("资源服务器返回 HTTP {}", status.as_u16()),
-                    status: Some(status), retryable: matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504), retry_after });
+                    retryable: matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504), retry_after });
             }
             let mut output = destination().map_err(DownloadError::local)?;
-            if headers_only { return Ok(output); }
             let total = response.content_length();
             let mut received = 0;
-            progress(0, total);
-            if let Some(activity) = activity.as_mut() { activity.progress(0, total); }
+            activity.progress(0, total);
             while let Some(chunk) = response.chunk().await.map_err(DownloadError::network)? {
                 output.write_all(&chunk).map_err(DownloadError::local)?;
                 received += chunk.len() as u64;
-                progress(received, total);
-                if let Some(activity) = activity.as_mut() { activity.progress(received, total); }
+                activity.progress(received, total);
             }
             output.flush().map_err(DownloadError::local)?;
             Ok(output)
         }.await;
         match result {
             Ok(output) => {
-                if attempt > 1 { log::info!(target: "download", "recovered attempt={attempt}/{ATTEMPTS} endpoint={}", endpoint(url)); }
+                if attempt > 1 { log::info!(target: "garupa::download", "recovered attempt={attempt}/{ATTEMPTS} endpoint={}", endpoint(url)); }
                 return Ok(output);
             }
             Err(mut error) => {
@@ -214,10 +187,10 @@ async fn receive<W: Write>(
                     if delay > Duration::from_secs(30) && error.retryable && attempt < ATTEMPTS {
                         error.summary.push_str("，服务器要求稍后重试");
                     }
-                    log::error!(target: "download", "failed endpoint={} {}", endpoint(url), error.message);
+                    log::error!(target: "garupa::download", "failed endpoint={} {}", endpoint(url), error.message);
                     return Err(error);
                 }
-                log::warn!(target: "download", "retry attempt={attempt}/{ATTEMPTS} delay_ms={} endpoint={} reason={}", delay.as_millis(), endpoint(url), error.message);
+                log::warn!(target: "garupa::download", "retry attempt={attempt}/{ATTEMPTS} delay_ms={} endpoint={} reason={}", delay.as_millis(), endpoint(url), error.message);
                 tokio::time::sleep(delay).await;
             }
         }

@@ -9,7 +9,7 @@ import { userFacingErrorMessage } from "../../services/downloadError";
 import { ResourceFailureError } from "../../resources/contracts";
 import { appLog, startOperation } from "../../logging/applicationLogger";
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   GLOBAL_TIMING_GROUP_ID,
@@ -117,26 +117,7 @@ const COMMUNITY_POST_DIFF_TO_METADATA_DIFFICULTY: Readonly<Record<number, ChartM
   3: "EXPERT",
   4: "SPECIAL",
 };
-const DOWNLOAD_PROGRESS_EVENT_NAME = "download-progress";
 type DownloadProgressPresentation = "panel" | { progress(ratio: number): void };
-
-type DownloadProgressPayload = {
-  operationId?: string;
-  scopeId?: string;
-  scopeLabel?: string;
-  status?: string;
-  message?: string;
-  fileName?: string | null;
-  fileIndex?: number | null;
-  fileTotal?: number | null;
-  fileRatio?: number | null;
-  scopeRatio?: number;
-};
-
-type DownloadScopeProgressState = {
-  fileTotal: number;
-  scopeRatio: number;
-};
 
 /** The network indicator while an operation runs; blocking also locks input. */
 type DownloadProgressUiState = {
@@ -414,7 +395,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const currentDownloadOperationIdRef = useRef<string | null>(null);
   const externalDownloadProgressIdRef = useRef<string | null>(null);
   const externalDownloadProgressRef = useRef<((ratio: number) => void) | null>(null);
-  const downloadScopeMapRef = useRef<Map<string, DownloadScopeProgressState>>(new Map());
   const downloadProgressHideTimerRef = useRef<number | null>(null);
 
   const clearDownloadProgressHideTimer = () => {
@@ -443,7 +423,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const startDownloadProgress = (operationId: string, presentation: DownloadProgressPresentation = "panel") => {
     clearDownloadProgressHideTimer();
     currentDownloadOperationIdRef.current = operationId;
-    downloadScopeMapRef.current = new Map();
     externalDownloadProgressIdRef.current = presentation !== "panel" ? operationId : null;
     externalDownloadProgressRef.current = presentation !== "panel" ? presentation.progress : null;
     if (presentation !== "panel") { hideDownloadProgress(); presentation.progress(0); return; }
@@ -459,84 +438,9 @@ export function useEditorIoAndShortcuts(params: any) {
     hideDownloadProgress(delayMs);
   };
 
-  useEffect(() => {
-    if (!isTauriRuntimeEnvironment()) {
-      return;
-    }
-
-    let unlisten: UnlistenFn | null = null;
-    let disposed = false;
-
-    const attach = async () => {
-      try {
-        unlisten = await listen<DownloadProgressPayload>(DOWNLOAD_PROGRESS_EVENT_NAME, (event) => {
-          const payload = event.payload;
-          if (!payload || typeof payload.operationId !== "string" || payload.operationId.length === 0) {
-            return;
-          }
-
-          // Late completion events must not reopen the panel after page navigation.
-          const currentOperationId = currentDownloadOperationIdRef.current;
-          if (!currentOperationId && payload.operationId === externalDownloadProgressIdRef.current) return;
-          if (currentOperationId && payload.operationId !== currentOperationId) {
-            return;
-          }
-
-          if (!currentOperationId) {
-            currentDownloadOperationIdRef.current = payload.operationId;
-          }
-
-          const scopeId =
-            typeof payload.scopeId === "string" && payload.scopeId.length > 0
-              ? payload.scopeId
-              : "default";
-          const fileTotal =
-            typeof payload.fileTotal === "number" && Number.isFinite(payload.fileTotal) && payload.fileTotal > 0
-              ? Math.round(payload.fileTotal)
-              : (downloadScopeMapRef.current.get(scopeId)?.fileTotal ?? 1);
-          const scopeRatio =
-            typeof payload.scopeRatio === "number" && Number.isFinite(payload.scopeRatio)
-              ? Math.max(0, Math.min(1, payload.scopeRatio))
-              : (downloadScopeMapRef.current.get(scopeId)?.scopeRatio ?? 0);
-
-          downloadScopeMapRef.current.set(scopeId, {
-            fileTotal,
-            scopeRatio,
-          });
-
-          const scopeStates = Array.from(downloadScopeMapRef.current.values());
-          const weightedTotal = scopeStates.reduce(
-            (sum, scope) => sum + Math.max(1, scope.fileTotal),
-            0,
-          );
-          const weightedProgress = scopeStates.reduce(
-            (sum, scope) => sum + scope.scopeRatio * Math.max(1, scope.fileTotal),
-            0,
-          );
-          const overallRatio = weightedTotal > 0 ? weightedProgress / weightedTotal : 0;
-          if (currentOperationId && externalDownloadProgressIdRef.current === currentOperationId) {
-            externalDownloadProgressRef.current?.(overallRatio); return;
-          }
-          setDownloadProgress((previous) => ({ visible: true, blocking: previous.blocking }));
-        });
-      } catch {
-        // ignore listener failures in non-tauri or restricted runtime
-      }
-    };
-
-    void attach();
-
-    return () => {
-      disposed = true;
-      clearDownloadProgressHideTimer();
-      if (unlisten) {
-        void unlisten();
-      }
-      if (disposed) {
-        currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
-      }
-    };
+  useEffect(() => () => {
+    clearDownloadProgressHideTimer();
+    currentDownloadOperationIdRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -1331,7 +1235,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1471,7 +1374,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1516,7 +1418,7 @@ export function useEditorIoAndShortcuts(params: any) {
       showDialog(`测试服谱面加载失败：${message}`, "error"); return false;
     } finally {
       if (currentDownloadOperationIdRef.current === operationId) {
-        currentDownloadOperationIdRef.current = null; downloadScopeMapRef.current = new Map();
+        currentDownloadOperationIdRef.current = null;
       }
     }
   };
@@ -1574,7 +1476,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1640,7 +1541,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1694,7 +1594,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1995,7 +1894,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
   const applyBestdoriSkinSelection = async (
     selection: SkinSelection,
-    persist: boolean,
   ) => {
     const initialNormalized = normalizeSkinSelection(selection);
     const finishSkin = startOperation("editor.skin.apply", { selection: initialNormalized });
@@ -2112,8 +2010,6 @@ export function useEditorIoAndShortcuts(params: any) {
       setUnloadedSavedSkinSelection(fellBackToDefault ? initialNormalized : null);
       await previousApplied?.dispose();
 
-      void persist;
-
       finishSkin(undefined, fellBackToDefault ? { fallbackToDefault: true } : undefined);
       completeDownloadProgress();
       if (fellBackToDefault) {
@@ -2132,7 +2028,6 @@ export function useEditorIoAndShortcuts(params: any) {
       if (skinApplySeqRef.current === sequence) {
         setIsSkinApplying(false);
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };

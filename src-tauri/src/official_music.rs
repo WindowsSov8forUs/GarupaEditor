@@ -48,7 +48,7 @@ pub async fn official_music_request(client_version: String, data_version: Option
         // Idle, not total: a master downloads for minutes on a slow link while data keeps arriving.
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
         .build().map_err(|e| e.to_string())?;
-    let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), |_, _| {}, background.unwrap_or(false))
+    let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), background.unwrap_or(false))
         .await.map_err(|e| e.message)?;
     let server = server.to_owned();
     tauri::async_runtime::spawn_blocking(move || decode_response(bytes, master, &protocol, &server)).await.map_err(|e| e.to_string())?

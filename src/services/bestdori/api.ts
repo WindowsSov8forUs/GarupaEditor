@@ -1,3 +1,4 @@
+import { decodeBase64, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
 import { downloadBytes } from "../download";
@@ -25,7 +26,6 @@ import type { OfficialSongInfo } from "../officialMusicLibrary";
 /** Song data the resource and import helpers read: a Bestdori song, or an official library song built from the master. */
 export type SongResourceInfo = BestdoriSongInfo | OfficialSongInfo;
 import {
-  decodeBase64ToArrayBuffer,
   invokeTauriCommand,
   isTauriRuntimeEnvironment,
 } from "./transport";
@@ -297,19 +297,6 @@ function normalizeBestdoriFileBytes(value: ArrayBuffer | Uint8Array): Uint8Array
     return value;
   }
   return new Uint8Array(value);
-}
-
-function encodeBytesToBase64(bytes: Uint8Array): string {
-  if (bytes.length === 0) {
-    return "";
-  }
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.subarray(index, index + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
 }
 
 function trimNonEmptyStringOrNull(value: unknown): string | null {
@@ -739,14 +726,10 @@ async function requestBestdoriPostMultipartFileJson<T>(
     return invokeTauriCommand<T>("bestdori_post_multipart_file", {
       params: {
         url: normalizedEndpoint,
-        fieldName: files[0]?.fieldName ?? params.fieldName,
-        fileName: files[0]?.fileName ?? params.fileName,
-        fileBase64: encodeBytesToBase64(files[0]?.fileBytes ?? params.fileBytes),
-        mimeType: trimNonEmptyStringOrNull(files[0]?.mimeType ?? params.mimeType) ?? null,
         files: files.map((file) => ({
           fieldName: file.fieldName,
           fileName: file.fileName,
-          fileBase64: encodeBytesToBase64(file.fileBytes),
+          fileBase64: encodeBase64(file.fileBytes),
           mimeType: trimNonEmptyStringOrNull(file.mimeType) ?? null,
         })),
         fields: params.fields ?? null,
@@ -799,12 +782,7 @@ async function requestBestdoriBinaryBase64(
     });
   }
   const buffer = await downloadBytes(normalizedEndpoint);
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += 1) {
-    binary += String.fromCharCode(bytes[index]);
-  }
-  return btoa(binary);
+  return encodeBase64(new Uint8Array(buffer));
 }
 
 // Song previews download a chart's full audio; keep the latest few by URL so the live start
@@ -838,7 +816,7 @@ export async function fetchSongPreviewMedia(url: string, hostScope: RequestHostS
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const encoded = await invokeTauriCommand<string | null>("bestdori_fetch_binary_background", { url, hostScope, requestId });
-      bytes = encoded === null ? null : new Uint8Array(decodeBase64ToArrayBuffer(encoded));
+      bytes = encoded === null ? null : decodeBase64(encoded);
     } finally { signal.removeEventListener("abort", cancel); }
   } else {
     const activity = downloadActivity.begin({ background: true });
@@ -865,7 +843,7 @@ export async function fetchBestdoriFileBlob(
   const cached = prefetched(url);
   if (cached !== undefined) return new Blob([Uint8Array.from(cached)], { type: mimeType });
   const base64 = await requestBestdoriBinaryBase64(url, label, { hostScope });
-  const buffer = decodeBase64ToArrayBuffer(base64);
+  const buffer = decodeBase64(base64).buffer;
   return new Blob([buffer], { type: mimeType });
 }
 
@@ -1047,7 +1025,7 @@ export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): 
       files: files.map(({ fieldName, file }) => ({
         fieldName,
         fileName: normalizeBestdoriUploadFileName(file.fileName),
-        fileBase64: encodeBytesToBase64(file.fileBytes),
+        fileBase64: encodeBase64(file.fileBytes),
         mimeType: trimNonEmptyStringOrNull(file.mimeType),
       })),
     },
@@ -1101,7 +1079,7 @@ export async function fetchBestdoriOfficialBms(
   const bgmFile = normalizeBestdoriAssetSegment(songInfo.bgmFile, "song bgmFile", true);
   const bucket = Math.ceil(normalizedChartId / 10) * 10;
   const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/musicscore/musicscore${bucket}_rip/${encodeURIComponent(bgmFile)}_${normalizedDifficulty}.txt`;
-  const text = new TextDecoder().decode(decodeBase64ToArrayBuffer(await requestBestdoriBinaryBase64(endpoint, "bestdori official bms")));
+  const text = new TextDecoder().decode(decodeBase64(await requestBestdoriBinaryBase64(endpoint, "bestdori official bms")));
   if (text.trimStart().startsWith("<")) throw new Error(`Bestdori ${server} 服没有这一难度的 BMS 谱面`);
   return text;
 }
@@ -1389,11 +1367,6 @@ function buildMovieResources(videos: Record<string, SongResourceInfoVideo>, serv
   return Object.freeze(resources);
 }
 
-export function buildBestdoriSongMvUrl(songInfo: SongResourceInfo): string | null {
-  const movies = buildBestdoriSongMovieResources(songInfo);
-  return movies.length === 0 ? null : movies[movies.length - 1]!.url;
-}
-
 export async function fetchBestdoriSongResourceUrls(
   songId: number,
   options?: { songInfo?: SongResourceInfo; server?: BestdoriSongServerName },
@@ -1508,5 +1481,5 @@ export async function fetchTestServerMedia(url: string): Promise<Uint8Array> {
   const cached = prefetched(resolveTestServerResourceUrl(url));
   if (cached !== undefined) return Uint8Array.from(cached);
   const encoded = await requestBestdoriBinaryBase64(resolveTestServerResourceUrl(url), "test server media", {hostScope:"sonolus"});
-  return new Uint8Array(decodeBase64ToArrayBuffer(encoded));
+  return decodeBase64(encoded);
 }
