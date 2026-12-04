@@ -174,6 +174,8 @@ interface OwnerRuntime {
   instance: ParticleInstanceIdentity;
   readonly root: ParticleRootId;
   readonly systems: Map<string, OwnerSystemRuntime>;
+  /** `systems`' keys by definition ordinal, as last worked out; null after a system was added or removed. */
+  orderedSystemIds: readonly string[] | null;
 }
 
 export interface ParticleSystemTransformUpdate {
@@ -301,6 +303,7 @@ export class DeterministicParticleSimulation {
         instance: Object.freeze({ ...instance }),
         root,
         systems: new Map<string, OwnerSystemRuntime>(),
+        orderedSystemIds: null,
       };
       this.owners.set(ownerKey, owner);
     } else if (owner.root !== root || !sameParticleInstance(owner.instance, instance) ||
@@ -323,6 +326,7 @@ export class DeterministicParticleSimulation {
       if (profile === undefined) throw fault("particle.simulation.missing-profile", "Every selected system profile must resolve.");
       const runtime = this.createSystemRuntime(owner, record, profile);
       owner.systems.set(record.definition.identity, runtime);
+      owner.orderedSystemIds = null;
       this.prewarm(owner, record, profile, runtime);
     }
   }
@@ -543,6 +547,7 @@ export class DeterministicParticleSimulation {
       const runtime = owner.systems.get(identity)!;
       this.instanceStates.delete(runtime.instanceStateKey);
       owner.systems.delete(identity);
+      owner.orderedSystemIds = null;
     }
   }
 
@@ -586,8 +591,7 @@ export class DeterministicParticleSimulation {
     // continue to consume the supplied outer-frame delta.
     void paused;
     for (const owner of this.owners.values()) {
-      const orderedSystems = [...owner.systems.keys()].sort((left, right) =>
-        this.definitions.get(left)!.ordinal - this.definitions.get(right)!.ordinal);
+      const orderedSystems = this.orderedSystemsOf(owner);
       for (const identity of orderedSystems) {
         const runtime = owner.systems.get(identity)!;
         if (!runtime.playing) continue;
@@ -619,13 +623,22 @@ export class DeterministicParticleSimulation {
     }
   }
 
+  /**
+   * The owner's systems in definition order (ties in the order they were added). Worked out again only after
+   * the owner's systems change: stepping and sampling ask every frame.
+   */
+  private orderedSystemsOf(owner: OwnerRuntime): readonly string[] {
+    owner.orderedSystemIds ??= [...owner.systems.keys()].sort((left, right) =>
+      this.definitions.get(left)!.ordinal - this.definitions.get(right)!.ordinal);
+    return owner.orderedSystemIds;
+  }
+
   samples(): readonly ParticleRenderSample[] {
     const samples: ParticleRenderSample[] = [];
     // Each system's sort distance is decoded once, not on every comparison.
     const sortDistances = new Map<ParticleRenderSample, number>();
     for (const owner of this.owners.values()) {
-      const orderedSystems = [...owner.systems.keys()].sort((left, right) =>
-        this.definitions.get(left)!.ordinal - this.definitions.get(right)!.ordinal);
+      const orderedSystems = this.orderedSystemsOf(owner);
       for (const identity of orderedSystems) {
         const runtime = owner.systems.get(identity)!;
         const record = this.definitions.get(identity)!;
@@ -2339,6 +2352,8 @@ function cloneOwner(owner: OwnerRuntime): OwnerRuntime {
     particleSystemSetupScale: owner.particleSystemSetupScale,
     instance: Object.freeze({ ...owner.instance }),
     root: owner.root,
+    // The copy's systems keep the same keys in the same order.
+    orderedSystemIds: owner.orderedSystemIds,
     systems: new Map([...owner.systems].map(([identity, runtime]) => [identity, {
       instanceStateKey: runtime.instanceStateKey,
       playing: runtime.playing,
