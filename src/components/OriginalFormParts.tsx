@@ -29,10 +29,7 @@ const formPrefabs = formProfile.prefabs as unknown as Record<string, OriginalPre
 
 const stepperSource = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
 const stepperRoot = stepperSource.nodeAt("HiSpeed");
-const stepperNodes = stepperSource.prefab.nodes.filter(node => stepperSource.isWithin(node.id, stepperRoot.id))
-  .map(node => node.id === stepperRoot.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const stepperPrefab = { ...stepperSource.prefab, nodes: stepperNodes,
-  components: stepperSource.prefab.components.filter(component => stepperNodes.some(node => node.id === component.node)) };
+const stepperPrefab = stepperSource.subtree(stepperRoot.id);
 const stepperLayout = new OriginalPrefabModel(stepperPrefab);
 const stepperBody = stepperLayout.nodeAt("HiSpeed/Body");
 
@@ -301,14 +298,7 @@ export function OriginalFormInput({ multiline = false, rows = 6, className = "",
 
 /** SubTitle/base is a separate source component, not an OptionPageCaption. */
 // The subtitle's subtree, cut out once: only the text and width differ between renders.
-const subtitlePrefab = (() => {
-  const source = settingsLayout;
-  const root = source.nodeAt("HiSpeed/SubTitle");
-  const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, root.id))
-    .map(node => node.id === root.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-  return { ...source.prefab, nodes,
-    components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
-})();
+const subtitlePrefab = settingsLayout.subtree(settingsLayout.nodeAt("HiSpeed/SubTitle").id);
 export function OriginalFormSubtitle({ text }: { text: string }) {
   const { ref, width } = useFormWidth();
   const prefab = subtitlePrefab;
@@ -493,10 +483,9 @@ export function OriginalFormButton({ tone = "gray", size = "normal", children, c
   const { model, left, top, width, height } = useMemo(() => {
     const labelId = tone === "pink" ? 42 : 38;
     const root = buttonSource.nodes.get(buttonSource.components.get(buttonId)!.node)!;
-    const nodes = buttonSource.prefab.nodes.filter(node => buttonSource.isWithin(node.id, root.id))
-      .map(node => node.id === root.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-    const model = new OriginalPrefabModel({ ...buttonSource.prefab, nodes,
-      components: buttonSource.prefab.components.filter(component => nodes.some(node => node.id === component.node))
+    const button = buttonSource.subtree(root.id);
+    const model = new OriginalPrefabModel({ ...button,
+      components: button.components
         .map(component => component.id === buttonId && size !== "normal" ? { ...component, data: { ...component.data,
           initializeTemplateWidth: size === "icon" ? 8 : 4, initializeTemplateHeight: size === "tall" ? 4 : 3 } } : component) },
       { components: { [labelId]: { mText: label, ...(size !== "normal"

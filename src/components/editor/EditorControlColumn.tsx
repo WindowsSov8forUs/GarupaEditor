@@ -137,10 +137,7 @@ export function EditorMirrorTools({ enabled, onMirror, mirrorIcon, trailing }: {
 // with the menu, NEW and alert icons hidden and the play/pause glyph drawn where the menu icon sits.
 const menuSource = new OriginalPrefabModel(ORIGINAL_PREFABS.header!);
 const menuRoot = menuSource.nodeAt("TopRightMenu/buttonMenu");
-const menuNodes = menuSource.prefab.nodes.filter(node => menuSource.isWithin(node.id, menuRoot.id))
-  .map(node => node.id === menuRoot.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const menuPrefab = { ...menuSource.prefab, nodes: menuNodes,
-  components: menuSource.prefab.components.filter(item => menuNodes.some(node => node.id === item.node)) };
+const menuPrefab = menuSource.subtree(menuRoot.id), menuNodes = menuPrefab.nodes;
 const menuLocal = new OriginalPrefabModel(menuPrefab);
 const menuSurface = menuLocal.componentAt(menuRoot.id, "UISprite")!;
 const menuButton = menuLocal.componentAt(menuRoot.id, "StarUIButton")!;
