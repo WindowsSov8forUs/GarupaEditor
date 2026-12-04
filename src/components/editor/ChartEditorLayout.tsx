@@ -28,7 +28,7 @@ import { EDITOR_STACK, HOME_STACK, leaveLivePreparation, openDetailPage, popPage
 import { AppSettingsModal } from "../AppSettingsModal";
 import { OriginalUiSoundProvider } from "../OriginalUiSound";
 import { BestdoriLoginModal } from "../BestdoriLoginModal";
-import { useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ExportJsonModal } from "../ExportJsonModal";
 import { ChartCodeEditModal } from "../ChartCodeEditModal";
 import { SongInformationEditPage } from "../SongInformationEditPage";
@@ -151,17 +151,15 @@ const interactionWindow = {
   },
 };
 
-/** Hides a note's hitbox when it lies outside the canvas interaction window. */
-function NoteWindowCull({ y, children }: { y: number; children: ReactNode }) {
-  const window = useSyncExternalStore(interactionWindow.subscribe, interactionWindow.get);
-  if (y < window.top - 48 || y > window.bottom + 48) return null;
-  return <>{children}</>;
-}
+/** How far outside the canvas interaction window a note's hitbox is still kept, in board px. */
+const NOTE_HITBOX_WINDOW_MARGIN = 48;
 
-function SlideSegmentsLayer({ render }: { render: (window: { top: number; bottom: number }) => ReactNode }) {
+/** Renders what lies in the canvas interaction window; the one subscriber for everything `render` returns. */
+const InteractionWindowLayer = memo(function InteractionWindowLayer({ render }: { render: (window: { top: number; bottom: number }) => ReactNode }) {
   const window = useSyncExternalStore(interactionWindow.subscribe, interactionWindow.get);
-  return <>{render(window)}</>;
-}
+  // Rendered again only for a new window or a new `render`: the layout's other renders pass the same one.
+  return useMemo(() => <>{render(window)}</>, [render, window]);
+});
 
 /** The note a press on a note's button means: of the overlapping buttons under it, the note whose centre is nearest. */
 function pressedNoteOf(runtime: any, event: { clientX: number; clientY: number }, fallback: any) {
@@ -1409,21 +1407,37 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   }, [vm.hiddenMarkColors]);
   // Hidden nodes are drawn faint unless the Hidden tool is armed (a selected one is not).
   const isHiddenMarkIdle = !(isToolArmed && tool === "hidden");
-  const renderedNoteButtons = useMemo(
-    () =>
-      renderNotes.map((note: any) => {
+  // Where each note's button sits. Scrolling and selecting leave this alone.
+  const notePlacements = useMemo(
+    () => renderNotes.map((note: any) => {
+      const { lane, beat } = getRenderedNotePlacement(note);
+      return { note, lane, beat, y: (getNoteDisplayY?.(note, beat) ?? beatToY(beat)) as number };
+    }),
+    [renderNotes, getRenderedNotePlacement, getNoteDisplayY, beatToY],
+  );
+  // The buttons of the notes in the interaction window only: a chart's other notes cost a comparison each.
+  const renderNoteButtons = useCallback(
+    (window: { top: number; bottom: number }) => {
+      const buttons: ReactNode[] = [];
+      const [top, bottom] = [window.top - NOTE_HITBOX_WINDOW_MARGIN, window.bottom + NOTE_HITBOX_WINDOW_MARGIN];
+      for (const placement of notePlacements) {
+        if (placement.y < top || placement.y > bottom) continue;
+        const button = renderNoteButton(placement);
+        if (button !== null) buttons.push(button);
+      }
+      return buttons;
+
+      function renderNoteButton({ note, lane: placedLane, beat: placedBeat, y: placedY }: (typeof notePlacements)[number]): ReactNode {
         if (note.type === "hidden") {
           // A Hidden node is a note one lane wide on the board, drawn as its mark (the skin's slide among body); off
           // the beat lines it is neither shown nor operable on a board too compressed for subdivision lines.
           if (!vm.isHiddenNodeShown(note)) return null;
           const span = getNoteSpanLanes(note);
-          const { lane, beat } = getRenderedNotePlacement(note);
-          const y = getNoteDisplayY?.(note, beat) ?? beatToY(beat);
+          const [lane, y] = [placedLane, placedY];
           const mark = editorHiddenMarkGeometry(span, LANE_WIDTH, noteVisualScale, vm.hiddenMarkBoxAt(span));
           const isStart = isSlideBuilding && slideBuildSelectedIdSet.has(note.id);
           const muted = isNoteOutsideActiveTimingGroup?.(note) === true;
           return (
-            <NoteWindowCull key={note.id} y={y}>
             <button key={note.id} type="button" data-note-id={note.id}
               className={`note-token note-hitbox hidden-node-token ${isHiddenMarkIdle ? "is-idle" : ""} ${selectedNoteIdSet.has(note.id) ? "selected" : ""} ${muted ? "timing-group-muted" : ""}`}
               style={{ left: (laneToColumn(lane) + 0.5) * LANE_WIDTH, top: y,
@@ -1438,14 +1452,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 style={{ left: `calc(50% + ${mark.offsetX - mark.width / 2}px)`, top: `calc(50% + ${mark.offsetY - mark.height / 2}px)`,
                   width: mark.width, height: mark.height }} />
             </button>
-            </NoteWindowCull>
           );
         }
         const spec = NOTE_SPECS[note.type];
         const isDirectional = isDirectionalNoteType(note.type);
         const spanLanes = getNoteSpanLanes(note);
-        const { lane: renderLane, beat: renderBeat } = getRenderedNotePlacement(note);
-        const renderY = getNoteDisplayY?.(note, renderBeat) ?? beatToY(renderBeat);
+        const [renderLane, renderBeat, renderY] = [placedLane, placedBeat, placedY];
         const directionalStartLane = noteLaneSpanStart(note.type, renderLane, spanLanes);
         const resolved = resolvePlacedNoteLayers(note, { beat: renderBeat });
         if (!resolved.layers.base) {
@@ -1480,7 +1492,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         const noteTokenClassName = `note-token note-hitbox has-sprite ${spriteLayers.overlay ? "composite" : ""} ${isNoteSelected ? "selected" : ""} ${isDirectional ? "directional" : ""} ${isTimingGroupMuted ? "timing-group-muted" : ""}`;
 
         return (
-          <NoteWindowCull key={note.id} y={renderY}>
           <button
             key={note.id}
             type="button"
@@ -1493,17 +1504,15 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             onContextMenu={handleSharedNoteContextMenu}
           >
           </button>
-          </NoteWindowCull>
         );
-      }),
+      }
+    },
     [
       LANE_WIDTH,
       NOTE_SPECS,
-      beatToY,
       formatBeat,
       getNoteSpanLanes,
-      getRenderedNotePlacement,
-      getNoteDisplayY,
+      notePlacements,
       getSpriteAspectRatio,
       handleSharedNoteClick,
       handleSharedNoteContextMenu,
@@ -1514,7 +1523,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       laneToColumn,
       noteVisualScale,
       directionalBaseWidthPx,
-      renderNotes,
       renderDirectionalSprite,
       renderSpriteStack,
       resolvePlacedNoteLayers,
@@ -1844,12 +1852,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   
                   
                   <div className="slide-chain-layer">
-                    <SlideSegmentsLayer render={renderSlideSegments} />
+                    <InteractionWindowLayer render={renderSlideSegments} />
                   </div>
 
 
                   <div className={`note-layer${isToolArmed && tool === "curve" ? " curve-armed" : ""}`} style={hiddenMarkPaintStyle}>
-                    {renderedNoteButtons}
+                    <InteractionWindowLayer render={renderNoteButtons} />
 
                     {canvasPreviewType && canvasPreviewSpec && canvasPreviewLayers && canvasPreviewHasSprite && (
                       <>
