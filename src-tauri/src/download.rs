@@ -57,7 +57,7 @@ impl DownloadError {
         Self { message: super::describe_request_error(error), summary, retryable, retry_after: None }
     }
 
-    fn local(error: std::io::Error) -> Self {
+    pub(super) fn local(error: std::io::Error) -> Self {
         Self { message: format!("download destination failed: {error}"), summary: "无法写入下载文件，请检查存储空间和目录权限".to_owned(),
             retryable: false, retry_after: None }
     }

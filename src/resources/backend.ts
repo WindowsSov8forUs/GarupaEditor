@@ -19,9 +19,20 @@ export interface ResourceInstallFile {
   readonly bytes: Uint8Array;
 }
 
+/**
+ * A package file the platform downloaded straight into its own storage: the webview holds a token for it, not
+ * its bytes. Only the backend of that platform takes these.
+ */
+export interface StagedResourceInstallFile {
+  readonly logicalPath: string;
+  readonly mediaType: string;
+  readonly stagedToken: string;
+  readonly byteLength: number;
+}
+
 export interface ResourceInstallInput {
   readonly descriptor: NetworkResourceDescriptor;
-  readonly files: readonly ResourceInstallFile[];
+  readonly files: readonly (ResourceInstallFile | StagedResourceInstallFile)[];
 }
 
 export interface BuiltinResourceInstallInput {

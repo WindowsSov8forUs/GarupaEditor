@@ -19,7 +19,8 @@ export function isTauriRuntimeEnvironment(): boolean {
 }
 
 /** Network commands that can report their transfer as background (progress only, never the download screen). */
-const BACKGROUND_CAPABLE = new Set(["bestdori_fetch_json", "bestdori_fetch_json_conditional", "bestdori_fetch_binary", "official_music_request"]);
+const BACKGROUND_CAPABLE = new Set(["bestdori_fetch_json", "bestdori_fetch_json_conditional", "bestdori_fetch_binary",
+  "bestdori_fetch_to_resource_stage", "official_music_request"]);
 let backgroundDepth = 0;
 /**
  * Runs work whose transfers are background revalidation: while it runs, the network commands above are sent as
@@ -37,7 +38,8 @@ export async function invokeTauriCommand<T>(command: string, args?: Record<strin
     return await invoke<T>(command, effective);
   } catch (error) {
     if ((command === "bestdori_fetch_json" || command === "bestdori_fetch_json_conditional"
-      || command === "bestdori_fetch_binary" || command === "bestdori_fetch_binary_background")
+      || command === "bestdori_fetch_binary" || command === "bestdori_fetch_binary_background"
+      || command === "bestdori_fetch_to_resource_stage")
       && error !== null && typeof error === "object" && "message" in error && typeof error.message === "string") {
       if ("userMessage" in error && typeof error.userMessage === "string") {
         throw new DownloadFailure(error.message, error.userMessage);

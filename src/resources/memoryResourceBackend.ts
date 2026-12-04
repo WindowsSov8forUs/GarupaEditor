@@ -97,9 +97,12 @@ export class MemoryApplicationResourceBackend implements ApplicationResourceBack
     if (input.descriptor.origin !== "network") {
       return invalid("resources.memory.install-non-network");
     }
+    // Staged files live in a native store; this backend has none.
+    const files = input.files.filter((file): file is ResourceInstallFile => "bytes" in file);
+    if (files.length !== input.files.length) return invalid("resources.memory.staged-file-unsupported");
     const prepared = await prepareStoredResource(
       Object.freeze({ ...input.descriptor, availability: "installed" as const }),
-      input.files,
+      files,
     );
     if (prepared.status === "rejected") return prepared;
     this.records.set(input.descriptor.ref.id, prepared.value);

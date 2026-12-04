@@ -544,6 +544,8 @@ export class ApplicationResourceManager {
       return invalid("resources.manager.workspace-network-media-file-count");
     }
     const file = installed.value.files[0]!;
+    // Media comes back as bytes: the workspace import validates them here before storing them.
+    if (!("bytes" in file)) return invalid("resources.manager.workspace-network-media-staged");
     return this.importWorkspaceMedia({
       purpose,
       fileName: file.logicalPath,

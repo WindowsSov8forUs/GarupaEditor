@@ -5,6 +5,7 @@ import type {
   ResourceCatalogProvider,
   ResourceInstallInput,
   ResourceInstallFile,
+  StagedResourceInstallFile,
 } from "../backend";
 import {
   createResourceRef,
@@ -17,7 +18,9 @@ import {
 import { observeResourceIntegrity } from "../sha256";
 import {
   BESTDORI_ASSET_SERVERS,
+  discardBestdoriInstallFiles,
   fetchBestdoriFileBlob,
+  fetchBestdoriInstallFile,
   fetchBestdoriJson,
   fetchBestdoriSongIndex,
   type BestdoriSongIndex,
@@ -233,16 +236,18 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
     if (filenames.status === "rejected") return filenames;
     const complete = this.validatePackageFiles(descriptor, filenames.value);
     if (complete.status === "rejected") return complete;
-    const files: ResourceInstallFile[] = [];
+    const files: (ResourceInstallFile | StagedResourceInstallFile)[] = [];
     for (const logicalPath of filenames.value) {
       const url = `${source.assetBaseUrl}/${encodeLogicalPath(logicalPath)}`;
       try {
         const mediaType = mediaTypeForPath(logicalPath);
-        const blob = await fetchBestdoriFileBlob(url, mediaType, `bestdori ${logicalPath}`);
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.byteLength === 0) throw new Error("downloaded file is empty");
-        files.push(Object.freeze({ logicalPath, mediaType, bytes }));
+        const fetched = await fetchBestdoriInstallFile(url, `bestdori ${logicalPath}`);
+        files.push(Object.freeze("stagedToken" in fetched
+          ? { logicalPath, mediaType, stagedToken: fetched.stagedToken, byteLength: fetched.byteLength }
+          : { logicalPath, mediaType, bytes: fetched.bytes }));
+        if (fetched.byteLength === 0) throw new Error("downloaded file is empty");
       } catch (error) {
+        await discardBestdoriInstallFiles(files);
         return resourceRejected(
           "resource-transaction-failed",
           "resources.bestdori.package-download-failed",

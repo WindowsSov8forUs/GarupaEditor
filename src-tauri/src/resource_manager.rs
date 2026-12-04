@@ -29,6 +29,13 @@ struct ResourceRuntimeState {
     snapshots: HashMap<String, Arc<StoredSnapshot>>,
     released_snapshots: HashSet<String>,
     pending_workspace_imports: HashMap<String, PendingWorkspaceMediaImport>,
+    /// Downloads written straight into the transactions directory, by token, until a package install takes them.
+    staged_downloads: HashMap<String, StagedDownload>,
+}
+
+struct StagedDownload {
+    path: PathBuf,
+    integrity: ObservedIntegrityDto,
 }
 
 struct PendingWorkspaceMediaImport {
@@ -124,7 +131,99 @@ impl StoredResourceRecord {
 pub struct ResourceInstallFileInput {
     pub logical_path: String,
     pub media_type: String,
-    pub base64_data: String,
+    /// The file's bytes as base64 text, or
+    #[serde(default)]
+    pub base64_data: Option<String>,
+    /// the token of a download already staged here (resource_stage_download).
+    #[serde(default)]
+    pub staged_token: Option<String>,
+}
+
+/// One file of a package being committed, with where its bytes are.
+struct InstallFile {
+    logical_path: String,
+    media_type: String,
+    content: InstallContent,
+}
+
+enum InstallContent {
+    Bytes(Vec<u8>),
+    /// A file in the transactions directory whose content was already observed; the commit moves it.
+    Staged(StagedDownload),
+}
+
+/// The files of an install request, with the staged downloads they name taken out of `runtime`. A request that
+/// fails here leaves the downloads it named to `discard_staged_downloads`.
+fn take_install_files(
+    runtime: &mut ResourceRuntimeState,
+    files: Vec<ResourceInstallFileInput>,
+) -> Result<Vec<InstallFile>, String> {
+    files.into_iter().map(|file| {
+        let content = match (file.base64_data, file.staged_token) {
+            (Some(text), None) => InstallContent::Bytes(base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .map_err(|error| format!("decode resource file failed: {error}"))?),
+            (None, Some(token)) => InstallContent::Staged(runtime.staged_downloads.remove(&token)
+                .ok_or_else(|| format!("staged download is unavailable: {}", file.logical_path))?),
+            _ => return Err(format!("resource file needs either its bytes or a staged download: {}", file.logical_path)),
+        };
+        Ok(InstallFile { logical_path: file.logical_path, media_type: file.media_type, content })
+    }).collect()
+}
+
+fn staged_tokens(files: &[ResourceInstallFileInput]) -> Vec<String> {
+    files.iter().filter_map(|file| file.staged_token.clone()).collect()
+}
+
+/// Forgets the staged downloads under `tokens` and removes whatever is left of their files.
+fn discard_staged_downloads(root: &Path, state: &ApplicationResourceState, tokens: &[String]) {
+    if let Ok(mut runtime) = state.runtime.lock() {
+        for token in tokens { runtime.staged_downloads.remove(token); }
+    }
+    for token in tokens {
+        // A token is an identity this module issued; anything else names no directory of its own.
+        if token.starts_with("download-") && normalize_segment(token, "staged download").as_deref() == Ok(token.as_str()) {
+            let _ = fs::remove_dir_all(root.join("transactions").join(token));
+        }
+    }
+}
+
+/// A new place in the transactions directory for a download to be written to: its token and file path.
+pub(crate) fn begin_staged_download(app: &tauri::AppHandle) -> Result<(String, PathBuf), String> {
+    let state = app.state::<ApplicationResourceState>();
+    let root = resource_root(app)?;
+    let token = next_identity(state.inner(), "download");
+    let directory = root.join("transactions").join(&token);
+    fs::create_dir_all(&directory).map_err(|error| format!("create download transaction failed: {error}"))?;
+    Ok((token, directory.join("download.bin")))
+}
+
+/// Observes a finished download and keeps it for the install that names its token. Returns its length.
+pub(crate) fn finish_staged_download(app: &tauri::AppHandle, token: &str, path: &Path) -> Result<u64, String> {
+    let state = app.state::<ApplicationResourceState>();
+    let staged = observe_synced_file(path).and_then(|integrity| {
+        let byte_length = integrity.byte_length;
+        state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?
+            .staged_downloads.insert(token.to_string(), StagedDownload { path: path.to_path_buf(), integrity });
+        Ok(byte_length)
+    });
+    if staged.is_err() { abandon_staged_download(path); }
+    staged
+}
+
+/// Removes a download that never finished.
+pub(crate) fn abandon_staged_download(path: &Path) {
+    if let Some(directory) = path.parent() { let _ = fs::remove_dir_all(directory); }
+}
+
+/// Drops staged downloads no install will take: the package's other files failed to download.
+#[tauri::command]
+pub async fn resource_discard_staged_downloads(app: tauri::AppHandle, tokens: Vec<String>) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        discard_staged_downloads(&resource_root(&app)?, state.inner(), &tokens);
+        Ok(())
+    }).await
 }
 
 #[derive(Deserialize)]
@@ -277,6 +376,7 @@ fn initialize_resources(
     runtime.snapshots.clear();
     runtime.released_snapshots.clear();
     runtime.pending_workspace_imports.clear();
+    runtime.staged_downloads.clear();
     let index = read_index(&root)?;
     let mut records = Vec::new();
     for resource_id in index.resource_ids {
@@ -420,7 +520,7 @@ fn resource_install_builtin_package_blocking(
     input: ResourceInstallNetworkInput,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<StoredResourceRecordDto, String> {
-    let _guard = state
+    let mut runtime = state
         .runtime
         .lock()
         .map_err(|error| format!("lock resource state failed: {error}"))?;
@@ -431,7 +531,7 @@ fn resource_install_builtin_package_blocking(
     let record = commit_resource(
         &root,
         input.descriptor,
-        input.files,
+        take_install_files(&mut runtime, input.files)?,
         &next_identity(state.inner(), "builtin"),
     )?;
     state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
@@ -451,7 +551,22 @@ fn resource_install_network_package_blocking(
     input: ResourceInstallNetworkInput,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<StoredResourceRecordDto, String> {
-    let _guard = state
+    // Whatever the outcome, the downloads this request names end here: committed files were moved into the
+    // store, and the rest must not outlive the request.
+    let tokens = staged_tokens(&input.files);
+    let result = install_network_package(&app, input, state.inner());
+    if !tokens.is_empty() {
+        if let Ok(root) = resource_root(&app) { discard_staged_downloads(&root, state.inner(), &tokens); }
+    }
+    result
+}
+
+fn install_network_package(
+    app: &tauri::AppHandle,
+    input: ResourceInstallNetworkInput,
+    state: &ApplicationResourceState,
+) -> Result<StoredResourceRecordDto, String> {
+    let mut runtime = state
         .runtime
         .lock()
         .map_err(|error| format!("lock resource state failed: {error}"))?;
@@ -468,12 +583,12 @@ fn resource_install_network_package_blocking(
     {
         return Err("chart media cannot be installed as a global network record".to_string());
     }
-    let root = resource_root(&app)?;
+    let root = resource_root(app)?;
     let record = commit_resource(
         &root,
         input.descriptor,
-        input.files,
-        &next_identity(state.inner(), "network"),
+        take_install_files(&mut runtime, input.files)?,
+        &next_identity(state, "network"),
     )?;
     state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
     Ok(record.dto())
@@ -482,21 +597,36 @@ fn resource_install_network_package_blocking(
 #[tauri::command]
 pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput) -> Result<StoredResourceRecordDto, String> {
     blocking(move || {
+        if file.logical_path != "display.png" || file.media_type != "image/png" {
+            return Err("display image must be a decoded PNG".to_string());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(file.base64_data.as_deref().unwrap_or_default())
+            .map_err(|error| format!("decode display image failed: {error}"))?;
         let state = app.state::<ApplicationResourceState>();
-        resource_install_display_image_blocking(app.clone(), file, state)
+        resource_install_display_image_blocking(app.clone(), bytes, state)
+    }).await
+}
+
+/// The display image's PNG as the request body itself. For webviews whose IPC carries a binary body (every
+/// platform but Android, which uses resource_install_display_image).
+#[tauri::command]
+pub async fn resource_install_display_image_bytes(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<StoredResourceRecordDto, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("display image bytes require a binary body".to_string());
+    };
+    let bytes = bytes.clone();
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_display_image_blocking(app.clone(), bytes, state)
     }).await
 }
 
 fn resource_install_display_image_blocking(
     app: tauri::AppHandle,
-    file: ResourceInstallFileInput,
+    bytes: Vec<u8>,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<StoredResourceRecordDto, String> {
     let _guard = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
-    if file.logical_path != "display.png" || file.media_type != "image/png" {
-        return Err("display image must be a decoded PNG".to_string());
-    }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(&file.base64_data).map_err(|error| format!("decode display image failed: {error}"))?;
     if !bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]) {
         return Err("display image PNG signature is invalid".to_string());
     }
@@ -519,6 +649,8 @@ fn resource_install_display_image_blocking(
         Err(error) => Err(format!("read previous display image selection failed: {error}")),
     }).collect::<Result<Vec<_>, String>>()?;
     let transaction = next_identity(state.inner(), "display-image");
+    let file = InstallFile { logical_path: "display.png".to_string(), media_type: "image/png".to_string(),
+        content: InstallContent::Bytes(bytes) };
     match commit_resource(&root, descriptor, vec![file], &transaction) {
         Ok(record) => {
             state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
@@ -1043,12 +1175,17 @@ pub async fn resource_read_snapshot_file(app: tauri::AppHandle, snapshot_id: Str
 /// The bytes as the response body. Not on Android: its webview takes every response through an evaluated script,
 /// where binary data is spelled as a number array several times its size; base64 text is the smaller script.
 #[cfg(not(target_os = "android"))]
-fn snapshot_file_response(bytes: Vec<u8>) -> tauri::ipc::Response {
+pub(crate) fn binary_response(bytes: Vec<u8>) -> tauri::ipc::Response {
     tauri::ipc::Response::new(bytes)
 }
 
+/// The response of a command that had no bytes to give: JSON null.
+pub(crate) fn absent_binary_response() -> tauri::ipc::Response {
+    tauri::ipc::Response::new("null".to_string())
+}
+
 #[cfg(target_os = "android")]
-fn snapshot_file_response(bytes: Vec<u8>) -> tauri::ipc::Response {
+pub(crate) fn binary_response(bytes: Vec<u8>) -> tauri::ipc::Response {
     let mut text = String::with_capacity(bytes.len() / 3 * 4 + 6);
     text.push('"');
     base64::engine::general_purpose::STANDARD.encode_string(bytes, &mut text);
@@ -1081,7 +1218,7 @@ fn resource_read_snapshot_file_blocking(
         .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
         .ok_or_else(|| "resource snapshot file is unavailable".to_string())?;
     let bytes = read_resource_blob(&root, file)?;
-    Ok(snapshot_file_response(bytes))
+    Ok(binary_response(bytes))
 }
 
 #[tauri::command]
@@ -1427,7 +1564,7 @@ fn commit_workspace_resource(
 fn commit_resource(
     root: &Path,
     mut descriptor: Value,
-    files: Vec<ResourceInstallFileInput>,
+    files: Vec<InstallFile>,
     transaction_id: &str,
 ) -> Result<StoredResourceRecord, String> {
     ensure_layout(root)?;
@@ -1451,15 +1588,17 @@ fn commit_resource(
                 ));
             }
             let media_type = normalize_media_type(&file.media_type)?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(file.base64_data)
-                .map_err(|error| format!("decode resource file failed: {error}"))?;
-            if bytes.is_empty() {
+            let (temp_path, integrity) = match file.content {
+                InstallContent::Bytes(bytes) => {
+                    let temp_path = transaction.join(format!("file-{index}"));
+                    write_synced(&temp_path, &bytes)?;
+                    (temp_path, observe_bytes(&bytes))
+                }
+                InstallContent::Staged(staged) => (staged.path, staged.integrity),
+            };
+            if integrity.byte_length == 0 {
                 return Err(format!("resource file is empty: {logical_path}"));
             }
-            let integrity = observe_bytes(&bytes);
-            let temp_path = transaction.join(format!("file-{index}"));
-            write_synced(&temp_path, &bytes)?;
             let blob_path = root.join("blobs").join(&integrity.sha256);
             publish_resource_blob(&temp_path, &blob_path, &integrity)?;
             stored_files.push(StoredResourceFile {
@@ -1686,11 +1825,11 @@ fn blob_matches(path: &Path, expected: &ObservedIntegrityDto) -> bool {
 fn observe_synced_file(path: &Path) -> Result<ObservedIntegrityDto, String> {
     // Opened for writing as well: Windows refuses to flush a file through a read-only handle.
     let mut file = fs::OpenOptions::new().read(true).write(true).open(path)
-        .map_err(|error| format!("read workspace media transaction failed: {error}"))?;
+        .map_err(|error| format!("read staged resource file failed: {error}"))?;
     let mut hasher = Sha256::new();
     let byte_length = std::io::copy(&mut file, &mut hasher)
-        .map_err(|error| format!("read workspace media transaction failed: {error}"))?;
-    file.sync_all().map_err(|error| format!("flush workspace media transaction failed: {error}"))?;
+        .map_err(|error| format!("read staged resource file failed: {error}"))?;
+    file.sync_all().map_err(|error| format!("flush staged resource file failed: {error}"))?;
     Ok(ObservedIntegrityDto { byte_length, sha256: format!("{:X}", hasher.finalize()) })
 }
 
@@ -1824,7 +1963,8 @@ fn resource_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub async fn resource_read_skin_thumbnail(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+/// The thumbnail's bytes in the form of `binary_response`, or null when there is none.
+pub async fn resource_read_skin_thumbnail(app: tauri::AppHandle, key: String) -> Result<tauri::ipc::Response, String> {
     blocking(move || {
         resource_read_skin_thumbnail_blocking(app, key)
     }).await
@@ -1833,13 +1973,13 @@ pub async fn resource_read_skin_thumbnail(app: tauri::AppHandle, key: String) ->
 fn resource_read_skin_thumbnail_blocking(
     app: tauri::AppHandle,
     key: String,
-) -> Result<Option<String>, String> {
+) -> Result<tauri::ipc::Response, String> {
     let path = resource_root(&app)?
         .join("derived/skin-thumbnails")
         .join(format!("{}.png", digest_text(&key)));
     match fs::read(path) {
-        Ok(bytes) => Ok(Some(base64::engine::general_purpose::STANDARD.encode(bytes))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(bytes) => Ok(binary_response(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(absent_binary_response()),
         Err(error) => Err(format!("read skin thumbnail failed: {error}")),
     }
 }
@@ -1847,8 +1987,29 @@ fn resource_read_skin_thumbnail_blocking(
 #[tauri::command]
 pub async fn resource_write_skin_thumbnail(app: tauri::AppHandle, key: String, base64_data: String) -> Result<(), String> {
     blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(base64_data)
+            .map_err(|error| format!("decode skin thumbnail failed: {error}"))?;
         let state = app.state::<ApplicationResourceState>();
-        resource_write_skin_thumbnail_blocking(app.clone(), state, key, base64_data)
+        resource_write_skin_thumbnail_blocking(app.clone(), state, key, bytes)
+    }).await
+}
+
+/// The thumbnail as the request body itself, its key (UTF-8, as base64) in a header. For webviews whose IPC
+/// carries a binary body (every platform but Android, which uses resource_write_skin_thumbnail).
+#[tauri::command]
+pub async fn resource_write_skin_thumbnail_bytes(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("skin thumbnail bytes require a binary body".to_string());
+    };
+    let key = request.headers().get("x-thumbnail-key")
+        .and_then(|value| base64::engine::general_purpose::STANDARD.decode(value.as_bytes()).ok())
+        .and_then(|key| String::from_utf8(key).ok())
+        .ok_or_else(|| "skin thumbnail bytes require a key".to_string())?;
+    let bytes = bytes.clone();
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_write_skin_thumbnail_blocking(app.clone(), state, key, bytes)
     }).await
 }
 
@@ -1856,12 +2017,9 @@ fn resource_write_skin_thumbnail_blocking(
     app: tauri::AppHandle,
     state: tauri::State<'_, ApplicationResourceState>,
     key: String,
-    base64_data: String,
+    bytes: Vec<u8>,
 ) -> Result<(), String> {
     let root = resource_root(&app)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(base64_data)
-        .map_err(|error| format!("decode skin thumbnail failed: {error}"))?;
     let path = root
         .join("derived/skin-thumbnails")
         .join(format!("{}.png", digest_text(&key)));
@@ -2773,7 +2931,7 @@ fn import_legacy_package(
 fn collect_legacy_files(
     package_root: &Path,
     directory: &Path,
-    output: &mut Vec<ResourceInstallFileInput>,
+    output: &mut Vec<InstallFile>,
 ) -> Result<(), String> {
     for entry in fs::read_dir(directory)
         .map_err(|error| format!("read legacy package directory failed: {error}"))?
@@ -2810,10 +2968,10 @@ fn collect_legacy_files(
         if bytes.is_empty() {
             return Err(format!("legacy package file is empty: {logical_path}"));
         }
-        output.push(ResourceInstallFileInput {
+        output.push(InstallFile {
             media_type: media_type_for_legacy_path(&logical_path).to_string(),
             logical_path,
-            base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            content: InstallContent::Bytes(bytes),
         });
     }
     Ok(())
@@ -2954,6 +3112,45 @@ mod storage_safety_tests {
 
         import(b"cover", "cover", "c");
         reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_package_takes_staged_downloads_and_bytes_alike() {
+        let root = scratch("staged");
+        let state = ApplicationResourceState::default();
+        let staged_path = root.join("transactions").join("download-a").join("download.bin");
+        write_synced(&staged_path, b"staged").unwrap();
+        let integrity = observe_synced_file(&staged_path).unwrap();
+        state.runtime.lock().unwrap().staged_downloads
+            .insert("download-a".to_string(), StagedDownload { path: staged_path.clone(), integrity });
+        let input = |logical_path: &str, base64_data: Option<&str>, staged_token: Option<&str>| ResourceInstallFileInput {
+            logical_path: logical_path.to_string(), media_type: "image/png".to_string(),
+            base64_data: base64_data.map(str::to_string), staged_token: staged_token.map(str::to_string),
+        };
+        let descriptor = serde_json::json!({
+            "ref": { "id": "bestdori/jp/ingameskin/noteskin/skin00" }, "origin": "network", "kind": "package",
+            "source": { "provider": "bestdori", "server": "jp" },
+            "logicalPlacement": { "provider": "bestdori", "server": "jp",
+                "canonicalPath": "ingameskin/noteskin/skin00", "identityClass": "provider-package" }
+        });
+        // "Ynl0ZXM=" is base64 of "bytes".
+        let files = take_install_files(&mut state.runtime.lock().unwrap(),
+            vec![input("a.png", None, Some("download-a")), input("b.png", Some("Ynl0ZXM="), None)]).unwrap();
+        let record = commit_resource(&root, descriptor, files, "t").unwrap();
+        assert!(!staged_path.exists());
+        assert_eq!(read_resource_blob(&root, &record.files[0]).unwrap(), b"staged");
+        assert_eq!(read_resource_blob(&root, &record.files[1]).unwrap(), b"bytes");
+        verify_record(&root, &record).unwrap();
+
+        // A token is taken once, and a file names exactly one source.
+        let mut runtime = state.runtime.lock().unwrap();
+        assert!(take_install_files(&mut runtime, vec![input("a.png", None, Some("download-a"))]).is_err());
+        assert!(take_install_files(&mut runtime, vec![input("a.png", None, None)]).is_err());
+        drop(runtime);
+        discard_staged_downloads(&root, &state, &["download-a".to_string(), "../blobs".to_string()]);
+        assert!(!root.join("transactions").join("download-a").exists());
+        assert!(root.join("blobs").exists());
         fs::remove_dir_all(&root).unwrap();
     }
 

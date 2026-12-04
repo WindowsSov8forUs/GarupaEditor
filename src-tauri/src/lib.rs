@@ -15,6 +15,7 @@ mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
+use resource_manager::{resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
     resource_abort_workspace_media_import, resource_append_workspace_media_bytes,
     resource_append_workspace_media_chunk,
@@ -871,12 +872,47 @@ async fn bestdori_fetch_binary(
     url: String,
     host_scope: Option<String>,
     background: Option<bool>,
-) -> Result<String, download::CommandError> {
+) -> Result<tauri::ipc::Response, download::CommandError> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
     let bytes = download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()),
         background.unwrap_or(false)).await?;
-    Ok(encode_base64(bytes))
+    Ok(resource_manager::binary_response(bytes))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StagedDownloadResponse {
+    token: String,
+    byte_length: u64,
+}
+
+/// Downloads a file of a resource package straight into the resource store's transactions directory, so its
+/// bytes never pass through the webview. The install that follows names the returned token.
+#[tauri::command]
+async fn bestdori_fetch_to_resource_stage(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, BestdoriAuthState>,
+    url: String,
+    host_scope: Option<String>,
+    background: Option<bool>,
+) -> Result<StagedDownloadResponse, download::CommandError> {
+    let (normalized_url, client, cookie_header) =
+        build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
+    let (token, path) = resource_manager::begin_staged_download(&app)?;
+    // Each attempt truncates the file: an interrupted body never precedes the retried one.
+    let downloaded = download::get_in(&client, &normalized_url, cookie_header.as_deref(),
+        || fs::File::create(&path).map(std::io::BufWriter::new), background.unwrap_or(false)).await
+        .and_then(|writer| writer.into_inner().map(drop).map_err(|error| download::DownloadError::local(error.into_error())));
+    if let Err(error) = downloaded {
+        resource_manager::abandon_staged_download(&path);
+        return Err(error.into());
+    }
+    let byte_length = {
+        let (app, token) = (app.clone(), token.clone());
+        resource_manager::blocking(move || resource_manager::finish_staged_download(&app, &token, &path)).await?
+    };
+    Ok(StagedDownloadResponse { token, byte_length })
 }
 
 // Cancellation for background fetches, keyed by the caller's request id. Either side may
@@ -902,7 +938,7 @@ async fn bestdori_fetch_binary_background(
     url: String,
     host_scope: Option<String>,
     request_id: String,
-) -> Result<Option<String>, download::CommandError> {
+) -> Result<tauri::ipc::Response, download::CommandError> {
     let cancel = background_fetch_cancel(&request_id);
     let outcome = async {
         let (normalized_url, client, cookie_header) =
@@ -913,7 +949,10 @@ async fn bestdori_fetch_binary_background(
             if std::future::Future::poll(cancelled.as_mut(), cx).is_ready() { return std::task::Poll::Ready(None); }
             std::future::Future::poll(download.as_mut(), cx).map(Some)
         }).await;
-        Ok::<_, download::CommandError>(match bytes { None => None, Some(bytes) => Some(encode_base64(bytes?)) })
+        Ok::<_, download::CommandError>(match bytes {
+            None => resource_manager::absent_binary_response(),
+            Some(bytes) => resource_manager::binary_response(bytes?),
+        })
     }.await;
     background_fetch_release(&request_id);
     outcome
@@ -1470,6 +1509,7 @@ pub fn run() {
             notgarupa_upload::notgarupa_upload_level,
             bestdori_fetch_binary,
             bestdori_fetch_binary_background,
+            bestdori_fetch_to_resource_stage,
             bestdori_cancel_background_fetch,
             save_editor_chart_cache,
             load_editor_chart_cache,
@@ -1482,6 +1522,7 @@ pub fn run() {
             resource_initialize,
             resource_read_skin_thumbnail,
             resource_write_skin_thumbnail,
+            resource_write_skin_thumbnail_bytes,
             resource_list_records,
             resource_read_record,
             resource_load_catalog_snapshot,
@@ -1489,6 +1530,8 @@ pub fn run() {
             resource_install_builtin_package,
             resource_install_network_package,
             resource_install_display_image,
+            resource_install_display_image_bytes,
+            resource_discard_staged_downloads,
             resource_begin_workspace_media_import,
             resource_append_workspace_media_bytes,
             resource_append_workspace_media_chunk,

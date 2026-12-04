@@ -1,4 +1,4 @@
-import { decodeBase64, encodeBase64 } from "../../base64";
+import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
 import type {
@@ -28,6 +28,20 @@ interface TauriOpenedSnapshot {
   readonly filesBySlot: OpenedResourceSnapshot["filesBySlot"];
 }
 
+/**
+ * Whether a command can take bytes as its request body. Not on Android: its webview cannot send a binary body
+ * (Tauri would spell it as a JSON number array), so bytes go there as base64 text.
+ */
+const binaryRequestBody = typeof navigator === "undefined" || !/Android/i.test(navigator.userAgent);
+
+function invalidBinaryResponse<T>(): ResourceResult<T> {
+  return resourceRejected(
+    "resource-integrity",
+    "resources.tauri.invalid-binary-response",
+    "The Tauri resource backend returned malformed binary transport data.",
+  );
+}
+
 export class TauriApplicationResourceBackend implements ApplicationResourceBackend {
   /**
    * Reads still in flight, by snapshot. A read runs on a worker thread and a release does not, so a release
@@ -36,17 +50,26 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
   private readonly snapshotReads = new Map<string, Set<Promise<unknown>>>();
 
   async installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>> {
+    // The native side accepts exactly this file; with a binary body it is implied.
+    if (binaryRequestBody && input.logicalPath === "display.png" && input.mediaType === "image/png") {
+      return rawResult("resource_install_display_image_bytes", input.bytes, {});
+    }
     return invokeResult("resource_install_display_image", { file: {
       logicalPath: input.logicalPath, mediaType: input.mediaType, base64Data: encodeBase64(input.bytes),
     } });
   }
   async readSkinThumbnail(key: string): Promise<ResourceResult<Uint8Array | null>> {
-    const result = await invokeResult<string | null>("resource_read_skin_thumbnail", { key });
+    const result = await invokeResult<unknown>("resource_read_skin_thumbnail", { key });
     if (result.status === "rejected") return result;
-    return resourceAccepted(result.value === null ? null : decodeBase64(result.value));
+    if (result.value === null) return resourceAccepted(null);
+    const bytes = bytesFromIpc(result.value);
+    return bytes === null ? invalidBinaryResponse() : resourceAccepted(bytes);
   }
   async writeSkinThumbnail(key: string, bytes: Uint8Array): Promise<ResourceResult<void>> {
-    return invokeResult("resource_write_skin_thumbnail", { key, base64Data: encodeBase64(bytes) });
+    // A header carries ASCII only; the key is JSON text that may hold any character.
+    return binaryRequestBody
+      ? rawResult("resource_write_skin_thumbnail_bytes", bytes, { "x-thumbnail-key": encodeBase64(new TextEncoder().encode(key)) })
+      : invokeResult("resource_write_skin_thumbnail", { key, base64Data: encodeBase64(bytes) });
   }
   async initialize(): Promise<ResourceResult<readonly StoredResourceRecord[]>> {
     return invokeResult("resource_initialize");
@@ -80,7 +103,7 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
         files: input.files.map((file) => ({
           logicalPath: file.logicalPath,
           mediaType: file.mediaType,
-          base64Data: encodeBase64(file.bytes),
+          ...("stagedToken" in file ? { stagedToken: file.stagedToken } : { base64Data: encodeBase64(file.bytes) }),
         })),
       },
     });
@@ -98,9 +121,8 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     if (begun.status === "rejected") return begun;
     const transactionId = begun.value;
     try {
-      // Android's webview cannot send a binary request body (Tauri would spell it as a JSON number array), so it
-      // keeps base64 text in small chunks; everywhere else the bytes are the request body.
-      const binaryBody = !/Android/i.test(navigator.userAgent);
+      // Base64 text goes in small chunks; a binary body can be large.
+      const binaryBody = binaryRequestBody;
       const chunkSize = binaryBody ? 8 * 1024 * 1024 : 512 * 1024;
       for (let offset = 0; offset < input.bytes.byteLength; offset += chunkSize) {
         const chunk = input.bytes.subarray(offset, Math.min(input.bytes.byteLength, offset + chunkSize));
@@ -153,8 +175,7 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     slot: string,
     logicalPath: string,
   ): Promise<ResourceResult<Uint8Array>> {
-    // The file arrives as the response body (an ArrayBuffer), or on Android as base64 text.
-    const request = invokeResult<ArrayBuffer | readonly number[] | string>("resource_read_snapshot_file", {
+    const request = invokeResult<unknown>("resource_read_snapshot_file", {
       snapshotId,
       slot,
       logicalPath,
@@ -162,7 +183,7 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     let reads = this.snapshotReads.get(snapshotId);
     if (!reads) { reads = new Set(); this.snapshotReads.set(snapshotId, reads); }
     reads.add(request);
-    let result: ResourceResult<ArrayBuffer | readonly number[] | string>;
+    let result: ResourceResult<unknown>;
     try {
       result = await request;
     } finally {
@@ -170,17 +191,8 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
       if (reads.size === 0 && this.snapshotReads.get(snapshotId) === reads) this.snapshotReads.delete(snapshotId);
     }
     if (result.status === "rejected") return result;
-    // When the webview blocks the IPC's own protocol, Tauri falls back to passing the bytes as a number array.
-    if (result.value instanceof ArrayBuffer) return resourceAccepted(new Uint8Array(result.value));
-    if (Array.isArray(result.value)) return resourceAccepted(Uint8Array.from(result.value));
-    if (typeof result.value === "string") {
-      try { return resourceAccepted(decodeBase64(result.value)); } catch { /* reported below */ }
-    }
-    return resourceRejected(
-      "resource-integrity",
-      "resources.tauri.invalid-binary-response",
-      "The Tauri resource backend returned malformed binary transport data.",
-    );
+    const bytes = bytesFromIpc(result.value);
+    return bytes === null ? invalidBinaryResponse() : resourceAccepted(bytes);
   }
 
   async releaseSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<void>> {
@@ -218,10 +230,9 @@ async function invokeResult<T>(
 }
 
 /** A command whose request body is `body` itself, with its other arguments as headers. */
-async function rawResult(command: string, body: Uint8Array, headers: Record<string, string>): Promise<ResourceResult<void>> {
+async function rawResult<T = void>(command: string, body: Uint8Array, headers: Record<string, string>): Promise<ResourceResult<T>> {
   try {
-    await invokeRaw<void>(command, body, { headers });
-    return resourceAccepted(undefined);
+    return resourceAccepted(await invokeRaw<T>(command, body, { headers }));
   } catch (error) {
     return resourceRejected(
       "resource-platform-unavailable",
