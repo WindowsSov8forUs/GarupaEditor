@@ -743,10 +743,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const recordingBatch = this.recording.preflight(commands);
     if (recordingBatch.status !== "ok") {
       if (this.recording.snapshot().state === "faulted") {
-        const cleanupFailures = this.resetSceneAfterTerminalMutation();
-        this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-        this.recording.resetObjectsAfterTerminalRendererMutation();
-        return this.recording.recordTerminalFault("", "");
+        return this.finishTerminalFault();
       }
       return recordingBatch;
     }
@@ -804,11 +801,8 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         }
       }
     } catch {
-      for (const node of reservedNodes.values()) {
-        node.destroy({ children: true } as DestroyOptions);
-      }
-      for (const { mesh } of reservedGeometry.values()) if (mesh !== null) destroyMesh(mesh);
-      for (const mask of reservedMasks.values()) mask.destroy();
+      // Nothing reserved here is owned by an object yet: all of it goes.
+      this.destroyUnownedReservations(reservedNodes, reservedGeometry, reservedMasks);
       this.recording.discard(recordingBatch.value);
       return reject(
         "render.pixi.preflight-object-create-threw",
@@ -833,10 +827,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.invalid-batch-capability",
         "Pixi accepts only its own one-use preflight capability.",
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation();
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault();
     }
     try {
       this.noteClipper.restore();
@@ -871,10 +862,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.scene-mutation-threw",
         `A Pixi scene exception terminates the renderer and is never converted to a no-op. ${error instanceof Error ? error.message : String(error)}`,
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation(pending);
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault(pending);
     }
     const committed = this.recording.commit(pending.recordingBatch);
     this.pending.delete(batch);
@@ -888,10 +876,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.invalid-discard-capability",
         "Pixi discards only its exact pending batch capability.",
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation();
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault();
     }
     this.pending.delete(batch);
     this.destroyUnownedReservations(
@@ -923,10 +908,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
       "render.pixi.context-lost",
       "WebGL/WebGPU context loss is terminal for the current renderer session and never auto-reloads resources.",
     );
-    const cleanupFailures = this.resetSceneAfterTerminalMutation();
-    this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-    this.recording.resetObjectsAfterTerminalRendererMutation();
-    return this.recording.recordTerminalFault("", "");
+    return this.finishTerminalFault();
   }
 
   resourceSnapshot(): readonly {
@@ -2163,6 +2145,17 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
       current = parent;
     }
     return calculateGameplayWorldZ(centerZ, chain);
+  }
+
+  /**
+   * What follows a recorded terminal fault: the scene and the recording's objects are torn down, the teardown's
+   * own failures are added to the fault, and the fault is returned (the first recorded one stands).
+   */
+  private finishTerminalFault(pending?: PendingPixiBatch): SimulatorResult<never> {
+    const cleanupFailures = this.resetSceneAfterTerminalMutation(pending);
+    this.recording.recordSecondaryCleanupFailures(cleanupFailures);
+    this.recording.resetObjectsAfterTerminalRendererMutation();
+    return this.recording.recordTerminalFault("", "");
   }
 
   private destroyUnownedReservations(
