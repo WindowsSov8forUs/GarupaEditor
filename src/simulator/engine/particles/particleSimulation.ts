@@ -1,3 +1,4 @@
+import { add, addVector, divide, f32, multiply, scaleVector, subtract, subtractVector } from "../float32Math";
 import type {
   ParticleAnimationCurve,
   ParticleBundleProfile,
@@ -2212,15 +2213,6 @@ function rotateEulerRadians(vector: Vector3, rotation: Vector3): Vector3 {
   return result;
 }
 
-function addVector(left: Vector3, right: Vector3): Vector3 {
-  return left.map((value, index) => add(value, right[index]!)) as Vector3;
-}
-function subtractVector(left: Vector3, right: Vector3): Vector3 {
-  return left.map((value, index) => subtract(value, right[index]!)) as Vector3;
-}
-function scaleVector(vector: Vector3, scalar: number): Vector3 {
-  return vector.map((value) => multiply(value, scalar)) as Vector3;
-}
 function vectorLengthSquared(vector: Vector3): number {
   return add(multiply(vector[0], vector[0]), add(multiply(vector[1], vector[1]), multiply(vector[2], vector[2])));
 }
@@ -2423,11 +2415,6 @@ function bits(value: number): string {
   return "0x" + HEX_BYTES[bytes[0]!]! + HEX_BYTES[bytes[1]!]! + HEX_BYTES[bytes[2]!]! + HEX_BYTES[bytes[3]!]!;
 }
 
-function f32(value: number): number { return Math.fround(value); }
-function add(left: number, right: number): number { return f32(f32(left) + f32(right)); }
-function subtract(left: number, right: number): number { return f32(f32(left) - f32(right)); }
-function multiply(left: number, right: number): number { return f32(f32(left) * f32(right)); }
-function divide(left: number, right: number): number { return f32(f32(left) / f32(right)); }
 function clamp01(value: number): number { return f32(Math.max(0, Math.min(1, f32(value)))); }
 function lerp(left: number, right: number, time: number): number {
   return add(left, multiply(subtract(right, left), clamp01(time)));

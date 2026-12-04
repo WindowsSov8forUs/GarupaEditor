@@ -47,6 +47,21 @@ export interface GarupaProductTimingGroupAxisProfile {
 
 }
 
+/**
+ * How far along its approach a note on a timing-group axis is: 0 where it enters, 1 at the judgment line, from
+ * the axis distance still to cover and the time (ms) an ordinary note takes to arrive.
+ */
+export function axisProgressAtPosition(
+  axis: GarupaProductTimingGroupAxisProfile,
+  node: { readonly timingGroup: GarupaProductTimingGroupId; readonly absolutePosition: number },
+  currentAbsolutePosition: number,
+  arrivalMilliseconds: number,
+): SimulatorResult<number> {
+  const displacement = axis.displacementAtPosition(node.timingGroup, node.absolutePosition, currentAbsolutePosition);
+  if (displacement.status !== "ok") return displacement;
+  return ok(1 - displacement.value / arrivalMilliseconds);
+}
+
 export function registerGarupaProductTimingGroupAxisProfile(
   chart: ChartConstructionResult,
   profile: GarupaProductTimingGroupAxisProfile,

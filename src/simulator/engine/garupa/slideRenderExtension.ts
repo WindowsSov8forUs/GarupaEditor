@@ -5,8 +5,7 @@ import { FrontNoteType } from "../chart/types";
 import { NoteState } from "../notes/noteBase";
 import { NoteLong, NoteSlide } from "../notes/noteTypes";
 import { buildSlideAxisMesh, slideRenderedCurve, UNPRESENTED_SLIDE_MESH } from "./slideAxisMesh";
-import type { RenderFloat32 } from "../../backends/renderingContracts";
-import { createRenderFloat32 } from "../../backends/renderingValidation";
+import { requireRenderFloat32 } from "../../backends/renderingValidation";
 import type { GarupaProductSceneLayout } from "../../scene/simulatorSceneLayout";
 import { ok, type SimulatorResult } from "../result";
 import { advanceLongChildFrame, advanceOrdinaryLongNormalChild, createOrdinaryLongNormalChildState, getOrdinaryNoteMeshAfterScale, type OrdinaryLongNormalChildFrameInput, type OrdinaryLongNormalChildState } from "../rendering/ordinaryLongChildLifecycle";
@@ -15,7 +14,7 @@ import { advanceOrdinarySlideChildren, applySlideRenderHides, createOrdinarySlid
 import type { OrdinaryNoteMotionResult } from "../rendering/ordinaryNoteGeometry";
 import { longMeshColorFor, type OrdinaryFixedNoteSceneInput } from "../rendering/renderCommandProducer";
 import type { GarupaProductNode } from "./productChartProfile";
-import type { GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
+import { axisProgressAtPosition, type GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
 
 export interface ExtensionRenderFrame {
   readonly absolutePosition: number;
@@ -132,9 +131,9 @@ export function advanceExtensionSlide(
             if (arrival.status !== "ok") return arrival;
             const curves: number[] = [];
             for (const node of nodes) {
-              const displacement = axis.displacementAtPosition(node.timingGroup, node.absolutePosition, frame.absolutePosition);
-              if (displacement.status !== "ok") return displacement;
-              curves.push(calculateNoteMotionCurve(1 - displacement.value / (arrival.value.value * 1000), true));
+              const progress = axisProgressAtPosition(axis, node, frame.absolutePosition, arrival.value.value * 1000);
+              if (progress.status !== "ok") return progress;
+              curves.push(calculateNoteMotionCurve(progress.value, true));
             }
             return buildSlideAxisMesh(meshInput, head, tail, slideRenderedCurve(root, head, curves[0]!, scene),
               slideRenderedCurve(next, tail, curves[1]!, scene), scene);
@@ -164,10 +163,9 @@ export function advanceExtensionSlide(
       const arrival = getOrdinaryNoteArrivalSeconds(root.motionState.specificSpeed);
       if (arrival.status !== "ok") return arrival;
       for (const node of nodes) {
-        const displacement = axis.displacementAtPosition(node.timingGroup, node.absolutePosition, frame.absolutePosition);
-        if (displacement.status !== "ok") return displacement;
-        const progress = 1 - displacement.value / (arrival.value.value * 1000);
-        curves.push(calculateNoteMotionCurve(progress, true));
+        const progress = axisProgressAtPosition(axis, node, frame.absolutePosition, arrival.value.value * 1000);
+        if (progress.status !== "ok") return progress;
+        curves.push(calculateNoteMotionCurve(progress.value, true));
       }
     }
     const advanced = advanceOrdinarySlideChildren(root.renderedTransform, head.width, children,
@@ -284,9 +282,9 @@ export function advanceExtensionMotion(
   if (!usesAxis || state.phase === "stop") return advanceOrdinaryLongNormalChild(state, input);
   const arrival = getOrdinaryNoteArrivalSeconds(state.motionState.specificSpeed);
   if (arrival.status !== "ok") return arrival;
-  const displacement = axis.displacementAtPosition(node.timingGroup, node.absolutePosition, frame.absolutePosition);
-  if (displacement.status !== "ok") return displacement;
-  const progress = 1 - displacement.value / (arrival.value.value * 1000);
+  const axisProgress = axisProgressAtPosition(axis, node, frame.absolutePosition, arrival.value.value * 1000);
+  if (axisProgress.status !== "ok") return axisProgress;
+  const progress = axisProgress.value;
   const due = frame.adjustedMusicPosition >= node.absolutePosition;
   const entered = progress >= 0 || due;
   // An unlaunched endpoint stays at the original launcher transform. Its strip
@@ -321,11 +319,7 @@ function outgoingNode(node: GarupaProductNode): GarupaProductNode {
   return offset === 0 ? node : { ...node, lane: node.lane + offset, spanStart: node.spanStart + offset, spanEnd: node.spanEnd + offset };
 }
 function center(node: GarupaProductNode): number { return projectedNodeLane(node); }
-function f32(value: number): RenderFloat32 {
-  const result = createRenderFloat32(Math.fround(value));
-  if (result.status !== "ok") throw new Error(result.capability);
-  return result.value;
-}
+const f32 = requireRenderFloat32;
 
 /** A directional span is made from one-lane source bodies, anchored at its incoming lane. */
 export function noteRenderInput(node: GarupaProductNode): GarupaProductNode {

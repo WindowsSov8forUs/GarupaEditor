@@ -25,7 +25,7 @@ import type {
   RenderVector2,
   RenderVector3,
 } from "../backends/renderingContracts";
-import { createRenderFloat32 } from "../backends/renderingValidation";
+import { requireRenderFloat32 } from "../backends/renderingValidation";
 import type { ButtonTypeValue } from "../engine/chart/types";
 import { encodeVirtualLanePosition, virtualLaneNoteX, virtualLaneUnit } from "../engine/chart/virtualLane";
 import type { ManualInputPosition } from "../engine/data/manualInput";
@@ -851,11 +851,7 @@ function exactPositiveFloat32(value: number): boolean {
   return exactFloat32(value) && value > 0;
 }
 
-function f32(value: number): RenderFloat32 {
-  const created = createRenderFloat32(Math.fround(value));
-  if (created.status !== "ok") throw new Error(created.capability);
-  return created.value;
-}
+const f32 = requireRenderFloat32;
 
 function vector2(x: number, y: number): RenderVector2 {
   return Object.freeze({ x: f32(x), y: f32(y) });

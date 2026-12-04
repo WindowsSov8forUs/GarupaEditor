@@ -1,3 +1,4 @@
+import { add, addVector, divide, f32, multiply, scaleVector, subtract } from "../float32Math";
 import type {
   ParticleBundleProfile,
   ParticleFloat32Vector4,
@@ -724,17 +725,6 @@ function intersectsOrthographicViewport(bounds: ParticleNativePrimitiveBounds, s
     bounds.farZ >= nearZ && bounds.nearZ <= farZ;
 }
 
-function addVector(left: Vector3, right: Vector3): Vector3 {
-  return [add(left[0], right[0]), add(left[1], right[1]), add(left[2], right[2])];
-}
-function scaleVector(value: Vector3, scalar: number): Vector3 {
-  return [multiply(value[0], scalar), multiply(value[1], scalar), multiply(value[2], scalar)];
-}
-function f32(value: number): number { return Math.fround(value); }
-function add(left: number, right: number): number { return f32(f32(left) + f32(right)); }
-function subtract(left: number, right: number): number { return f32(f32(left) - f32(right)); }
-function multiply(left: number, right: number): number { return f32(f32(left) * f32(right)); }
-function divide(left: number, right: number): number { return f32(f32(left) / f32(right)); }
 function fault(capability: string, boundary: string): ParticleGeometryFault {
   return new ParticleGeometryFault(capability, boundary);
 }

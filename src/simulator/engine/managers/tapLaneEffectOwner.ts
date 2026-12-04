@@ -1,5 +1,5 @@
 import type { RenderColor, RenderFloat32, RenderOrderingKey, RenderVector2 } from "../../backends/renderingContracts";
-import { createRenderFloat32 } from "../../backends/renderingValidation";
+import { requireRenderFloat32 } from "../../backends/renderingValidation";
 import { integrityFailure, ok, type SimulatorResult } from "../result";
 import {
   RenderCommandProducer,
@@ -290,11 +290,7 @@ function color(red: number, green: number, blue: number, alpha: number): RenderC
 function ordering(sourceZ: RenderFloat32, creationSequence: number): RenderOrderingKey {
   return Object.freeze({ domainLayer: 1, sourceDepthOrSortingOrder: 0, sourceZ, creationSequence });
 }
-function f32(value: number): RenderFloat32 {
-  const result = createRenderFloat32(Math.fround(value));
-  if (result.status !== "ok") throw new Error(`${result.capability}: value=${String(value)} rounded=${String(Math.fround(value))}`);
-  return result.value;
-}
+const f32 = requireRenderFloat32;
 function unavailable(): ReturnType<typeof integrityFailure> {
   return rejected("render.tap-lane-effect.owner-unavailable", "Tap lane effect transactions require one initialized fixed owner.");
 }

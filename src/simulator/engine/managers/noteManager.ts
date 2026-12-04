@@ -1578,11 +1578,7 @@ export class NoteManager {
   }
 
   private ordinarySyncLinePoolIndicesForNote(note: NoteBase): readonly number[] {
-    return Object.freeze(this.activeOrdinarySyncLines.flatMap((line) =>
-      line !== null && (line.targetA === note || line.targetB === note)
-        ? [line.poolIndex]
-        : []
-    ));
+    return connectionLinePoolIndicesForNote(this.activeOrdinarySyncLines, note);
   }
 
   private releaseOrdinarySyncLinesForNote(note: NoteBase): void {
@@ -1590,12 +1586,7 @@ export class NoteManager {
       const candidateIndex = candidates.indexOf(note);
       if (candidateIndex >= 0) candidates.splice(candidateIndex, 1);
     }
-    for (let index = 0; index < this.activeOrdinarySyncLines.length; index += 1) {
-      const line = this.activeOrdinarySyncLines[index];
-      if (line !== null && (line.targetA === note || line.targetB === note)) {
-        this.activeOrdinarySyncLines[index] = null;
-      }
-    }
+    releaseConnectionLinesForNote(this.activeOrdinarySyncLines, note);
   }
 
   /** NoteFlickBase.ExecTouchBegan hides the touched member's body and arrow; the
@@ -1627,20 +1618,11 @@ export class NoteManager {
   }
 
   private multipleDirectionalLinePoolIndicesForNote(note: NoteBase): readonly number[] {
-    return Object.freeze(this.activeMultipleDirectionalLines.flatMap((line) =>
-      line !== null && (line.targetA === note || line.targetB === note)
-        ? [line.poolIndex]
-        : []
-    ));
+    return connectionLinePoolIndicesForNote(this.activeMultipleDirectionalLines, note);
   }
 
   private releaseMultipleDirectionalLinesForNote(note: NoteBase): void {
-    for (let index = 0; index < this.activeMultipleDirectionalLines.length; index += 1) {
-      const line = this.activeMultipleDirectionalLines[index];
-      if (line !== null && (line.targetA === note || line.targetB === note)) {
-        this.activeMultipleDirectionalLines[index] = null;
-      }
-    }
+    releaseConnectionLinesForNote(this.activeMultipleDirectionalLines, note);
   }
 
   private ordinarySyncLineOwnerState(
@@ -2489,4 +2471,23 @@ function slideGestureSpan(source: NoteInformation) {
   const incoming = source.laneSpan?.start ?? source.buttonType;
   const exit = incoming + source.slideExitOffset;
   return { start: Math.min(incoming, exit), end: Math.max(incoming, exit), width: slideGestureWidth(source) };
+}
+
+type PooledConnectionLine = { readonly poolIndex: number; readonly targetA: NoteBase; readonly targetB: NoteBase };
+
+/** The pool slots of the active connection lines that end at `note`. */
+function connectionLinePoolIndicesForNote(lines: readonly (PooledConnectionLine | null)[], note: NoteBase): readonly number[] {
+  return Object.freeze(lines.flatMap((line) =>
+    line !== null && (line.targetA === note || line.targetB === note)
+      ? [line.poolIndex]
+      : []
+  ));
+}
+
+/** Frees, in place, the slots of the active connection lines that end at `note`. */
+function releaseConnectionLinesForNote(lines: (PooledConnectionLine | null)[], note: NoteBase): void {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line !== null && line !== undefined && (line.targetA === note || line.targetB === note)) lines[index] = null;
+  }
 }

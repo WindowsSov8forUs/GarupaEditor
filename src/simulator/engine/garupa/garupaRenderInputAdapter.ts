@@ -16,7 +16,7 @@ import type {
   RenderFloat32,
   RenderVector3,
 } from "../../backends/renderingContracts";
-import { createRenderFloat32 } from "../../backends/renderingValidation";
+import { requireRenderFloat32 } from "../../backends/renderingValidation";
 import type { GarupaProductSceneLayout } from "../../scene/simulatorSceneLayout";
 import { advanceOrdinaryNoteMotion, advanceOrdinaryNoteActivationAdjustment, type OrdinaryNoteMotionState, advanceOrdinaryNoteVerticalMotion, repositionOrdinaryNoteToJudgeLine, calculateNoteMotionCurve, calculateOrdinaryNoteWorldScaleAxis, getOrdinaryNoteArrivalSeconds, type OrdinarySyncLineTargetState } from "../rendering/ordinaryNoteGeometry";
 import { resolveProjectedNoteAnimationBinding, resolveProjectedNoteBinding, RenderCommandProducer, type NotePresentation, type RenderOwnerTransaction, type RenderEngineResourceBindings, type OrdinaryFixedNoteSceneInput } from "../rendering/renderCommandProducer";
@@ -28,7 +28,7 @@ import type {
   GarupaProductNode,
   GarupaProductSlideChain,
 } from "./productChartProfile";
-import type { GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
+import { axisProgressAtPosition, type GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
 
 interface ProductNodeSample {
   readonly unclipped?: OrdinaryNoteMotionResult["unclipped"];
@@ -424,13 +424,9 @@ export class GarupaRenderInputAdapter {
         samples.set(node.identity, { node, curve: 0, position: null, uniformScale: null, moving: false, visible: false });
         continue;
       }
-      const displacement = this.axis.displacementAtPosition(
-        node.timingGroup,
-        node.absolutePosition,
-        currentAbsolutePosition,
-      );
-      if (displacement.status !== "ok") return displacement;
-      const progress = 1 - displacement.value / arrivalMilliseconds;
+      const axisProgress = axisProgressAtPosition(this.axis, node, currentAbsolutePosition, arrivalMilliseconds);
+      if (axisProgress.status !== "ok") return axisProgress;
+      const progress = axisProgress.value;
       const curve = calculateNoteMotionCurve(progress, true);
       let position: RenderVector3 | null = null;
       let uniformScale: RenderFloat32 | null = null;
@@ -867,11 +863,7 @@ function slideFlashObjectId(chainIdentity: string): string {
 function syncPairObjectId(identity: string): string {
   return `render:garupa:sync:${identity}`;
 }
-function f32(value: number): RenderFloat32 {
-  const created = createRenderFloat32(Math.fround(value));
-  if (created.status !== "ok") throw new Error(`${created.capability}: value=${String(value)} rounded=${String(Math.fround(value))}`);
-  return created.value;
-}
+const f32 = requireRenderFloat32;
 function vector3(x: number, y: number, z: number): RenderVector3 {
   return Object.freeze({ x: f32(x), y: f32(y), z: f32(z) });
 }

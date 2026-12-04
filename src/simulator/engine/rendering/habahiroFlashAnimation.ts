@@ -1,3 +1,4 @@
+import { add, divide, multiply, subtract } from "../float32Math";
 import profileJson from "../../../data/simulator/currentHabahiroFlashSemanticProfile.json";
 
 const SHA256_PATTERN = /^[0-9A-F]{64}$/;
@@ -323,8 +324,3 @@ function deepFreeze<T>(value: T): T {
   }
   return value;
 }
-function f32(value: number): number { return Math.fround(value); }
-function add(left: number, right: number): number { return f32(f32(left) + f32(right)); }
-function subtract(left: number, right: number): number { return f32(f32(left) - f32(right)); }
-function multiply(left: number, right: number): number { return f32(f32(left) * f32(right)); }
-function divide(left: number, right: number): number { return f32(f32(left) / f32(right)); }
