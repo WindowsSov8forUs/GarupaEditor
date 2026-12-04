@@ -74,6 +74,15 @@ pub struct ResourceFileRecordDto {
     pub integrity: ObservedIntegrityDto,
 }
 
+/// What the page is told of stored files: everything but which blob holds each.
+fn file_record_dtos(files: &[StoredResourceFile]) -> Vec<ResourceFileRecordDto> {
+    files.iter().map(|file| ResourceFileRecordDto {
+        logical_path: file.logical_path.clone(),
+        media_type: file.media_type.clone(),
+        integrity: file.integrity.clone(),
+    }).collect()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredResourceRecordDto {
@@ -113,15 +122,7 @@ impl StoredResourceRecord {
         StoredResourceRecordDto {
             revision: self.revision.clone(),
             descriptor: self.descriptor.clone(),
-            files: self
-                .files
-                .iter()
-                .map(|file| ResourceFileRecordDto {
-                    logical_path: file.logical_path.clone(),
-                    media_type: file.media_type.clone(),
-                    integrity: file.integrity.clone(),
-                })
-                .collect(),
+            files: file_record_dtos(&self.files),
         }
     }
 }
@@ -283,14 +284,7 @@ impl StoredSnapshot {
                 .map(|(slot, files)| {
                     (
                         slot.clone(),
-                        files
-                            .iter()
-                            .map(|file| ResourceFileRecordDto {
-                                logical_path: file.logical_path.clone(),
-                                media_type: file.media_type.clone(),
-                                integrity: file.integrity.clone(),
-                            })
-                            .collect(),
+                        file_record_dtos(files),
                     )
                 })
                 .collect(),
@@ -1750,14 +1744,7 @@ fn commit_workspace_resource(
         }];
         stored_files.sort_by(|left, right| left.logical_path.cmp(&right.logical_path));
         let revision = record_revision(&resource_id, &stored_files);
-        let public_files: Vec<ResourceFileRecordDto> = stored_files
-            .iter()
-            .map(|file| ResourceFileRecordDto {
-                logical_path: file.logical_path.clone(),
-                media_type: file.media_type.clone(),
-                integrity: file.integrity.clone(),
-            })
-            .collect();
+        let public_files: Vec<ResourceFileRecordDto> = file_record_dtos(&stored_files);
         let descriptor_object = descriptor
             .as_object_mut()
             .ok_or_else(|| "workspace descriptor must be an object".to_string())?;
@@ -1846,14 +1833,7 @@ fn commit_resource(
         }
         stored_files.sort_by(|left, right| left.logical_path.cmp(&right.logical_path));
         let revision = record_revision(&resource_id, &stored_files);
-        let public_files: Vec<ResourceFileRecordDto> = stored_files
-            .iter()
-            .map(|file| ResourceFileRecordDto {
-                logical_path: file.logical_path.clone(),
-                media_type: file.media_type.clone(),
-                integrity: file.integrity.clone(),
-            })
-            .collect();
+        let public_files: Vec<ResourceFileRecordDto> = file_record_dtos(&stored_files);
         let descriptor_object = descriptor
             .as_object_mut()
             .ok_or_else(|| "resource descriptor must be an object".to_string())?;
@@ -1906,32 +1886,34 @@ fn commit_resource(
 }
 
 fn read_record(root: &Path, resource_id: &str) -> Result<StoredResourceRecord, String> {
-    let path = record_path(root, resource_id);
-    let bytes = fs::read(path).map_err(|error| format!("read resource record failed: {error}"))?;
-    let record: StoredResourceRecord = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("parse resource record failed: {error}"))?;
-    if record.storage_schema != STORAGE_SCHEMA
-        || descriptor_resource_id(&record.descriptor)? != resource_id
-        || record.revision != record_revision(resource_id, &record.files)
-    {
-        return Err("resource record identity or storage schema is invalid".to_string());
-    }
-    Ok(record)
+    read_stored_record(&record_path(root, resource_id), resource_id, STORAGE_SCHEMA, "resource",
+        "resource record identity or storage schema is invalid")
 }
 
 fn read_workspace_record(
     workspace: &Path,
     resource_id: &str,
 ) -> Result<StoredResourceRecord, String> {
-    let bytes = fs::read(workspace_record_path(workspace, resource_id))
-        .map_err(|error| format!("read workspace media record failed: {error}"))?;
+    read_stored_record(&workspace_record_path(workspace, resource_id), resource_id, WORKSPACE_STORAGE_SCHEMA,
+        "workspace media", "workspace media record identity or schema is invalid")
+}
+
+/// A record file, accepted only when it is of `schema`, names `resource_id` and carries the revision its files give.
+fn read_stored_record(
+    path: &Path,
+    resource_id: &str,
+    schema: u32,
+    label: &str,
+    invalid: &str,
+) -> Result<StoredResourceRecord, String> {
+    let bytes = fs::read(path).map_err(|error| format!("read {label} record failed: {error}"))?;
     let record: StoredResourceRecord = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("parse workspace media record failed: {error}"))?;
-    if record.storage_schema != WORKSPACE_STORAGE_SCHEMA
+        .map_err(|error| format!("parse {label} record failed: {error}"))?;
+    if record.storage_schema != schema
         || descriptor_resource_id(&record.descriptor)? != resource_id
         || record.revision != record_revision(resource_id, &record.files)
     {
-        return Err("workspace media record identity or schema is invalid".to_string());
+        return Err(invalid.to_string());
     }
     Ok(record)
 }
@@ -2300,18 +2282,7 @@ fn ensure_workspace_layout(workspace: &Path) -> Result<(), String> {
 }
 
 fn ensure_layout(root: &Path) -> Result<(), String> {
-    fs::create_dir_all(root).map_err(|error| format!("create resource root failed: {error}"))?;
-    for name in [
-        "catalogs",
-        "records",
-        "blobs",
-        "snapshots",
-        "transactions",
-        "library",
-    ] {
-        fs::create_dir_all(root.join(name))
-            .map_err(|error| format!("create resource {name} directory failed: {error}"))?;
-    }
+    ensure_layout_without_index(root)?;
     if !root.join(INDEX_FILE).exists() {
         write_index(root, &ResourceIndex::default(), "initialize")?;
     }
@@ -2815,13 +2786,23 @@ fn install_inferred_logical_placement(
     Ok(())
 }
 
-fn legacy_network_canonical_path(family: &str, native_id: &str, resource_id: &str) -> String {
+/// Where a Bestdori skin or sound package of `family` sits under its server; None for any other family.
+fn package_family_logical_path(family: &str, native_id: &str) -> Option<String> {
     match family {
         "noteskin" | "fieldskin" | "bgskin" | "judgeskin" | "tapeffect" | "stageskin" => {
-            format!("ingameskin/{family}/{native_id}")
+            Some(format!("ingameskin/{family}/{native_id}"))
         }
-        "tapseskin" => format!("sound/tapseskin/{native_id}"),
-        "sound-common" => "sound/common".to_string(),
+        "tapseskin" => Some(format!("sound/tapseskin/{native_id}")),
+        "sound-common" => Some("sound/common".to_string()),
+        _ => None,
+    }
+}
+
+fn legacy_network_canonical_path(family: &str, native_id: &str, resource_id: &str) -> String {
+    if let Some(path) = package_family_logical_path(family, native_id) {
+        return path;
+    }
+    match family {
         "media-bgm" => format!("legacy-media/bgm/{}", digest_text(resource_id)),
         "media-cover" => format!("legacy-media/cover/{}", digest_text(resource_id)),
         "media-mv" => format!("legacy-media/mv/{}", digest_text(resource_id)),
@@ -2932,16 +2913,12 @@ fn canonical_record_resource_id(descriptor: &Value, old_id: &str) -> Option<Stri
     }
     let family = source.get("family")?.as_str()?;
     let native = source.get("nativeId")?.as_str()?;
-    let logical = match family {
-        "noteskin" | "fieldskin" | "bgskin" | "judgeskin" | "tapeffect" | "stageskin" => {
-            format!("ingameskin/{family}/{native}")
-        }
-        "tapseskin" => format!("sound/tapseskin/{native}"),
-        "sound-common" => "sound/common".to_string(),
-        value if value.starts_with("media-") => {
+    let logical = match package_family_logical_path(family, native) {
+        Some(path) => path,
+        None if family.starts_with("media-") => {
             logical_path_from_bestdori_asset_url(source.get("assetBaseUrl")?.as_str()?, server)?
         }
-        _ => return None,
+        None => return None,
     };
     Some(format!("bestdori/{server}/{logical}"))
 }
