@@ -861,9 +861,12 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
     if (!file) throw new Error(`resource file metadata is not leased: ${slot}/${logicalPath}`);
     let pending = this.pendingUrls.get(key);
     if (!pending) {
-      pending = this.readBytes(slot, logicalPath).then(bytes => {
+      pending = this.openStoredVideoUrl(slot, file).then(async stored => {
+        if (stored !== null) return stored;
+        const bytes = await this.readBytes(slot, logicalPath);
         this.assertOpen();
-        const url = this.objectUrls.create(bytes, file.mediaType);
+        return this.objectUrls.create(bytes, file.mediaType);
+      }).then(url => {
         this.urls.set(key, url);
         return url;
       });
@@ -871,6 +874,23 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
       void pending.finally(() => { if (this.pendingUrls.get(key) === pending) this.pendingUrls.delete(key); }).catch(() => {});
     }
     return pending;
+  }
+
+  /**
+   * An address for a video file whose data the platform assembled as a Blob outside the page's memory: a video
+   * element plays from it, and nothing here needs a whole movie as bytes. Null where that cannot be done.
+   */
+  private async openStoredVideoUrl(slot: string, file: ResourceLeaseFile): Promise<string | null> {
+    if (!file.mediaType.startsWith("video/") || !this.backend.readSnapshotFileBlob || !this.objectUrls.createFromBlob) return null;
+    const blob = await this.backend.readSnapshotFileBlob(this.snapshotId, slot, file.logicalPath, file.mediaType);
+    this.assertOpen();
+    if (blob.status === "rejected" || blob.value.size !== file.integrity.byteLength) {
+      // The bytes can still be read the ordinary way.
+      appLog("warn", "resources.snapshot.stored-video-url-unavailable", { slot,
+        failure: blob.status === "rejected" ? blob.failure : "length differs from the record" });
+      return null;
+    }
+    return this.objectUrls.createFromBlob(blob.value);
   }
 
   async release(): Promise<void> {

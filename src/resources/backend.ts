@@ -134,5 +134,7 @@ export interface ResourceCatalogProvider {
 
 export interface ResourceObjectUrlFactory {
   create(bytes: Uint8Array, mediaType: string): string;
+  /** An address for a Blob the platform already holds; revoked like any other. */
+  createFromBlob?(blob: Blob): string;
   revoke(url: string): void;
 }

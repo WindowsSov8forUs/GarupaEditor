@@ -12,6 +12,10 @@ export class BrowserResourceObjectUrlFactory implements ResourceObjectUrlFactory
     return URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: mediaType }));
   }
 
+  createFromBlob(blob: Blob): string {
+    return URL.createObjectURL(blob);
+  }
+
   revoke(url: string): void {
     URL.revokeObjectURL(url);
   }
