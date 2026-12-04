@@ -4710,7 +4710,9 @@ function stopEvidenceAnimation(object: PixiObjectRecord, role: EvidenceAnimation
     return;
   }
   if (role === "result") {
-    if (object.hudVisual?.kind !== "result") throw new Error("GameJudge stop requires the persistent other child.");
+    // Before the session's first judgment there is no judgment text yet (a Rehearsal MoveTime stops it regardless).
+    if (object.hudVisual === null) return;
+    if (object.hudVisual.kind !== "result") throw new Error("GameJudge stop requires the persistent other child.");
     object.hudVisual.content.scale.set(1);
     object.hudVisual.content.alpha = 1;
     return;

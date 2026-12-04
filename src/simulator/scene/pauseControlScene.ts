@@ -206,6 +206,9 @@ export class PauseControlSceneOwner {
       }
     }
 
+    // One MoveTime a frame: the first changes the timeline, so a second issued against this frame's state could
+    // not be consumed. Two presses share a frame when a frame outlasts the time between them.
+    let moveTimeIssued = false;
     for (const touch of touches) {
       if (!validTouch(touch)) return this.reject("pause.control.invalid-touch", "Pause routing rejects malformed raw touches without forwarding a repaired gameplay frame.");
       if (this.state !== "playing") {
@@ -232,7 +235,8 @@ export class PauseControlSceneOwner {
       );
       if (rehearsal.status !== "ok") return rehearsal;
       if (rehearsal.value !== null) {
-        commands.push(rehearsal.value);
+        if (!moveTimeIssued) commands.push(rehearsal.value);
+        moveTimeIssued = true;
         continue;
       }
       if (controlState.mode.inputMode === "manual" && !controlState.moveTimeWaiting) gameplay.push(touch);
