@@ -1,6 +1,6 @@
 import { originalLoading } from "./originalLoadingState";
 import { appLog, startOperation } from "../logging/applicationLogger";
-import { isNetworkUnreachableMessage } from "../services/downloadError";
+import { isNetworkUnreachable } from "../services/downloadError";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import type { EditorSettingsModalProps } from "./EditorSettingsModal";
@@ -24,7 +24,7 @@ import { OriginalSpecialSkinSelectDialog, OriginalSpecialSkinDetailDialog } from
 import { useOriginalSpecialSkinPreparation } from "./useOriginalSpecialSkinPreparation";
 import { hasAppliedSpecialComponent, selectSpecialSkin, selectableSpecialSkins, specialSkinMaster, type SelectedSpecialSkin } from "./originalSpecialSkinSelection";
 
-type Props = EditorSettingsModalProps & { onSettingsError?: (message: string) => void };
+type Props = EditorSettingsModalProps & { onSettingsError?: (message: string, unreachable?: boolean) => void };
 const shell = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const tabComponents = [...shell.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
@@ -65,19 +65,21 @@ export function OriginalGameSettingsModal(props: Props) {
   // The last skin whose preview resources all loaded. A choice whose resources cannot be prepared (not downloaded
   // while offline) returns to it, so the dialog never saves a skin the live could not load.
   const lastPreparedSkin = useRef(skin), enteredRef = useRef(false), revertingSkin = useRef(false);
-  const reportResourceError = useCallback((message: string) => {
+  const resourceErrorUnreachable = useRef(false);
+  const reportResourceError = useCallback((message: string, unreachable = false) => {
     appLog("warn", "settings.skin-preview-failed", { message });
     if (enteredRef.current) {
       if (revertingSkin.current) return;
       revertingSkin.current = true;
       const restored = lastPreparedSkin.current;
       setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings, skin: restored } } }));
-      current.current.onSettingsError?.(isNetworkUnreachableMessage(message)
+      current.current.onSettingsError?.(unreachable
         ? "无法连接 Bestdori，该皮肤尚未下载，已恢复原设置。"
         : `该皮肤加载失败，已恢复原设置。\n${message}`);
       return;
     }
-    setResourceError(message); current.current.onSettingsError?.(message);
+    resourceErrorUnreachable.current = unreachable;
+    setResourceError(message); current.current.onSettingsError?.(message, unreachable);
   }, []);
   const previewResources = useOriginalSkinPreviewResources(recipe, reportResourceError);
   const previewAnimated = useOriginalAnimatedSkinResources(recipe, reportResourceError);
@@ -103,7 +105,7 @@ export function OriginalGameSettingsModal(props: Props) {
   useEffect(() => {
     if (!props.open) { setEntered(false); return; }
     if (previewReady) setEntered(true);
-    else if (resourceError && !entered) { current.current.onSettingsError?.(resourceError); current.current.onClose(); }
+    else if (resourceError && !entered) { current.current.onSettingsError?.(resourceError, resourceErrorUnreachable.current); current.current.onClose(); }
   }, [props.open, previewReady, resourceError, entered]);
   useEffect(() => {
     if (props.open && !entered && !resourceError) return originalLoading.hold("network", {}).release;
@@ -140,7 +142,7 @@ export function OriginalGameSettingsModal(props: Props) {
       if (skinRequest.current !== request) return;
       commitSpecial(special); setSpecialDialogClosing(true);
     } catch (cause) {
-      if (skinRequest.current === request) props.onSettingsError?.(cause instanceof Error ? cause.message : String(cause));
+      if (skinRequest.current === request) props.onSettingsError?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
     } finally {
       loading.release();
       if (lease) void lease.release().catch(console.error);
@@ -183,7 +185,7 @@ export function OriginalGameSettingsModal(props: Props) {
       finish(); setReady(false); props.onClose();
     } catch (error) {
       finish(error);
-      props.onSettingsError?.(error instanceof Error ? error.message : String(error));
+      props.onSettingsError?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
     } finally { savingRef.current = false; setSaving(false); }
   };
   const components: Record<number, OriginalData> = {};

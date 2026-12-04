@@ -1,3 +1,5 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { lowerBasename } from "../skin/lowerBasename";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +27,7 @@ async function image(lease: ResourceConsumerLease, slot: string, name: string): 
 }
 function ref(logical: string): ResourceRef {
   const value = originalSkinResourceRef(logical);
-  if (value.status === "rejected") throw new Error(value.failure.boundary);
+  if (value.status === "rejected") throw resourceFailureAsError(value.failure);
   return value.value;
 }
 async function settledImages<T>(tasks: readonly Promise<T>[]): Promise<T[]> {
@@ -39,7 +41,7 @@ async function settledImages<T>(tasks: readonly Promise<T>[]): Promise<T[]> {
 /** Sample rows and the selected lane own separate leases; lane changes do not erase the sample list. */
 export function useOriginalSkinPreviewResources(
   recipe: ResolvedOriginalSkinRecipe,
-  onError?: (message: string) => void,
+  onError?: (message: string, unreachable?: boolean) => void,
   options?: { readonly includeSamples?: boolean },
 ) {
   const includeSamples = options?.includeSamples !== false;
@@ -74,15 +76,16 @@ export function useOriginalSkinPreviewResources(
           Object.entries(refs).map(async ([slot, itemRef]) => (await manager.isLocallyAvailable(itemRef) ? [slot, itemRef] as const : null)),
         )).filter((entry): entry is readonly [string, ResourceRef] => entry !== null);
         if (availableEntries.length === 0) {
-          throw new Error(snapshot?.status === "rejected" ? snapshot.failure.boundary : catalog.status === "rejected" ? catalog.failure.boundary : "无法加载皮肤预览图");
+          throw snapshot?.status === "rejected" ? resourceFailureAsError(snapshot.failure)
+            : catalog.status === "rejected" ? resourceFailureAsError(catalog.failure) : new Error("无法加载皮肤预览图");
         }
         activeRefs = Object.fromEntries(availableEntries);
         snapshot = await manager.createSnapshotFromRefs(activeRefs);
       }
-      if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+      if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-      if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+      if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const owner = lease;
@@ -97,7 +100,7 @@ export function useOriginalSkinPreviewResources(
       requests.forEach((row, index) => { next[row.kind][row.setting] = rows[index]!; });
       if (active) setSamples(next);
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause));
+      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
@@ -117,13 +120,13 @@ export function useOriginalSkinPreviewResources(
         ...(backgroundResource ? { "preview.background": ref(backgroundResource) } : {}),
       };
       const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(fieldRefs));
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+      if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
       if (!active) return;
       const snapshot = await manager.createSnapshotFromRefs(fieldRefs);
-      if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+      if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-      if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+      if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const background = backgroundResource ? await image(lease, "preview.background", "previewbg.png") : null;
@@ -137,7 +140,7 @@ export function useOriginalSkinPreviewResources(
       if (!judge) throw new Error("Original preview requires the game_play_line Sprite.");
       if (active) setField({ key, lane, judge, background });
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause));
+      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
@@ -154,7 +157,7 @@ export function useOriginalSkinPreviewResources(
  * One field skin's lane image (bg_line_rhythm), by its logical resource (e.g. "ingameskin/fieldskin/skin00"): an
  * object URL while the lease is held, null while loading or for no resource.
  */
-export function useOriginalFieldLane(fieldResource: string | null, onError?: (message: string) => void): string | null {
+export function useOriginalFieldLane(fieldResource: string | null, onError?: (message: string, unreachable?: boolean) => void): string | null {
   const manager = useApplicationResourceManager(), error = useRef(onError); error.current = onError;
   const [loaded, setLoaded] = useState<{ resource: string; url: string } | null>(null);
   useEffect(() => {
@@ -168,19 +171,19 @@ export function useOriginalFieldLane(fieldResource: string | null, onError?: (me
     void (async () => {
       const fieldRef = ref(fieldResource);
       const catalog = await manager.prepareCatalogForRefs("bestdori", [fieldRef]);
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+      if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
       if (!active) return;
       const snapshot = await manager.createSnapshotFromRefs({ "preview.field": fieldRef });
-      if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+      if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-      if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+      if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const url = await image(lease, "preview.field", "bg_line_rhythm.png");
       if (active) setLoaded({ resource: fieldResource, url });
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause));
+      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };

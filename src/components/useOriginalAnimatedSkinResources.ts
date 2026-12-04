@@ -1,3 +1,5 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { lowerBasename } from "../skin/lowerBasename";
 import { usePreparationPending } from "./PagePreparation";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
@@ -20,7 +22,7 @@ export interface OriginalAnimatedSkinResources {
 }
 
 export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRecipe,
-  onError?: (message: string) => void, includeSlideAmong = false): OriginalAnimatedSkinResources | null {
+  onError?: (message: string, unreachable?: boolean) => void, includeSlideAmong = false): OriginalAnimatedSkinResources | null {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
   const noteResource = recipe.note.logicalResource!, directionalResource = recipe.directional.noteLogicalResource;
   const key = `${noteResource}:${directionalResource}:${includeSlideAmong}`;
@@ -52,20 +54,20 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
       const ids = [noteResource.split("/").pop()!, directionalResource.split("/").pop()!];
       const refs = [noteResource, directionalResource].map(logical => {
         const value = originalSkinResourceRef(logical);
-        if (value.status === "rejected") throw new Error(value.failure.boundary);
+        if (value.status === "rejected") throw resourceFailureAsError(value.failure);
         return value.value;
       });
       const catalog = await manager.prepareCatalogForRefs("bestdori", refs);
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+      if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
       if (!active) return;
       const animationRef = simulatorBuiltinResourceRef("portable/profiles/ordinary-visible");
-      if (animationRef.status === "rejected") throw new Error(animationRef.failure.boundary);
+      if (animationRef.status === "rejected") throw resourceFailureAsError(animationRef.failure);
       const snapshot = await manager.createSnapshotFromRefs({ "preview.motion.note": refs[0]!,
         "preview.motion.directional": refs[1]!, "preview.motion.animations": animationRef.value });
-      if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+      if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-      if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+      if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const profiles = lease.listFiles("preview.motion.animations").filter(file => lowerBasename(file.logicalPath) === "profile.json");
@@ -99,7 +101,7 @@ export function useOriginalAnimatedSkinResources(recipe: ResolvedOriginalSkinRec
         slideAmong: includeSlideAmong ? take(note, "note_slide_among") : null });
     })().catch(error => {
       if (active) setFailure(error);
-      if (active) report.current?.(error instanceof Error ? error.message : String(error));
+      if (active) report.current?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };

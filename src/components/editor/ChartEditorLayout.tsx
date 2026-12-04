@@ -46,7 +46,6 @@ import type { SimulatorWindowExit } from "../../app/simulator/transportContracts
 import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
-import { isNetworkUnreachableMessage } from "../../services/downloadError";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
 import { DownloadProgressModal } from "../DownloadProgressModal";
 import { OverlayDialogModal } from "../OverlayDialogModal";
@@ -2091,10 +2090,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onNewProject={startNewProject}
         optionsOpen={preparationSettingsOpen} onOptionsClose={() => setPreparationSettingsOpen(false)}
         resourcesReady={vm.settingsResourcesReady}
-        onSettingsError={message => vm.showDialog(
+        onSettingsError={(message, unreachable) => vm.showDialog(
           message.startsWith("无法连接 ") || message.startsWith("该皮肤加载失败")
             ? message
-            : isNetworkUnreachableMessage(message)
+            : unreachable
               ? "无法连接 Bestdori，请检查网络后重试。"
               : `设置操作失败：${message}`,
           "error",

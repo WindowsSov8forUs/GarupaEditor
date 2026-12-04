@@ -1,9 +1,11 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 import { CURRENT_COLLABO_SKINS } from "../simulator/public/settings";
 import { loadCollaborationSkinThumbnail } from "../skin/thumbnails/collaborationSkinThumbnailResource";
 
-export function useCollaborationSkinThumbnails(enabled: boolean, onError?: (message: string) => void) {
+export function useCollaborationSkinThumbnails(enabled: boolean, onError?: (message: string, unreachable?: boolean) => void) {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
   const [urls, setUrls] = useState<Readonly<Record<number, string | null>>>({});
   useEffect(() => {
@@ -16,8 +18,8 @@ export function useCollaborationSkinThumbnails(enabled: boolean, onError?: (mess
     };
     void (async () => {
       const catalog = await manager.prepareCatalog("bestdori");
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
-      const rendered = new Map<string, string | null>(), failures: string[] = [];
+      if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
+      const rendered = new Map<string, string | null>(), failures: string[] = [], causes: unknown[] = [];
       for (const master of CURRENT_COLLABO_SKINS.filter(row => row.selectable)) {
         if (!active) return;
         const key = `${master.notesBundleName ?? "skin00"}|${master.laneBundleName ?? "skin00"}`;
@@ -27,13 +29,14 @@ export function useCollaborationSkinThumbnails(enabled: boolean, onError?: (mess
             if (!active) return;
             const url = URL.createObjectURL(blob); derived.add(url); rendered.set(key, url);
           } catch (cause) {
-            rendered.set(key, null); failures.push(`${key}: ${String(cause)}`);
+            rendered.set(key, null); failures.push(`${key}: ${String(cause)}`); causes.push(cause);
           }
         }
         if (active) setUrls(previous => ({ ...previous, [master.selectionId]: rendered.get(key)! }));
       }
-      if (active && failures.length) report.current?.(`部分联动缩略图生成失败：${failures.join("；")}`);
-    })().catch(cause => { if (active) report.current?.(String(cause)); })
+      // Unreachable only when every thumbnail failed for want of the network.
+      if (active && failures.length) report.current?.(`部分联动缩略图生成失败：${failures.join("；")}`, causes.every(isNetworkUnreachable));
+    })().catch(cause => { if (active) report.current?.(String(cause), isNetworkUnreachable(cause)); })
       .finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
   }, [enabled, manager]);

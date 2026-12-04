@@ -1,3 +1,5 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -5,7 +7,7 @@ import { type ResourceConsumerLease } from "../resources/contracts";
 import { CURRENT_NORMAL_SOUND_SKINS } from "../simulator/public/settings";
 
 type Sounds = { resource: string; tap: string; flick: string };
-export function useOriginalSkinSound(setting: number, gain: number, onError?: (message: string) => void,
+export function useOriginalSkinSound(setting: number, gain: number, onError?: (message: string, unreachable?: boolean) => void,
   mode: "preview" | "one-shot" = "preview", selectedResource?: string) {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
   const resource = selectedResource ?? `sound/tapseskin/${CURRENT_NORMAL_SOUND_SKINS.find(row => row.setting === setting)?.bundleName}`;
@@ -26,15 +28,15 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
     setSounds(null);
     void (async () => {
       const ref = originalSkinResourceRef(resource);
-      if (ref.status === "rejected") throw new Error(ref.failure.boundary);
+      if (ref.status === "rejected") throw resourceFailureAsError(ref.failure);
       const catalog = await manager.prepareCatalogForRefs("bestdori", [ref.value]);
-      if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+      if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
       if (!active) return;
       const snapshot = await manager.createSnapshotFromRefs({ "preview.sound": ref.value });
-      if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+      if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
       if (!active) return;
       const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-      if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+      if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const owner = lease;
@@ -47,7 +49,7 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       const tap = await resolve("perfect"), flick = await resolve("flick");
       if (active) setSounds({ resource, tap, flick });
     })().catch(error => {
-      release(); if (active) report.current?.(String(error));
+      release(); if (active) report.current?.(String(error), isNetworkUnreachable(error));
     }).finally(() => { finished = true; if (!active) release(); });
     return () => {
       active = false;

@@ -196,6 +196,14 @@ export interface ResourceFailure {
   readonly network?: DownloadFailureKind;
 }
 
+/**
+ * A plain error for a rejected resource operation, worded `message` (by default the failure's boundary) and
+ * carrying the failure: what kind of failure it was (a download's, say) outlives the wording.
+ */
+export function resourceFailureAsError(failure: ResourceFailure, message: string = failure.boundary): Error {
+  return Object.assign(new Error(message), { failure });
+}
+
 export class ResourceFailureError extends Error {
   constructor(readonly failure: ResourceFailure) {
     super(failure.userMessage ?? `${failure.capability}: ${failure.boundary}`);

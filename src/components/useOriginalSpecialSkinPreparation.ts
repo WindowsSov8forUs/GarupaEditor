@@ -1,3 +1,4 @@
+import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useCallback } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -19,15 +20,15 @@ export function useOriginalSpecialSkinPreparation() {
     for (const resource of resources) {
       if (!resource) continue;
       const ref = originalSkinResourceRef(resource);
-      if (ref.status === "rejected") throw new Error(ref.failure.boundary);
+      if (ref.status === "rejected") throw resourceFailureAsError(ref.failure);
       refs[resource] = ref.value;
     }
     const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
-    if (catalog.status === "rejected") throw new Error(catalog.failure.boundary);
+    if (catalog.status === "rejected") throw resourceFailureAsError(catalog.failure);
     const snapshot = await manager.createSnapshotFromRefs(refs);
-    if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+    if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
     const lease = await manager.acquireSnapshot(snapshot.value.snapshotId);
-    if (lease.status === "rejected") throw new Error(lease.failure.boundary);
+    if (lease.status === "rejected") throw resourceFailureAsError(lease.failure);
     return lease.value;
   }, [manager]);
 }
