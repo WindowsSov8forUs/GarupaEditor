@@ -1,3 +1,4 @@
+import { isNetworkUnreachable } from "../services/downloadError";
 import { fetchBestdoriCommunityPostDetails, isBestdoriChartPost, searchBestdoriCommunityCharts,
   type BestdoriPostInfo } from "../services/bestdori/api";
 import type { MusicSelectionEntry } from "./musicSelectionData";
@@ -52,6 +53,8 @@ export async function fetchBestdoriMusicPage(filter: BestdoriMusicFilter, offset
 
 export interface BestdoriSearchState {
   entries: readonly MusicSelectionEntry[]; offset: number; hasMore: boolean; loading: boolean; error: string;
+  /** Whether `error` is the network or the server not being reached. */
+  unreachable?: boolean;
 }
 /** A page owns this session. Old responses cannot mutate a new query or a closed page. */
 export class BestdoriMusicSearch {
@@ -61,7 +64,10 @@ export class BestdoriMusicSearch {
   private filter = DEFAULT_BESTDORI_FILTER;
   constructor(private readonly notify: (state: BestdoriSearchState) => void,
     private readonly fetchPage = fetchBestdoriMusicPage) {}
-  private publish(changes: Partial<BestdoriSearchState>) { this.state = { ...this.state, ...changes }; this.notify(this.state); }
+  private publish(changes: Partial<BestdoriSearchState>) {
+    // A new error text replaces the old one's cause with it.
+    this.state = { ...this.state, ..."error" in changes ? { unreachable: false } : {}, ...changes }; this.notify(this.state);
+  }
   reset(filter: BestdoriMusicFilter) {
     this.generation++; this.filter = { ...normalizeBestdoriMusicFilter(filter) }; this.cached = [];
     this.publish({ entries: [], offset: 0, hasMore: true, loading: false, error: "" });
@@ -85,7 +91,7 @@ export class BestdoriMusicSearch {
       this.publish({ entries: this.cached.filter(entry => matchesBestdoriMusic(entry, this.filter)),
         offset: page.nextOffset, hasMore: page.hasMore });
     } catch (error) {
-      if (generation === this.generation) this.publish({ error: String(error) });
+      if (generation === this.generation) this.publish({ error: String(error), unreachable: isNetworkUnreachable(error) });
     } finally {
       if (generation === this.generation) this.publish({ loading: false });
     }

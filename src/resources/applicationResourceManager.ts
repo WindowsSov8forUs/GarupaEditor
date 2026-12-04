@@ -1,3 +1,4 @@
+import type { DownloadFailureKind } from "../services/downloadError";
 import { detectUserMediaType, hasCompatibleUserMediaMagic, normalizeMediaType } from "./userMediaFormat";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import type {
@@ -373,6 +374,8 @@ export class ApplicationResourceManager {
       ...cached.value,
       freshness: "offline-cached",
       refreshFailures: Object.freeze({ "*": refreshed.failure.boundary }),
+      refreshFailureKinds: Object.freeze<Record<string, DownloadFailureKind>>(
+        refreshed.failure.network === undefined ? {} : { "*": refreshed.failure.network }),
       resources: cached.value.resources.map((resource) => Object.freeze({
         ...resource,
         availability: this.installed.has(resource.ref.id) ? "offline-cached" as const : "unavailable" as const,
@@ -481,13 +484,14 @@ export class ApplicationResourceManager {
       const catalog = this.activeCatalogs.get(providerId);
       const server = ref.id.split("/")[1] ?? "";
       const catalogPath = ref.id.slice(providerId.length + 1);
-      const refreshFailure = Object.entries(catalog?.refreshFailures ?? {})
+      const [refreshPrefix, refreshFailure] = Object.entries(catalog?.refreshFailures ?? {})
         .filter(([prefix]) => prefix === "*" || catalogPath === prefix || catalogPath.startsWith(`${prefix}/`))
-        .sort(([a], [b]) => b.length - a.length)[0]?.[1];
-      if (refreshFailure) {
+        .sort(([a], [b]) => b.length - a.length)[0] ?? [];
+      if (refreshPrefix !== undefined && refreshFailure) {
         appLog("error", "resources.catalog.unresolved", { resourceId: ref.id, server, refreshFailure });
         return resourceRejected("catalog-unavailable", "resources.manager.catalog-refresh-unresolved",
-          `Cannot resolve ${ref.id}: its catalog could not be refreshed and no cached identity exists. ${refreshFailure}`);
+          `Cannot resolve ${ref.id}: its catalog could not be refreshed and no cached identity exists. ${refreshFailure}`,
+          undefined, catalog?.refreshFailureKinds?.[refreshPrefix]);
       }
       appLog("error", "resources.catalog.miss", { resourceId: ref.id, provider: providerId,
         freshness: catalog?.freshness ?? "not-loaded", observedAt: catalog?.observedAt, count: catalog?.resources.length ?? 0 });

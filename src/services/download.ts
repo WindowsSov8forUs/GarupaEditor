@@ -52,9 +52,11 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
           appLog("error", "download.failed", { url, attempt, attempts, error });
           const summary = status !== undefined ? `资源服务器返回 HTTP ${status}`
             : controller.signal.aborted ? "网络连接或读取超时" : "资源请求失败或传输中断";
+          // A fetch that fails without an answer names no reason: it is counted as no connection.
           throw Object.assign(new DownloadFailure(
             `${error instanceof Error ? error.message : String(error)} at ${endpoint}; attempts=${attempt}/${attempts}`,
             `${summary}（已尝试 ${attempt} 次）${delay > 30_000 ? "，服务器要求稍后重试" : ""}`,
+            status !== undefined ? "http-status" : controller.signal.aborted ? "timeout" : "connection",
           ), { cause: error });
         }
         appLog("warn", "download.retry", { url, attempt, attempts, delayMs: delay, error });

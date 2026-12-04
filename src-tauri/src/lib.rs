@@ -718,24 +718,24 @@ async fn send_request_expect_json(
     request: reqwest::RequestBuilder,
     url: &str,
     progress: bool,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, download::CommandError> {
     let mut activity = progress.then(download::ActiveTransfer::begin);
     let mut response = request
         .send()
         .await
-        .map_err(describe_request_error)?;
+        .map_err(download::CommandError::request)?;
     let status = response.status();
     let total = response.content_length();
     if let Some(owner) = &mut activity { owner.progress(0, total); }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(describe_request_error)? {
+    while let Some(chunk) = response.chunk().await.map_err(download::CommandError::request)? {
         bytes.extend_from_slice(&chunk);
         if let Some(owner) = &mut activity { owner.progress(bytes.len() as u64, total); }
     }
     if !status.is_success() {
-        return Err(build_http_status_error(status, url, &bytes));
+        return Err(download::CommandError::http_status(build_http_status_error(status, url, &bytes)));
     }
-    parse_json_value_for_url(&bytes, url)
+    Ok(parse_json_value_for_url(&bytes, url)?)
 }
 
 fn build_scoped_request_context(
@@ -810,7 +810,7 @@ async fn bestdori_post_json(
     host_scope: Option<String>,
     // Whether the response is a download the application shows progress for (the caller knows; the URL does not say).
     progress: Option<bool>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, download::CommandError> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
     let payload_bytes =
@@ -827,7 +827,7 @@ async fn bestdori_post_json(
 async fn bestdori_post_multipart_file(
     auth_state: tauri::State<'_, BestdoriAuthState>,
     params: BestdoriPostMultipartFileParams,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, download::CommandError> {
     let (normalized_url, client, cookie_header) = build_scoped_request_context(
         &auth_state,
         &params.url,
@@ -843,14 +843,14 @@ async fn bestdori_post_multipart_file(
     }
     let files = params.files;
     if files.is_empty() {
-        return Err("multipart files cannot be empty".to_string());
+        return Err("multipart files cannot be empty".to_string().into());
     }
     for file in files {
         let field_name = normalize_login_value(&file.field_name, "field_name")?;
         let file_name = normalize_login_value(&file.file_name, "file_name")?;
         let file_bytes = decode_base64(&file.file_base64)?;
         if file_bytes.is_empty() {
-            return Err("multipart file content cannot be empty".to_string());
+            return Err("multipart file content cannot be empty".to_string().into());
         }
 
         let mut file_part = reqwest::multipart::Part::bytes(file_bytes).file_name(file_name);

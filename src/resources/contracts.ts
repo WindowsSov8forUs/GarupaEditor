@@ -1,3 +1,4 @@
+import type { DownloadFailureKind } from "../services/downloadError";
 export type ResourceOrigin = "builtin" | "network" | "workspace" | "user";
 
 export type ResourceKind =
@@ -136,6 +137,8 @@ export interface ResourceCatalogSnapshot {
   readonly bodySha256: string | null;
   /** Refresh failures by server/path prefix; "*" denotes a provider-wide failure. */
   readonly refreshFailures?: Readonly<Record<string, string>>;
+  /** For the refresh failures that were a download's, under the same keys: what failed in it. */
+  readonly refreshFailureKinds?: Readonly<Record<string, DownloadFailureKind>>;
   readonly resources: readonly NetworkResourceDescriptor[];
 }
 
@@ -189,6 +192,8 @@ export interface ResourceFailure {
   readonly capability: string;
   readonly boundary: string;
   readonly userMessage?: string;
+  /** Set when the failure is a download's: what failed in it. */
+  readonly network?: DownloadFailureKind;
 }
 
 export class ResourceFailureError extends Error {
@@ -275,8 +280,9 @@ export function resourceRejected<T>(
   capability: string,
   boundary: string,
   userMessage?: string,
+  network?: DownloadFailureKind,
 ): ResourceResult<T> {
-  return rejected(code, capability, boundary, userMessage);
+  return rejected(code, capability, boundary, userMessage, network);
 }
 
 function accepted<T>(value: T): ResourceResult<T> {
@@ -301,9 +307,11 @@ function rejected<T>(
   capability: string,
   boundary: string,
   userMessage?: string,
+  network?: DownloadFailureKind,
 ): ResourceResult<T> {
   return Object.freeze({
     status: "rejected" as const,
-    failure: Object.freeze({ code, capability, boundary, ...(userMessage === undefined ? {} : { userMessage }) }),
+    failure: Object.freeze({ code, capability, boundary, ...(userMessage === undefined ? {} : { userMessage }),
+      ...(network === undefined ? {} : { network }) }),
   });
 }

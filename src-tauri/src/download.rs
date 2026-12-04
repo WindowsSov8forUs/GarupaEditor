@@ -43,6 +43,9 @@ const ATTEMPTS: usize = 3;
 pub struct DownloadError {
     pub message: String,
     summary: String,
+    /// What failed, for the page to tell an unreachable network from a bad answer (DownloadFailureKind in
+    /// services/downloadError.ts): timeout, connection, request, interrupted, http-status or local.
+    kind: &'static str,
     retryable: bool,
     retry_after: Option<Duration>,
 }
@@ -54,12 +57,13 @@ impl DownloadError {
             else if error.is_connect() { "无法连接资源服务器" }
             else if error.is_body() || error.is_decode() { "资源传输中断" }
             else { "资源请求失败" }.to_owned();
-        Self { message: super::describe_request_error(error), summary, retryable, retry_after: None }
+        let kind = request_error_kind(&error);
+        Self { message: super::describe_request_error(error), summary, kind, retryable, retry_after: None }
     }
 
     pub(super) fn local(error: std::io::Error) -> Self {
         Self { message: format!("download destination failed: {error}"), summary: "无法写入下载文件，请检查存储空间和目录权限".to_owned(),
-            retryable: false, retry_after: None }
+            kind: "local", retryable: false, retry_after: None }
     }
 }
 
@@ -68,15 +72,43 @@ impl DownloadError {
 pub struct CommandError {
     message: String,
     user_message: Option<String>,
+    /// Present for a failed download: DownloadError's kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+}
+
+/// What failed in a request that got no usable answer, as a DownloadError kind.
+fn request_error_kind(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() { "timeout" }
+    else if error.is_connect() { "connection" }
+    else if error.is_body() || error.is_decode() { "interrupted" }
+    else { "request" }
+}
+
+impl CommandError {
+    /// A single request (no retries, no summary for the user) that failed without a usable answer.
+    pub(super) fn request(error: reqwest::Error) -> Self {
+        let kind = request_error_kind(&error);
+        Self { message: super::describe_request_error(error), user_message: None, kind: Some(kind) }
+    }
+
+    /// An answer whose HTTP status is an error.
+    pub(super) fn http_status(message: String) -> Self {
+        Self { message, user_message: None, kind: Some("http-status") }
+    }
 }
 
 impl From<String> for CommandError {
-    fn from(message: String) -> Self { Self { message, user_message: None } }
+    fn from(message: String) -> Self { Self { message, user_message: None, kind: None } }
+}
+
+impl From<&str> for CommandError {
+    fn from(message: &str) -> Self { message.to_string().into() }
 }
 
 impl From<DownloadError> for CommandError {
     fn from(error: DownloadError) -> Self {
-        Self { message: error.message, user_message: Some(error.summary) }
+        Self { message: error.message, user_message: Some(error.summary), kind: Some(error.kind) }
     }
 }
 
@@ -158,7 +190,7 @@ async fn receive<W: Write>(
                         .or_else(|| httpdate::parse_http_date(value).ok()
                             .map(|time| time.duration_since(std::time::SystemTime::now()).unwrap_or_default())));
                 return Err(DownloadError { message: format!("http status {status} at {}", endpoint(url)),
-                    summary: format!("资源服务器返回 HTTP {}", status.as_u16()),
+                    summary: format!("资源服务器返回 HTTP {}", status.as_u16()), kind: "http-status",
                     retryable: matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504), retry_after });
             }
             let mut output = destination().map_err(DownloadError::local)?;

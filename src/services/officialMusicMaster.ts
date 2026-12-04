@@ -1,3 +1,4 @@
+import { withCause } from "./downloadError";
 import { invokeTauriCommand } from "./bestdori/transport";
 import { appLog } from "../logging/applicationLogger";
 import { checkOfficialMasterShape, schemaFingerprint } from "./officialMasterShape";
@@ -165,7 +166,8 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
   const request = async <T>(args: Record<string, string>, stage: string): Promise<T> => {
     try { return await invokeTauriCommand<T>("official_music_request", args); }
-    catch (error) { throw new Error(`${server} ${stage}失败：${String(error)}`); }
+    // The command's failure arrives as an Error now; its text is what the command used to reject with.
+    catch (error) { throw withCause(new Error(`${server} ${stage}失败：${error instanceof Error ? error.message : String(error)}`), error); }
   };
   const requestVersion = async () => {
     const version = await request<AppVersion>({ clientVersion, server }, "主表版本检查");

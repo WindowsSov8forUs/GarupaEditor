@@ -11,7 +11,6 @@ import {
   type OfficialDifficulty,
 } from "../services/officialMusicLibrary";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
-import { isNetworkUnreachableMessage } from "../services/downloadError";
 import { DEFAULT_OFFICIAL_FILTER, officialLevelBounds, resetOfficialFilter, selectOfficialMusic, type OfficialMusicFilter } from "./officialMusicSelection";
 import type { OfficialMusicSelectionCache } from "../chartCore";
 import { OfficialMusicFilterDialog } from "./OfficialMusicFilterDialog";
@@ -494,7 +493,7 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   const [ayachanSearch, setAyachanSearch] = useState<AyachanSearchState>({ entries: [], page: 0, hasMore: true, loading: false, error: "" });
   const ayachanSession = useMemo(() => new AyachanMusicSearch(setAyachanSearch), []);
   const officialLoading = source === "official" && (officialLibraryState === "loading" || (officialLibraryState === "idle" && officialLibrary.songs.length === 0));
-  const search = source === "official" ? { entries: officialEntries, loading: officialLoading, error: officialLibrary.songs.length ? "" : officialLibrary.error } : source === "bestdori" ? bestdoriSearch : ayachanSearch;
+  const search = source === "official" ? { entries: officialEntries, loading: officialLoading, error: officialLibrary.songs.length ? "" : officialLibrary.error, unreachable: officialLibrary.unreachable } : source === "bestdori" ? bestdoriSearch : ayachanSearch;
   const pageVisible = useContext(OriginalPageVisible);
   // A list that fails to load (offline) still opens the page: the failure dialog below offers a retry, and the
   // source button stays usable to switch to another source.
@@ -531,9 +530,9 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
       : source === "bestdori"
         ? "无法连接 Bestdori 社区，请检查网络后重试。"
         : "无法连接 Ayachan 测试服，请检查网络后重试。";
-    setSearchError(!pageVisible || search.loading || !search.error ? "" : isNetworkUnreachableMessage(search.error)
+    setSearchError(!pageVisible || search.loading || !search.error ? "" : search.unreachable
       ? unreachableMessage : search.error);
-  }, [source, search.loading, search.error, pageVisible]);
+  }, [source, search.loading, search.error, search.unreachable, pageVisible]);
   const [busy, setBusy] = useState(false);
   // Only decisions change the cue (onDecideSelectMusic). Mounting or hiding the page is not one,
   // and re-deciding the playing song keeps it (LoadSampleMusic skips an already playing BgmId).
