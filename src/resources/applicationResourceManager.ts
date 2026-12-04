@@ -18,6 +18,7 @@ import {
   type ObservedIntegrity,
   type ResourceCatalogSnapshot,
   type ResourceConsumerLease,
+  type StoredMovieFile,
   type ResourceDescriptor,
   type ResourceFileRecord,
   type ResourceLeaseFile,
@@ -830,6 +831,25 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
     const bytes = await shared.pending;
     this.assertOpen();
     return Uint8Array.from(bytes);
+  }
+
+  async readStoredMovie(slot: string, logicalPath: string): Promise<StoredMovieFile | null> {
+    this.assertOpen();
+    const file = this.listFiles(slot).find(candidate => candidate.logicalPath === logicalPath);
+    if (!file) throw new Error(`resource file metadata is not leased: ${slot}/${logicalPath}`);
+    if (!this.backend.readSnapshotFileBlob || !this.backend.inspectSnapshotMovie) return null;
+    const [blob, container] = await Promise.all([
+      this.backend.readSnapshotFileBlob(this.snapshotId, slot, logicalPath, file.mediaType),
+      this.backend.inspectSnapshotMovie(this.snapshotId, slot, logicalPath),
+    ]);
+    this.assertOpen();
+    if (blob.status === "rejected" || container.status === "rejected") {
+      // The bytes can still be read the ordinary way.
+      appLog("warn", "resources.snapshot.stored-movie-unavailable", { slot,
+        failure: blob.status === "rejected" ? blob.failure : container.status === "rejected" ? container.failure : undefined });
+      return null;
+    }
+    return Object.freeze({ blob: blob.value, container: container.value });
   }
 
   async openObjectUrl(slot: string, logicalPath: string): Promise<string> {

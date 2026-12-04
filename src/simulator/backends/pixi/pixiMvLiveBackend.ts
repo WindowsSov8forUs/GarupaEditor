@@ -76,7 +76,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
     if (terminal !== null) return terminal;
     if (this.state !== "unprepared" || typeof sessionId !== "string" || sessionId.length === 0 ||
       resource === null || typeof resource !== "object" ||
-      !(resource.bytes instanceof Uint8Array) ||
+      (resource.bytes !== null && !(resource.bytes instanceof Uint8Array)) ||
       !Number.isFinite(this.movieLayout.x) || !Number.isFinite(this.movieLayout.y) ||
       !Number.isFinite(this.movieLayout.width) || this.movieLayout.width <= 0 ||
       !Number.isFinite(this.movieLayout.height) || this.movieLayout.height <= 0 ||
@@ -95,7 +95,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
         "Production Pixi MV requires the exact HTMLVideoElement created by local browser preflight.",
       );
     }
-    if (resource.bytes.byteLength !== profile.value.byteLength ||
+    if ((resource.bytes !== null && resource.bytes.byteLength !== profile.value.byteLength) ||
       prepared.value.metadata.durationSeconds !== profile.value.durationSeconds ||
       prepared.value.metadata.width !== profile.value.width ||
       prepared.value.metadata.height !== profile.value.height) {

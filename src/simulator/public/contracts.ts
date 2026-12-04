@@ -14,12 +14,23 @@ export interface SimulatorChartDataPackage {
 
 export type SimulatorPresentationPng = Uint8Array;
 
-export interface SimulatorPresentationMvPackage {
-  readonly bytes: Uint8Array;
+/**
+ * A movie the host's resource store holds, handed over without its bytes passing through script memory. The
+ * store vouches for what the simulator would otherwise derive from bytes: the digest it recorded when it wrote
+ * the file, and the container it found the file to be (null: neither MP4 nor WebM).
+ */
+export interface SimulatorPresentationMvStoredFile {
+  readonly blob: Blob;
+  readonly sha256: string;
+  readonly container: "mp4" | "webm" | null;
+}
+
+/** The movie as bytes the simulator inspects and digests itself, or as a file of the host's resource store. */
+export type SimulatorPresentationMvPackage = ({ readonly bytes: Uint8Array } | { readonly stored: SimulatorPresentationMvStoredFile }) & {
   readonly musicStartDelayMilliseconds: number;
   /** Leading file time the original movie does not have; Play starts the file there. */
   readonly resourceLeadInMilliseconds: number;
-}
+};
 
 export interface SimulatorPresentationPackage {
   readonly song: {

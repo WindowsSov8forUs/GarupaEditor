@@ -1,6 +1,6 @@
 import { normalizeSourcePng } from "../../resources/normalizeImagePng";
 import type { ResourceConsumerLease } from "../../resources/contracts";
-import type { SimulatorModuleLaunchRequest } from "../../simulator/public/contracts";
+import type { SimulatorModuleLaunchRequest, SimulatorPresentationMvStoredFile } from "../../simulator/public/contracts";
 import {
   decodeSimulatorLaunchTransportConfig,
   SIMULATOR_MEDIA_SLOTS,
@@ -26,7 +26,7 @@ export async function buildSimulatorLaunchRequest(
     : null;
   const mv = descriptor.presentation.mvEnabled
     ? Object.freeze({
-        bytes: await readSingle(mediaLease, SIMULATOR_MEDIA_SLOTS.mv),
+        ...await readMovie(mediaLease),
         musicStartDelayMilliseconds: descriptor.presentation.mvMusicStartDelayMilliseconds,
         resourceLeadInMilliseconds: descriptor.presentation.mvResourceLeadInMilliseconds,
       })
@@ -48,6 +48,21 @@ export async function buildSimulatorLaunchRequest(
     }),
     config: decodeSimulatorLaunchTransportConfig(descriptor.config),
   });
+}
+
+/**
+ * The MV as the resource store's own file where the platform can hand it over without the page holding its
+ * bytes; its digest is then the one the store recorded when it wrote the file. Otherwise the bytes.
+ */
+async function readMovie(lease: ResourceConsumerLease): Promise<{ bytes: Uint8Array } | { stored: SimulatorPresentationMvStoredFile }> {
+  const files = lease.listFiles(SIMULATOR_MEDIA_SLOTS.mv);
+  if (files.length !== 1) throw new Error(`Simulator media slot ${SIMULATOR_MEDIA_SLOTS.mv} requires exactly one file.`);
+  const file = files[0]!;
+  const stored = await lease.readStoredMovie(SIMULATOR_MEDIA_SLOTS.mv, file.logicalPath);
+  if (stored !== null && stored.blob.size === file.integrity.byteLength) {
+    return { stored: Object.freeze({ blob: stored.blob, sha256: file.integrity.sha256.toUpperCase(), container: stored.container }) };
+  }
+  return { bytes: await lease.readBytes(SIMULATOR_MEDIA_SLOTS.mv, file.logicalPath) };
 }
 
 async function readSingle(lease: ResourceConsumerLease, slot: string): Promise<Uint8Array> {

@@ -15,7 +15,7 @@ mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
-use resource_manager::{resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
+use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
     resource_abort_workspace_media_import, resource_append_workspace_media_bytes,
     resource_append_workspace_media_chunk,
@@ -1543,6 +1543,7 @@ pub fn run() {
             resource_create_snapshot,
             resource_open_snapshot,
             resource_read_snapshot_file,
+            resource_inspect_snapshot_movie,
             resource_release_snapshot,
             resource_verify,
             resource_remove,

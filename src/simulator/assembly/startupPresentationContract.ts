@@ -88,21 +88,29 @@ function copyMvPackage(
   value: unknown,
 ): SimulatorAssemblyResult<SimulatorPresentationMvPackage | null> {
   if (value === null) return accepted(null);
-  if (!isSemanticObject(value, "bytes,musicStartDelayMilliseconds,resourceLeadInMilliseconds")) {
-    return invalid("mv is null or one exact { bytes, musicStartDelayMilliseconds, resourceLeadInMilliseconds } object with no caller metadata.");
+  const hasBytes = isSemanticObject(value, "bytes,musicStartDelayMilliseconds,resourceLeadInMilliseconds");
+  const hasStored = isSemanticObject(value, "stored,musicStartDelayMilliseconds,resourceLeadInMilliseconds");
+  if (hasBytes === hasStored) {
+    return invalid("mv is null or one exact { bytes | stored, musicStartDelayMilliseconds, resourceLeadInMilliseconds } object with no caller metadata.");
   }
   const mv = value as SimulatorPresentationMvPackage;
-  if (!(mv.bytes instanceof Uint8Array) ||
-    mv.bytes.byteLength === 0 ||
+  const stored = "stored" in mv ? mv.stored : null;
+  if (("bytes" in mv
+      ? !(mv.bytes instanceof Uint8Array) || mv.bytes.byteLength === 0
+      : stored === null || typeof stored !== "object" || !(stored.blob instanceof Blob) || stored.blob.size === 0 ||
+        typeof stored.sha256 !== "string" || !/^[0-9A-F]{64}$/.test(stored.sha256) ||
+        (stored.container !== "mp4" && stored.container !== "webm" && stored.container !== null)) ||
     !Number.isInteger(mv.musicStartDelayMilliseconds) ||
     mv.musicStartDelayMilliseconds < -0x80000000 ||
     mv.musicStartDelayMilliseconds > 0x7fffffff ||
     !Number.isInteger(mv.resourceLeadInMilliseconds) ||
     mv.resourceLeadInMilliseconds < 0 || mv.resourceLeadInMilliseconds > 0x7fffffff) {
-    return invalid("mv requires one non-empty direct Uint8Array and one signed Int32 musicStartDelayMilliseconds value; container, codec, duration, dimensions and identity are derived internally.");
+    return invalid("mv requires one non-empty direct Uint8Array, or one non-empty stored Blob with its recorded SHA-256 and container, and one signed Int32 musicStartDelayMilliseconds value; codec, duration, dimensions and identity are derived internally.");
   }
   return accepted(Object.freeze({
-    bytes: Uint8Array.from(mv.bytes),
+    // A Blob is immutable: the stored file needs no copy.
+    ...("bytes" in mv ? { bytes: Uint8Array.from(mv.bytes) }
+      : { stored: Object.freeze({ blob: stored!.blob, sha256: stored!.sha256, container: stored!.container }) }),
     musicStartDelayMilliseconds: mv.musicStartDelayMilliseconds,
     resourceLeadInMilliseconds: mv.resourceLeadInMilliseconds,
   }));

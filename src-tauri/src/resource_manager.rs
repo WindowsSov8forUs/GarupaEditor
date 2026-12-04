@@ -1256,6 +1256,14 @@ type SnapshotFilePiece = (u16, Vec<(&'static str, String)>, Vec<u8>);
 /// The requested part of one file of an open snapshot. The part is `offset` and `length` in the query (answered
 /// 200), or a single Range header (answered 206), or the whole file when it fits one response.
 fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> Result<SnapshotFilePiece, (u16, String)> {
+    // A page asks first whether it may send a Range header from its own origin.
+    if request.method() == tauri::http::Method::OPTIONS {
+        return Ok((204, vec![
+            ("Access-Control-Allow-Methods", "GET, OPTIONS".to_string()),
+            ("Access-Control-Allow-Headers", "range".to_string()),
+            ("Access-Control-Max-Age", "600".to_string()),
+        ], Vec::new()));
+    }
     if request.method() != tauri::http::Method::GET {
         return Err((405, "snapshot files are read with GET".to_string()));
     }
@@ -1303,6 +1311,107 @@ fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Ve
     }
     Ok((status, headers, body))
 }
+
+/// Which movie container a snapshot file is, "mp4" or "webm", or null when it is neither. The page cannot look
+/// for itself without holding the whole movie in memory.
+#[tauri::command]
+pub async fn resource_inspect_snapshot_movie(app: tauri::AppHandle, snapshot_id: String, slot: String, logical_path: String) -> Result<Option<&'static str>, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        let snapshot_id = normalize_snapshot_id(&snapshot_id)?;
+        let slot = normalize_slot(&slot)?;
+        let logical_path = normalize_logical_path(&logical_path)?;
+        let snapshot = {
+            let runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+            if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
+                return Err("resource snapshot is not open".to_string());
+            }
+            Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or("resource snapshot is unavailable")?)
+        };
+        let file = snapshot.files_by_slot.get(&slot)
+            .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
+            .ok_or_else(|| "resource snapshot file is unavailable".to_string())?;
+        let mut blob = fs::File::open(resource_root(&app)?.join("blobs").join(&file.blob))
+            .map_err(|error| format!("read resource blob failed: {error}"))?;
+        inspect_movie_container(&mut blob).map_err(|error| format!("read resource blob failed: {error}"))
+    }).await
+}
+
+/// The same test the simulator applies to a movie it holds as bytes (inspectMovieContainer in
+/// simulator/backends/movieValidation.ts), read from the file in pieces. MP4: top-level boxes that tile the file
+/// exactly, `ftyp` first with a known major brand, a `moov` and an `mdat`, and a video sample entry's name
+/// somewhere in the file. WebM: the EBML magic, "webm" in the first 256 bytes, a video codec id and a Cluster
+/// id somewhere in the file.
+fn inspect_movie_container(file: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<Option<&'static str>> {
+    use std::io::SeekFrom;
+    let total = file.seek(SeekFrom::End(0))?;
+    if total < 16 { return Ok(None); }
+    let read_at = |file: &mut dyn ReadSeek, offset: u64, buffer: &mut [u8]| -> std::io::Result<()> {
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(buffer)
+    };
+    let mp4_boxes = {
+        let (mut kinds, mut offset, mut tiled) = (Vec::<[u8; 4]>::new(), 0u64, true);
+        while offset + 8 <= total {
+            let mut header = [0u8; 16];
+            read_at(file, offset, &mut header[..8])?;
+            let mut size = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as u64;
+            let kind = [header[4], header[5], header[6], header[7]];
+            let mut header_length = 8;
+            if size == 1 {
+                if offset + 16 > total { tiled = false; break; }
+                read_at(file, offset + 8, &mut header[8..])?;
+                // A box of 4 GiB or more is not accepted.
+                if header[8..12] != [0; 4] { tiled = false; break; }
+                size = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as u64;
+                header_length = 16;
+            } else if size == 0 {
+                size = total - offset;
+            }
+            if !kind.iter().all(|byte| (0x20..=0x7e).contains(byte)) || size < header_length || offset + size > total {
+                tiled = false;
+                break;
+            }
+            kinds.push(kind);
+            offset += size;
+        }
+        (tiled && offset == total).then_some(kinds)
+    };
+    let mut head = [0u8; 256];
+    let head_length = total.min(256) as usize;
+    read_at(file, 0, &mut head[..head_length])?;
+    let head = &head[..head_length];
+    let mp4_shape = mp4_boxes.is_some_and(|kinds| kinds.first() == Some(b"ftyp")
+        && kinds.iter().any(|kind| kind == b"moov") && kinds.iter().any(|kind| kind == b"mdat"))
+        && [b"isom", b"iso2", b"mp41", b"mp42", b"M4V ", b"avc1"].iter().any(|brand| &head[8..12] == *brand);
+    let webm_shape = head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        && head.to_ascii_lowercase().windows(4).any(|window| window == b"webm");
+    if !mp4_shape && !webm_shape { return Ok(None); }
+    // What must appear somewhere in the file: any one of each group.
+    let groups: &[&[&[u8]]] = if mp4_shape { &[&[b"avc1", b"hvc1", b"hev1", b"vp09", b"av01"]] }
+        else { &[&[b"V_VP8", b"V_VP9", b"V_AV1"], &[&[0x1f, 0x43, 0xb6, 0x75]]] };
+    let mut found = vec![false; groups.len()];
+    // Each piece is searched with the last bytes of the one before it, so a name across the boundary is seen.
+    const OVERLAP: usize = 4;
+    let mut buffer = vec![0u8; OVERLAP + 1024 * 1024];
+    let mut carried = 0;
+    file.seek(SeekFrom::Start(0))?;
+    loop {
+        let read = file.read(&mut buffer[carried..])?;
+        if read == 0 { break; }
+        let filled = carried + read;
+        for (group, found) in groups.iter().zip(found.iter_mut()) {
+            *found = *found || group.iter().any(|name| buffer[..filled].windows(name.len()).any(|window| window == *name));
+        }
+        if found.iter().all(|found| *found) { break; }
+        carried = filled.min(OVERLAP);
+        buffer.copy_within(filled - carried..filled, 0);
+    }
+    Ok(found.iter().all(|found| *found).then_some(if mp4_shape { "mp4" } else { "webm" }))
+}
+
+trait ReadSeek: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek> ReadSeek for T {}
 
 /// Which bytes of a file of `total` bytes a request asks for: the response status, the first byte and the count.
 fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u16, u64, u64), (u16, String)> {
@@ -3308,6 +3417,44 @@ mod storage_safety_tests {
         assert_eq!(part(file, Some("bytes=9-5"), 30), Err(416));
         assert_eq!(part(file, Some("bytes=0-1,4-5"), 30), Err(416));
         assert_eq!(part(file, Some("items=0-1"), 30), Err(416));
+    }
+
+    #[test]
+    fn a_movie_container_is_recognised_from_its_structure() {
+        let inspect = |bytes: &[u8]| inspect_movie_container(&mut std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let boxed = |kind: &[u8; 4], content: &[u8]| {
+            let mut bytes = ((content.len() + 8) as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(kind);
+            bytes.extend_from_slice(content);
+            bytes
+        };
+        let mp4 = |brand: &[u8; 4], sample_entry: &[u8], media_length: usize| [
+            boxed(b"ftyp", &[brand.as_slice(), &[0; 4]].concat()),
+            boxed(b"mdat", &vec![0; media_length]),
+            boxed(b"moov", sample_entry),
+        ].concat();
+        assert_eq!(inspect(&mp4(b"isom", b"....avc1....", 64)), Some("mp4"));
+        // The sample entry's name lies across the boundary between two pieces of the search.
+        let piece = 1024 * 1024;
+        let across = mp4(b"mp42", b"hvc1", piece + 4 - 16 - 8 - 8 - 2);
+        assert_eq!(across.windows(4).position(|window| window == b"hvc1"), Some(piece + 4 - 2));
+        assert_eq!(inspect(&across), Some("mp4"));
+        assert_eq!(inspect(&mp4(b"qt  ", b"avc1", 64)), None);
+        assert_eq!(inspect(&mp4(b"isom", b"mp4a", 64)), None);
+        assert_eq!(inspect(&[mp4(b"isom", b"avc1", 64), vec![0; 3]].concat()), None);
+        assert_eq!(inspect(&[boxed(b"ftyp", b"isom\0\0\0\0"), boxed(b"moov", b"avc1")].concat()), None);
+        assert_eq!(inspect(&[boxed(b"free", b"12345678"), mp4(b"isom", b"avc1", 64)].concat()), None);
+        // A final box of size 0 runs to the end of the file.
+        let mut open_ended = [boxed(b"ftyp", b"isom\0\0\0\0"), boxed(b"moov", b"av01")].concat();
+        open_ended.extend_from_slice(&[0, 0, 0, 0, b'm', b'd', b'a', b't', 1, 2, 3]);
+        assert_eq!(inspect(&open_ended), Some("mp4"));
+
+        let webm = |codec: &[u8], cluster: &[u8]| [&[0x1a, 0x45, 0xdf, 0xa3][..], b"\x42\x82\x84WebM", &[0; 300], codec, &[0; 40], cluster].concat();
+        assert_eq!(inspect(&webm(b"V_VP9", &[0x1f, 0x43, 0xb6, 0x75])), Some("webm"));
+        assert_eq!(inspect(&webm(b"V_VP9", &[])), None);
+        assert_eq!(inspect(&webm(b"A_OPUS", &[0x1f, 0x43, 0xb6, 0x75])), None);
+        assert_eq!(inspect(b"ID3\x04 an mp3 renamed to mp4 ....."), None);
+        assert_eq!(inspect(b"short"), None);
     }
 
     #[test]

@@ -94,6 +94,19 @@ export interface ApplicationResourceBackend {
     slot: string,
     logicalPath: string,
   ): Promise<ResourceResult<Uint8Array>>;
+  /** The file as a Blob whose data never enters the page's memory. Absent where the backend holds bytes itself. */
+  readSnapshotFileBlob?(
+    snapshotId: ResourceSnapshotId,
+    slot: string,
+    logicalPath: string,
+    mediaType: string,
+  ): Promise<ResourceResult<Blob>>;
+  /** The movie container the stored file is, or null when it is neither MP4 nor WebM. */
+  inspectSnapshotMovie?(
+    snapshotId: ResourceSnapshotId,
+    slot: string,
+    logicalPath: string,
+  ): Promise<ResourceResult<"mp4" | "webm" | null>>;
   releaseSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<void>>;
   verify(ref: ResourceRef): Promise<ResourceResult<ResourceDescriptor>>;
   remove(ref: ResourceRef): Promise<ResourceResult<void>>;

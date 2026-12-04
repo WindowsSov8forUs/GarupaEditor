@@ -160,7 +160,17 @@ export interface ResourceConsumerLease {
   listFiles(slot: string): readonly ResourceLeaseFile[];
   readBytes(slot: string, logicalPath: string): Promise<Uint8Array>;
   openObjectUrl(slot: string, logicalPath: string): Promise<string>;
+  /**
+   * A movie file as a Blob the platform assembled outside the page's own memory, with the container the store
+   * found it to be (null: neither MP4 nor WebM). Null when the platform cannot: the caller reads its bytes.
+   */
+  readStoredMovie(slot: string, logicalPath: string): Promise<StoredMovieFile | null>;
   release(): Promise<void>;
+}
+
+export interface StoredMovieFile {
+  readonly blob: Blob;
+  readonly container: "mp4" | "webm" | null;
 }
 
 export type ResourceFailureCode =

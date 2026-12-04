@@ -51,9 +51,12 @@ function snapshotFileUrl(snapshotId: string, slot: string, logicalPath: string):
   return convertFileSrc(name, SNAPSHOT_FILE_SCHEME);
 }
 
-/** Reads a file of `byteLength` bytes from `url` in pieces, a few at a time. Throws when any piece fails. */
-async function readInPieces(url: string, byteLength: number): Promise<Uint8Array<ArrayBuffer>> {
-  const bytes = new Uint8Array(byteLength);
+/**
+ * Fetches a file of `byteLength` bytes from `url` in pieces, a few at a time, handing each piece's response and
+ * place to `take`. Throws when any piece fails.
+ */
+async function fetchInPieces(url: string, byteLength: number,
+  take: (response: Response, index: number, offset: number, length: number) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < byteLength) {
@@ -62,12 +65,20 @@ async function readInPieces(url: string, byteLength: number): Promise<Uint8Array
       next += length;
       const response = await fetch(`${url}?offset=${offset}&length=${length}`, { cache: "no-store" });
       if (response.status !== 200) throw new Error(`snapshot file piece status ${response.status}`);
-      const piece = new Uint8Array(await response.arrayBuffer());
-      if (piece.byteLength !== length) throw new Error("snapshot file piece length differs from the request");
-      bytes.set(piece, offset);
+      await take(response, offset / STREAMED_READ_PIECE, offset, length);
     }
   };
   await Promise.all(Array.from({ length: STREAMED_READ_CONCURRENCY }, worker));
+}
+
+/** Reads a file of `byteLength` bytes from `url` in pieces into one buffer. */
+async function readInPieces(url: string, byteLength: number): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = new Uint8Array(byteLength);
+  await fetchInPieces(url, byteLength, async (response, _index, offset, length) => {
+    const piece = new Uint8Array(await response.arrayBuffer());
+    if (piece.byteLength !== length) throw new Error("snapshot file piece length differs from the request");
+    bytes.set(piece, offset);
+  });
   return bytes;
 }
 
@@ -256,6 +267,43 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     if (result.status === "rejected") return result;
     const bytes = bytesFromIpc(result.value);
     return bytes === null ? invalidBinaryResponse() : resourceAccepted(bytes);
+  }
+
+  /**
+   * The file as one Blob made of the pieces' Blobs: a Blob's data is the browser's to keep (outside the page's
+   * memory, on disk when large), and joining Blobs copies nothing.
+   */
+  async readSnapshotFileBlob(snapshotId: ResourceSnapshotId, slot: string, logicalPath: string, mediaType: string): Promise<ResourceResult<Blob>> {
+    const byteLength = this.snapshotFileLengths.get(snapshotId)?.get(JSON.stringify([slot, logicalPath]));
+    if (byteLength === undefined || byteLength <= 0) {
+      return resourceRejected("resource-lease-closed", "resources.tauri.snapshot-file-blob-unknown-file",
+        "The snapshot file's length is known only for a snapshot this backend opened.");
+    }
+    const start = performance.now();
+    const pieces: Blob[] = [];
+    const request = fetchInPieces(snapshotFileUrl(snapshotId, slot, logicalPath), byteLength, async (response, index, _offset, length) => {
+      const piece = await response.blob();
+      if (piece.size !== length) throw new Error("snapshot file piece length differs from the request");
+      pieces[index] = piece;
+    });
+    let reads = this.snapshotReads.get(snapshotId);
+    if (!reads) { reads = new Set(); this.snapshotReads.set(snapshotId, reads); }
+    reads.add(request);
+    try {
+      await request;
+    } catch (error) {
+      return resourceRejected("resource-platform-unavailable", "resources.tauri.snapshot-file-blob-failed",
+        error instanceof Error ? error.message : String(error));
+    } finally {
+      reads.delete(request);
+      if (reads.size === 0 && this.snapshotReads.get(snapshotId) === reads) this.snapshotReads.delete(snapshotId);
+    }
+    appLog("info", "resources.snapshot.blob-read", { slot, byteLength, durationMs: Math.round(performance.now() - start) });
+    return resourceAccepted(new Blob(pieces, { type: mediaType }));
+  }
+
+  async inspectSnapshotMovie(snapshotId: ResourceSnapshotId, slot: string, logicalPath: string): Promise<ResourceResult<"mp4" | "webm" | null>> {
+    return invokeResult("resource_inspect_snapshot_movie", { snapshotId, slot, logicalPath });
   }
 
   async releaseSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<void>> {
