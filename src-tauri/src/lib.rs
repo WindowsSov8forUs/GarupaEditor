@@ -716,8 +716,9 @@ fn parse_json_value_for_url(bytes: &[u8], url: &str) -> Result<serde_json::Value
 async fn send_request_expect_json(
     request: reqwest::RequestBuilder,
     url: &str,
+    progress: bool,
 ) -> Result<serde_json::Value, String> {
-    let mut activity = url.split('?').next().is_some_and(|path| path.ends_with("/api/post/list")).then(download::ActiveTransfer::begin);
+    let mut activity = progress.then(download::ActiveTransfer::begin);
     let mut response = request
         .send()
         .await
@@ -806,6 +807,8 @@ async fn bestdori_post_json(
     url: String,
     payload: serde_json::Value,
     host_scope: Option<String>,
+    // Whether the response is a download the application shows progress for (the caller knows; the URL does not say).
+    progress: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
@@ -816,7 +819,7 @@ async fn bestdori_post_json(
         .header(reqwest::header::CONTENT_TYPE, "application/json;charset=UTF-8")
         .body(payload_bytes);
     let request = with_optional_cookie_header(request, cookie_header.as_deref());
-    send_request_expect_json(request, &normalized_url).await
+    send_request_expect_json(request, &normalized_url, progress.unwrap_or(false)).await
 }
 
 #[tauri::command]
@@ -859,7 +862,7 @@ async fn bestdori_post_multipart_file(
     }
 
     let request = with_optional_cookie_header(client.post(&normalized_url).multipart(form), cookie_header.as_deref());
-    send_request_expect_json(request, &normalized_url).await
+    send_request_expect_json(request, &normalized_url, false).await
 }
 
 #[tauri::command]

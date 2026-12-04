@@ -345,7 +345,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
               if (decodedBackground.status === "rejected") return decodedBackground;
               const backdrop = illust !== null
                 ? accepted(Object.freeze({ ...presentation.value, stageBackdrop: illust }))
-                : replacePreparedSessionStageBackdrop(presentation.value, decodedBackground.value);
+                : await replacePreparedSessionStageBackdrop(presentation.value, decodedBackground.value);
               if (backdrop.status === "rejected") return backdrop;
               const effectivePresentation = lightMode
                 ? accepted(Object.freeze({ ...backdrop.value, stageEffect: Object.freeze([]) }))

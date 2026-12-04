@@ -1,3 +1,4 @@
+import { MAX_RENDER_DPR } from "../editorDisplayAxis";
 import { editorGridWindow, isSubdivisionLineHidden, type GridLineKind } from "../editorGridWindow";
 import {
   editorDirectionalBackLineWidth,
@@ -162,7 +163,6 @@ function drawEventBubble(context: CanvasRenderingContext2D, tipX: number, center
 const BOARD_OVERSCAN_PX = 280;
 const BOARD_HORIZONTAL_OVERSCAN_PX = 160;
 const RENDER_WINDOW_SNAP_PX = 96;
-const MAX_RENDER_DPR = 2;
 const CONNECTION_SEGMENT_X_CONTINUITY_TOLERANCE_PX = 1;
 /** How much of its opacity a connection segment keeps while the Slide tool's current connection would remove it. */
 const SLIDE_CONNECT_BROKEN_ALPHA = 0.3;

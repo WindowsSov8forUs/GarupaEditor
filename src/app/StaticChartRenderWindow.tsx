@@ -1,3 +1,4 @@
+import { MAX_RENDER_DPR } from "./editorDisplayAxis";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,6 @@ import type { StaticRenderPayload } from "./staticRenderTypes";
  * 8 seconds at first, 4 to 16 as zoomed.
  */
 
-const MAX_RENDER_DPR = 2;
 const MAX_EXPORT_CANVAS_WIDTH = 32767;
 const MAX_EXPORT_CANVAS_HEIGHT = 16384;
 const MAX_EXPORT_CANVAS_PIXELS = 180_000_000;

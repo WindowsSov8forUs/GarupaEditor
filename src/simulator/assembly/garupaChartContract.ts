@@ -1,4 +1,5 @@
 // Simulator-owned validation and freezing for the shared Garupa chart schema.
+import { isPlainRecord as isRecord } from "../../isRecord";
 import { GARUPA_HEADER_HABAHIRO, GARUPA_SYSTEM_LANE_CHANGE, isGarupaLongSlideShape } from "../../chart";
 import type {
   GarupaChartJson,
@@ -239,10 +240,6 @@ function hasExactOptionalTimingKeys(
 ): boolean {
   const expected = "timingGroup" in input ? [...required, "timingGroup"] : [...required];
   return hasExactKeys(input, expected);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isFiniteNumber(value: unknown): value is number {

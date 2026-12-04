@@ -2,6 +2,8 @@ import { axisAtMs, type TimingGroupDef } from "../chart";
 
 /** Beat 0 is drawn this far above the board's bottom edge. The editor geometry places notes with the same offset. */
 export const ZERO_BEAT_RENDER_OFFSET_PX = 4;
+/** The device pixel ratio the editor's canvases render at, at most. */
+export const MAX_RENDER_DPR = 2;
 const MIN_PIXELS_PER_SECOND = 1e-6;
 
 type DisplayAxisOptions = {

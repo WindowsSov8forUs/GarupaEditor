@@ -1292,9 +1292,6 @@ function ChartEditorController() {
     }
     return roleMap;
   }, [slideChains]);
-  // The Slide tool commits every connection as it is made; its start alone is no chain, so the chains drawn are the
-  // committed ones.
-  const effectiveSlideChains = slideChains;
   /** The chains the Slide tool's current connection involves (its start's and its target's) and the segments it would
    * remove. */
   const slideConnectHighlight = useMemo(() => {
@@ -1323,7 +1320,7 @@ function ChartEditorController() {
 
   const slideRoleByNoteId = useMemo(() => {
     const roleMap = new Map<string, { chainId: string; index: number; length: number }>();
-    for (const chain of effectiveSlideChains) {
+    for (const chain of slideChains) {
       const ids = chain.noteIds.filter((id) => noteById.has(id));
       for (let index = 0; index < ids.length; index += 1) {
         const id = ids[index];
@@ -1334,7 +1331,7 @@ function ChartEditorController() {
       }
     }
     return roleMap;
-  }, [effectiveSlideChains, noteById]);
+  }, [slideChains, noteById]);
 
   const selectedNoteId = selectedNoteIds[0] ?? null;
   const isSlideBuilding = slideBuildState !== null;
@@ -5086,7 +5083,7 @@ function ChartEditorController() {
     totalBeats,
     beatToY,
     notes: displayInteractiveNotes,
-    effectiveSlideChains,
+    effectiveSlideChains: slideChains,
     slideBuildState,
     noteById: displayNoteById,
     getRenderedNotePlacement,
@@ -5104,7 +5101,7 @@ function ChartEditorController() {
   const minimapBeatToTime = useCallback((beat: number) => beatToSeconds(beat, bpmTimeline), [bpmTimeline]);
   const minimapRenderModel = useEditorRenderModel({
     bpmTimeline, totalBeats, beatToY: minimapBeatToTime, notes: interactiveNotes,
-    effectiveSlideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
+    slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
     laneToColumn, getNoteSpanLanes, LANE_WIDTH: 1, longLineOpacityScale,
     isSimultaneousLineEnabled: false,
   });
@@ -5282,8 +5279,8 @@ function ChartEditorController() {
     slideBuildSelectedIdSet,
   ]);
   // Slide segments (see slideSegments.ts) are selected on their own, by key; a Long's line stands for its two notes.
-  const effectiveChainById = useMemo(() => new Map(effectiveSlideChains.map(chain => [chain.id, chain] as const)),
-    [effectiveSlideChains]);
+  const effectiveChainById = useMemo(() => new Map(slideChains.map(chain => [chain.id, chain] as const)),
+    [slideChains]);
   /** A Slide segment's two end notes, Hidden ones included. */
   const slideSegmentEndNoteIds = useCallback((segmentId: string): string[] => {
     const parsed = parseSlideSegmentId(segmentId);
@@ -5324,7 +5321,7 @@ function ChartEditorController() {
     const segmentIds = new Set<string>();
     if (selectedSegmentKeys.length === 0) return segmentIds;
     const keys = new Set(selectedSegmentKeys);
-    for (const chain of effectiveSlideChains) {
+    for (const chain of slideChains) {
       if (chain.long === true) continue;
       const nodes = chain.noteIds.map(id => noteById.get(id));
       if (nodes.some(note => !note)) continue;
@@ -5333,7 +5330,7 @@ function ChartEditorController() {
       }
     }
     return segmentIds;
-  }, [effectiveSlideChains, noteById, selectedSegmentKeys]);
+  }, [slideChains, noteById, selectedSegmentKeys]);
   useEffect(() => {
     if (selectedSegmentKeys.length === 0) return;
     const alive = new Set([...selectedSlideSegmentIds].map(id => slideSegmentKeyOf(id)));
@@ -5418,7 +5415,7 @@ function ChartEditorController() {
       overlayMode: layers.overlayMode, selected: false, muted: false }];
   }), [notes, getRenderedNotePlacement, getNoteSpanLanes, resolvePlacedNoteLayers, laneToColumn, minimapBeatToTime]);
   const minimapSegments = useMemo(() => {
-    const validByChain = new Map(effectiveSlideChains.map(chain => [chain.id, chain.noteIds
+    const validByChain = new Map(slideChains.map(chain => [chain.id, chain.noteIds
       .map(id => noteById.get(id)).filter((note): note is ChartNote => !!note).map(note => {
         const placement = getRenderedNotePlacement(note), span = getNoteSpanLanes(note);
         const start = noteLaneSpanStart(note.type, placement.lane, span);
@@ -5428,7 +5425,7 @@ function ChartEditorController() {
       const valid = validByChain.get(segment.chainId);
       return valid?.[segment.index] && valid[segment.index + 1];
     });
-  }, [effectiveSlideChains, noteById, getRenderedNotePlacement, getNoteSpanLanes, laneToColumn, laneValues.length,
+  }, [slideChains, noteById, getRenderedNotePlacement, getNoteSpanLanes, laneToColumn, laneValues.length,
     minimapRenderModel.connectionSegments]);
   // The overview covers the board's whole length (see totalDurationSec), so its edges are the board's.
   const minimapDuration = Math.max(1, totalDurationSec);
@@ -5651,7 +5648,7 @@ function ChartEditorController() {
     // The whole chart in seconds (every timing group, no SV transform) and lanes (x: 1 a lane).
     const timeOfBeat = (beat: number) => beatToSeconds(beat, bpmTimeline);
     const placed = {
-      LANE_WIDTH: 1, beatToY: timeOfBeat, effectiveSlideChains, getNoteSpanLanes, getRenderedNotePlacement,
+      LANE_WIDTH: 1, beatToY: timeOfBeat, effectiveSlideChains: slideChains, getNoteSpanLanes, getRenderedNotePlacement,
       getSlideAnchorLane, laneToColumn, noteById, notes, longLineOpacityScale, timingGroupOfNote: noteTimingGroupOf,
       isSimultaneousLineEnabled: appOptionSettings.simultaneousLineEnabled,
     };
@@ -5736,7 +5733,7 @@ function ChartEditorController() {
     bpmTimeline,
     canvasBpmVisualLines,
     canvasNoteVisuals,
-    effectiveSlideChains,
+    slideChains,
     getNoteSpanLanes,
     getRenderedNotePlacement,
     getSlideAnchorLane,

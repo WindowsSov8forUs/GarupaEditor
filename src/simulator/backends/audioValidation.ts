@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from "../../isRecord";
 import type {
   AudioCommand,
   AudioFailureCode,
@@ -517,10 +518,6 @@ function isPositiveFloat32Bits(bits: string): boolean {
 
 function isFiniteFloat32Bits(bits: string): boolean {
   return audioFloat32FromBits(bits) !== null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {

@@ -196,6 +196,22 @@ function firesTouchEvents(event: { nativeEvent: Event }): boolean {
 /** How far the right column's foot controls sit above its bottom edge, in design px: none, which lines the beat
  * division up with the left column's 游玩. */
 const RIGHT_COLUMN_FOOT_INSET = 0;
+/** The paste tool's preview when there is nothing to show. */
+const EMPTY_PASTE_PREVIEW = {
+  notes: [] as Array<{
+    key: string;
+    type: string;
+    x: number;
+    y: number;
+    spanLanes: number;
+    isDirectional: boolean;
+    layers: any;
+    aspectRatio: number;
+    label: string;
+  }>,
+  bpmYPositions: [] as number[],
+  svYPositions: [] as number[],
+};
 /** The right column's buttons are the width of the header menu button (80): their text keeps only this far in. */
 const RIGHT_COLUMN_LABEL_INSET = 6;
 
@@ -884,29 +900,25 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const middlePreviewBox = isMiddlePreview ? vm.hiddenMarkBoxAt(canvasPreviewRhythmWidth) : null;
   const canvasPreviewBaseShift = middlePreviewBox
     ? (0.5 - (middlePreviewBox.top + middlePreviewBox.bottom) / 2) * noteSpriteHeightPx : 0;
-  const canvasPreviewTokenStyle: CSSProperties = useMemo(
+  // What every preview token is sized by. A token of a set width also carries the lane width.
+  const canvasPreviewSpriteVars = useMemo(() => ({
+    "--directional-base-width": `${directionalBaseWidthPx}px`,
+    "--note-visual-scale": `${noteVisualScale}`,
+    "--note-sprite-height": `${noteSpriteHeightPx}px`,
+    "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
+  } as CSSProperties), [canvasPreviewAspectRatio, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale]);
+  const canvasNoteReplaceTokenStyle: CSSProperties = useMemo(
     () => ({
       left: -9999,
       top: -9999,
-      "--preview-base-shift": `${canvasPreviewBaseShift}px`,
-      ...(canvasPreviewTokenWidth
-        ? ({
-            width: canvasPreviewTokenWidth,
-            "--lane-width": `${LANE_WIDTH}px`,
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)
-        : ({
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)),
-    }),
-    [LANE_WIDTH, canvasPreviewAspectRatio, canvasPreviewBaseShift, canvasPreviewTokenWidth, directionalBaseWidthPx,
-      noteSpriteHeightPx, noteVisualScale],
+      ...(canvasPreviewTokenWidth ? { width: canvasPreviewTokenWidth, "--lane-width": `${LANE_WIDTH}px` } : {}),
+      ...canvasPreviewSpriteVars,
+    } as CSSProperties),
+    [LANE_WIDTH, canvasPreviewSpriteVars, canvasPreviewTokenWidth],
+  );
+  const canvasPreviewTokenStyle: CSSProperties = useMemo(
+    () => ({ ...canvasNoteReplaceTokenStyle, "--preview-base-shift": `${canvasPreviewBaseShift}px` } as CSSProperties),
+    [canvasNoteReplaceTokenStyle, canvasPreviewBaseShift],
   );
   const canvasDirectionalWidenTokenStyle: CSSProperties = useMemo(
     () => ({
@@ -914,70 +926,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       top: -9999,
       width: LANE_WIDTH,
       "--lane-width": `${LANE_WIDTH}px`,
-      "--directional-base-width": `${directionalBaseWidthPx}px`,
-      "--note-visual-scale": `${noteVisualScale}`,
-      "--note-sprite-height": `${noteSpriteHeightPx}px`,
-      "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
+      ...canvasPreviewSpriteVars,
     } as CSSProperties),
-    [LANE_WIDTH, canvasPreviewAspectRatio, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale],
-  );
-  const canvasNoteReplaceTokenStyle: CSSProperties = useMemo(
-    () => ({
-      left: -9999,
-      top: -9999,
-      ...(canvasPreviewTokenWidth
-        ? ({
-            width: canvasPreviewTokenWidth,
-            "--lane-width": `${LANE_WIDTH}px`,
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)
-        : ({
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)),
-    }),
-    [LANE_WIDTH, canvasPreviewAspectRatio, canvasPreviewTokenWidth, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale],
+    [LANE_WIDTH, canvasPreviewSpriteVars],
   );
   const pastePreviewVisuals = useMemo(() => {
     if (!isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
-      return {
-        notes: [] as Array<{
-          key: string;
-          type: string;
-          x: number;
-          y: number;
-          spanLanes: number;
-          isDirectional: boolean;
-          layers: any;
-          aspectRatio: number;
-          label: string;
-        }>,
-        bpmYPositions: [] as number[],
-        svYPositions: [] as number[],
-      };
+      return EMPTY_PASTE_PREVIEW;
     }
 
     if (copiedChartPayload.laneAnchorEnabled && cursorPreview.snappedLane === null) {
-      return {
-        notes: [] as Array<{
-          key: string;
-          type: string;
-          x: number;
-          y: number;
-          spanLanes: number;
-          isDirectional: boolean;
-          layers: any;
-          aspectRatio: number;
-          label: string;
-        }>,
-        bpmYPositions: [] as number[],
-        svYPositions: [] as number[],
-      };
+      return EMPTY_PASTE_PREVIEW;
     }
 
     const laneDelta = copiedChartPayload.laneAnchorEnabled

@@ -1,3 +1,4 @@
+import { isRecord } from "../isRecord";
 import type {
   BestdoriV2ChartJson,
   BestdoriV2ChartJsonBpmItem,
@@ -27,10 +28,6 @@ export interface ChartFormatConversionOptions {
 }
 
 const BEAT_ZERO_EPSILON = 1e-9;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 function parseFiniteNumber(value: unknown, label: string): number {
   const numeric = Number(value);

@@ -1,3 +1,4 @@
+import { isRecord } from "../../isRecord";
 import { decodeBase64 } from "../../base64";
 import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSettingsCache";
 import { useStartupReadiness } from "../startupReadiness";
@@ -80,10 +81,6 @@ type ParsedDataUrl = {
   mimeType: string;
   base64Data: string;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 
 function parseDataUrl(dataUrl: string | null | undefined): ParsedDataUrl | null {

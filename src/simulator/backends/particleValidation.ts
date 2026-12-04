@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from "../../isRecord";
 import type {
   ParticleBundleProfile,
   ParticleCommand,
@@ -879,10 +880,6 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isNonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function owns(value: Record<string, unknown>, key: string): boolean {

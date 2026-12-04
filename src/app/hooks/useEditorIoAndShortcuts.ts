@@ -1,3 +1,4 @@
+import { isRecord } from "../../isRecord";
 import { availableOfficialMedia } from "../../services/officialMusicSources";
 import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
 import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
@@ -124,10 +125,6 @@ type DownloadProgressUiState = {
   visible: boolean;
   blocking: boolean;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 function requireSkinPackageRef(
   server: BestdoriAssetServer,

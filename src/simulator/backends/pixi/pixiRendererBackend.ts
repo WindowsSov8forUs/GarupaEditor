@@ -585,14 +585,16 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const frozenProfile = validateAndFreezeRenderProfile(profile);
     if (frozenProfile.status !== "ok") return frozenProfile;
     const cache = new CachingProvider(provider);
+    // Both passes below check every asset; the second takes the first's digests and metadata.
+    const checks = new PreparePassChecks(cache, preflight);
     const validator = new RecordingSimulatorRendererBackend(false);
     let validated: SimulatorResult<void>;
     try {
       validated = await validator.prepare(
         sessionId,
         frozenProfile.value,
-        cache,
-        preflight,
+        checks,
+        checks,
       );
     } finally {
       validator.dispose();
@@ -644,8 +646,8 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const ready = await this.recording.prepare(
       sessionId,
       frozenProfile.value,
-      cache,
-      preflight,
+      checks,
+      checks,
     );
     if (ready.status !== "ok") {
       this.resetPreparedTextures();
@@ -2944,6 +2946,46 @@ class CachingProvider implements SimulatorResourceProvider {
   get(logicalAssetId: string): Uint8Array | undefined {
     const value = this.bytes.get(logicalAssetId);
     return value === undefined ? undefined : Uint8Array.from(value);
+  }
+}
+
+/**
+ * The provider and preflight of one prepare, whose two passes (the validator's, then the recording backend's)
+ * each read an asset and then check those bytes. The cache hands both passes the same bytes for an asset, so
+ * what the first pass found for it (its digest, its decoded metadata) is the answer for the second: it is not
+ * hashed and parsed again. A check is attributed to the asset read last, which is the order a pass works in.
+ */
+class PreparePassChecks implements SimulatorResourceProvider, RenderResourcePreflightAdapter {
+  private current: string | null = null;
+  private readonly digests = new Map<string, { byteLength: number; result: SimulatorResult<string> }>();
+  private readonly metadata = new Map<string, { byteLength: number; result: Awaited<ReturnType<RenderResourcePreflightAdapter["inspect"]>> }>();
+
+  constructor(
+    private readonly cache: CachingProvider,
+    private readonly preflight: RenderResourcePreflightAdapter,
+  ) {}
+
+  read(logicalAssetId: string): Promise<SimulatorResult<Uint8Array>> {
+    this.current = logicalAssetId;
+    return this.cache.read(logicalAssetId);
+  }
+
+  async sha256(bytes: Uint8Array): Promise<SimulatorResult<string>> {
+    const asset = this.current;
+    const known = asset === null ? undefined : this.digests.get(asset);
+    if (known !== undefined && known.byteLength === bytes.byteLength) return known.result;
+    const result = await this.preflight.sha256(bytes);
+    if (asset !== null && result.status === "ok") this.digests.set(asset, { byteLength: bytes.byteLength, result });
+    return result;
+  }
+
+  async inspect(bytes: Uint8Array, mime: Parameters<RenderResourcePreflightAdapter["inspect"]>[1]) {
+    const key = this.current === null ? null : `${this.current}\u0000${mime}`;
+    const known = key === null ? undefined : this.metadata.get(key);
+    if (known !== undefined && known.byteLength === bytes.byteLength) return known.result;
+    const result = await this.preflight.inspect(bytes, mime);
+    if (key !== null && result.status === "ok") this.metadata.set(key, { byteLength: bytes.byteLength, result });
+    return result;
   }
 }
 

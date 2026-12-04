@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from "../../isRecord";
 import { decodeBase64, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
@@ -305,10 +306,6 @@ function trimNonEmptyStringOrNull(value: unknown): string | null {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function ensureCommunityPostPayloadField(
@@ -652,7 +649,8 @@ async function requestBestdoriPostJson<T>(
   endpoint: string,
   label: string,
   payload: Record<string, unknown>,
-  options?: { hostScope?: RequestHostScope },
+  /** `progress`: the response is a download the application shows progress for. */
+  options?: { hostScope?: RequestHostScope; progress?: boolean },
 ): Promise<T> {
   const normalizedEndpoint = endpoint.trim();
   if (!normalizedEndpoint) {
@@ -663,9 +661,10 @@ async function requestBestdoriPostJson<T>(
       url: normalizedEndpoint,
       payload,
       hostScope: options?.hostScope ?? "bestdori",
+      progress: options?.progress === true,
     });
   }
-  const activity = new URL(normalizedEndpoint).pathname === "/api/post/list" ? downloadActivity.begin() : undefined;
+  const activity = options?.progress ? downloadActivity.begin() : undefined;
   try {
     const response = await fetch(normalizedEndpoint, {
       method: "POST",
@@ -1238,7 +1237,7 @@ export async function searchBestdoriCommunityCharts(search: string, order: "TIME
   Promise<Extract<BestdoriCommunityListResponse, { result: true }>> {
   const raw = await requestBestdoriPostJson<unknown>(
     BESTDORI_ROOT + "/api/post/list", "bestdori community chart search",
-    { search, categoryName: "SELF_POST", categoryId: "chart", tags: [], order, limit: 50, offset });
+    { search, categoryName: "SELF_POST", categoryId: "chart", tags: [], order, limit: 50, offset }, { progress: true });
   const response = parseBestdoriCommunityListResponse(raw, (error, index) =>
     appLog("warn", "bestdori.community-list.invalid-post", { offset, index, path: error.path, message: error.message }));
   if (!response.result) throw new Error("Bestdori 谱面搜索失败：" + response.code);

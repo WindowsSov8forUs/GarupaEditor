@@ -106,9 +106,14 @@ function laterVersion(a: string, b: string): boolean {
 const masterVersionPattern = /^\d+(?:\.\d+){0,5}$/;
 /** Shape against the server's complete schema, then the relations between the decoded tables. */
 export function validateOfficialMaster(master: OfficialMaster, server: OfficialServer): void {
+  // One startup hands the same decoded master to this check three times: read from the cache, kept by an
+  // unchanged revalidation, and merged. A master is never modified once decoded, so one pass per server holds.
+  if (validatedMasters.get(master) === server) return;
   checkOfficialMasterShape(master, server, "SuiteMasterGetResponse");
   validateOfficialMasterRelations(master);
+  validatedMasters.set(master, server);
 }
+const validatedMasters = new WeakMap<OfficialMaster, OfficialServer>();
 /** Relations between decoded tables; used alone for a merged master, whose rows were shape-checked per server. */
 export function validateOfficialMasterRelations(master: OfficialMaster): void {
   const fail = (): never => { throw new Error("官方主表结构或关联不完整，保留旧缓存"); };
