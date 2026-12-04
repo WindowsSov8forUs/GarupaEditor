@@ -1,6 +1,6 @@
 import { bytesFromIpc, encodeBase64 } from "../../base64";
-import { invoke as invokeRaw } from "@tauri-apps/api/core";
-import { loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { convertFileSrc, invoke as invokeRaw } from "@tauri-apps/api/core";
+import { appLog, loggedInvoke as invoke } from "../../logging/applicationLogger";
 import type {
   ApplicationResourceBackend,
   BuiltinResourceInstallInput,
@@ -34,6 +34,43 @@ interface TauriOpenedSnapshot {
  */
 const binaryRequestBody = typeof navigator === "undefined" || !/Android/i.test(navigator.userAgent);
 
+/**
+ * A snapshot file at least this long is read on Android through the snapshot file scheme, in pieces: the IPC
+ * there delivers a file as base64 text, which the page decodes on its main thread. In practice this is the MV.
+ */
+const STREAMED_READ_MINIMUM = 8 * 1024 * 1024;
+const STREAMED_READ_PIECE = 8 * 1024 * 1024;
+const STREAMED_READ_CONCURRENCY = 3;
+/** The scheme the native side serves open snapshots' files under (SNAPSHOT_FILE_SCHEME in resource_manager.rs). */
+const SNAPSHOT_FILE_SCHEME = "garupa-snapshot";
+
+/** The address of one snapshot file: its name is unpadded URL-safe base64 of `[snapshotId, slot, logicalPath]`. */
+function snapshotFileUrl(snapshotId: string, slot: string, logicalPath: string): string {
+  const name = encodeBase64(new TextEncoder().encode(JSON.stringify([snapshotId, slot, logicalPath])))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return convertFileSrc(name, SNAPSHOT_FILE_SCHEME);
+}
+
+/** Reads a file of `byteLength` bytes from `url` in pieces, a few at a time. Throws when any piece fails. */
+async function readInPieces(url: string, byteLength: number): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = new Uint8Array(byteLength);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < byteLength) {
+      const offset = next;
+      const length = Math.min(STREAMED_READ_PIECE, byteLength - offset);
+      next += length;
+      const response = await fetch(`${url}?offset=${offset}&length=${length}`, { cache: "no-store" });
+      if (response.status !== 200) throw new Error(`snapshot file piece status ${response.status}`);
+      const piece = new Uint8Array(await response.arrayBuffer());
+      if (piece.byteLength !== length) throw new Error("snapshot file piece length differs from the request");
+      bytes.set(piece, offset);
+    }
+  };
+  await Promise.all(Array.from({ length: STREAMED_READ_CONCURRENCY }, worker));
+  return bytes;
+}
+
 function invalidBinaryResponse<T>(): ResourceResult<T> {
   return resourceRejected(
     "resource-integrity",
@@ -48,6 +85,36 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
    * sent after a read could reach the store first and close the snapshot under it; a release waits for them.
    */
   private readonly snapshotReads = new Map<string, Set<Promise<unknown>>>();
+  /** File lengths of the snapshots this backend opened, by snapshot, then by slot and logical path. */
+  private readonly snapshotFileLengths = new Map<string, Map<string, number>>();
+
+  private rememberFileLengths(result: ResourceResult<OpenedResourceSnapshot>): ResourceResult<OpenedResourceSnapshot> {
+    if (result.status === "accepted") {
+      const lengths = new Map<string, number>();
+      for (const [slot, files] of Object.entries(result.value.filesBySlot)) {
+        for (const file of files) lengths.set(JSON.stringify([slot, file.logicalPath]), file.integrity.byteLength);
+      }
+      this.snapshotFileLengths.set(result.value.snapshotId, lengths);
+    }
+    return result;
+  }
+
+  /** The file's bytes: on Android a large file comes in pieces through the snapshot file scheme, else over the IPC. */
+  private async requestSnapshotFile(snapshotId: string, slot: string, logicalPath: string): Promise<ResourceResult<unknown>> {
+    const byteLength = this.snapshotFileLengths.get(snapshotId)?.get(JSON.stringify([slot, logicalPath]));
+    if (!binaryRequestBody && byteLength !== undefined && byteLength >= STREAMED_READ_MINIMUM) {
+      const start = performance.now();
+      try {
+        const bytes = await readInPieces(snapshotFileUrl(snapshotId, slot, logicalPath), byteLength);
+        appLog("info", "resources.snapshot.streamed-read", { slot, byteLength, durationMs: Math.round(performance.now() - start) });
+        return resourceAccepted(bytes.buffer);
+      } catch (error) {
+        // The IPC still delivers the file, only slower.
+        appLog("warn", "resources.snapshot.streamed-read-failed", { slot, byteLength, error });
+      }
+    }
+    return invokeResult<unknown>("resource_read_snapshot_file", { snapshotId, slot, logicalPath });
+  }
 
   async installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>> {
     // The native side accepts exactly this file; with a binary body it is implied.
@@ -162,12 +229,12 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     slots: Readonly<Record<string, ResourceRef>>,
   ): Promise<ResourceResult<OpenedResourceSnapshot>> {
     const result = await invokeResult<TauriOpenedSnapshot>("resource_create_snapshot", { slots });
-    return mapSnapshot(result);
+    return this.rememberFileLengths(mapSnapshot(result));
   }
 
   async openSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<OpenedResourceSnapshot>> {
     const result = await invokeResult<TauriOpenedSnapshot>("resource_open_snapshot", { snapshotId });
-    return mapSnapshot(result);
+    return this.rememberFileLengths(mapSnapshot(result));
   }
 
   async readSnapshotFile(
@@ -175,11 +242,7 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     slot: string,
     logicalPath: string,
   ): Promise<ResourceResult<Uint8Array>> {
-    const request = invokeResult<unknown>("resource_read_snapshot_file", {
-      snapshotId,
-      slot,
-      logicalPath,
-    });
+    const request = this.requestSnapshotFile(snapshotId, slot, logicalPath);
     let reads = this.snapshotReads.get(snapshotId);
     if (!reads) { reads = new Set(); this.snapshotReads.set(snapshotId, reads); }
     reads.add(request);
@@ -198,6 +261,8 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
   async releaseSnapshot(snapshotId: ResourceSnapshotId): Promise<ResourceResult<void>> {
     const reads = this.snapshotReads.get(snapshotId);
     if (reads) await Promise.allSettled([...reads]);
+    // Opened again later, the snapshot's lengths are learned again.
+    this.snapshotFileLengths.delete(snapshotId);
     return invokeResult("resource_release_snapshot", { snapshotId });
   }
 

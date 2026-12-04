@@ -1221,6 +1221,133 @@ fn resource_read_snapshot_file_blocking(
     Ok(binary_response(bytes))
 }
 
+/// The URI scheme that serves the files of open snapshots: `<scheme>://localhost/<file>` (on Windows and Android
+/// `http://<scheme>.localhost/<file>`), where `<file>` is unpadded URL-safe base64 of the JSON array
+/// `[snapshotId, slot, logicalPath]`. A webview reads through it what the IPC would deliver as one message: on
+/// Android that message is base64 text decoded on the page's main thread.
+pub const SNAPSHOT_FILE_SCHEME: &str = "garupa-snapshot";
+/// The most bytes one response carries: a response body is held whole in memory, twice on Android.
+const SNAPSHOT_FILE_PIECE_LIMIT: u64 = 16 * 1024 * 1024;
+/// The length of an answer to a Range header that names no end, as media elements send.
+const SNAPSHOT_FILE_OPEN_RANGE_LENGTH: u64 = 2 * 1024 * 1024;
+
+pub fn snapshot_file_protocol(
+    context: tauri::UriSchemeContext<'_, tauri::Wry>,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    let app = context.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, headers, body) = match snapshot_file_piece(&app, &request) {
+            Ok(piece) => piece,
+            Err((status, message)) => (status, Vec::new(), message.into_bytes()),
+        };
+        // Every answer may be read by the page: its own origin differs from this scheme's.
+        let mut response = tauri::http::Response::builder().status(status)
+            .header("Access-Control-Allow-Origin", "*")
+            .header("Cache-Control", "no-store");
+        for (name, value) in headers { response = response.header(name, value); }
+        responder.respond(response.body(body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+    });
+}
+
+type SnapshotFilePiece = (u16, Vec<(&'static str, String)>, Vec<u8>);
+
+/// The requested part of one file of an open snapshot. The part is `offset` and `length` in the query (answered
+/// 200), or a single Range header (answered 206), or the whole file when it fits one response.
+fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> Result<SnapshotFilePiece, (u16, String)> {
+    if request.method() != tauri::http::Method::GET {
+        return Err((405, "snapshot files are read with GET".to_string()));
+    }
+    let named: Vec<String> = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(request.uri().path().trim_start_matches('/'))
+        .ok()
+        .and_then(|json| serde_json::from_slice(&json).ok())
+        .ok_or((400, "snapshot file name is malformed".to_string()))?;
+    let [snapshot_id, slot, logical_path] = <[String; 3]>::try_from(named)
+        .map_err(|_| (400, "snapshot file name is malformed".to_string()))?;
+    let bad_name = |error: String| (400, error);
+    let snapshot_id = normalize_snapshot_id(&snapshot_id).map_err(bad_name)?;
+    let slot = normalize_slot(&slot).map_err(bad_name)?;
+    let logical_path = normalize_logical_path(&logical_path).map_err(bad_name)?;
+    // Only a snapshot some consumer holds open is served, and only the files it froze.
+    let state = app.state::<ApplicationResourceState>();
+    let snapshot = {
+        let runtime = state.runtime.lock().map_err(|error| (500, format!("lock resource state failed: {error}")))?;
+        if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
+            return Err((403, "resource snapshot is not open".to_string()));
+        }
+        Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or((403, "resource snapshot is unavailable".to_string()))?)
+    };
+    let file = snapshot.files_by_slot.get(&slot)
+        .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
+        .ok_or((404, "resource snapshot file is unavailable".to_string()))?;
+    let root = resource_root(app).map_err(|error| (500, error))?;
+    let failed = |error: std::io::Error| (500, format!("read resource blob failed: {error}"));
+    let mut blob = fs::File::open(root.join("blobs").join(&file.blob)).map_err(failed)?;
+    let total = blob.metadata().map_err(failed)?.len();
+    if total != file.integrity.byte_length {
+        return Err((500, "resource blob length differs from its record".to_string()));
+    }
+    let (status, start, length) = snapshot_file_part(request, total)?;
+    let mut body = vec![0; length as usize];
+    std::io::Seek::seek(&mut blob, std::io::SeekFrom::Start(start)).map_err(failed)?;
+    std::io::Read::read_exact(&mut blob, &mut body).map_err(failed)?;
+    let mut headers = vec![
+        ("Content-Type", file.media_type.clone()),
+        ("Content-Length", length.to_string()),
+        ("Accept-Ranges", "bytes".to_string()),
+    ];
+    if status == 206 {
+        headers.push(("Content-Range", format!("bytes {start}-{}/{total}", start + length - 1)));
+    }
+    Ok((status, headers, body))
+}
+
+/// Which bytes of a file of `total` bytes a request asks for: the response status, the first byte and the count.
+fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u16, u64, u64), (u16, String)> {
+    let query = request.uri().query().unwrap_or_default();
+    if !query.is_empty() {
+        let number = |name: &str| query.split('&')
+            .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
+            .and_then(|digits| digits.parse::<u64>().ok());
+        return match (number("offset"), number("length")) {
+            (Some(offset), Some(length)) if length > 0 && length <= SNAPSHOT_FILE_PIECE_LIMIT
+                && offset.checked_add(length).is_some_and(|end| end <= total) => Ok((200, offset, length)),
+            _ => Err((400, "snapshot file part is outside the file or over the piece limit".to_string())),
+        };
+    }
+    let Some(range) = request.headers().get("range") else {
+        return if total <= SNAPSHOT_FILE_PIECE_LIMIT { Ok((200, 0, total)) }
+            else { Err((400, "a file this large is read in parts".to_string())) };
+    };
+    let unsatisfiable = || (416, "snapshot file range is not satisfiable".to_string());
+    let (first, last) = range.to_str().ok()
+        .and_then(|value| value.trim().strip_prefix("bytes="))
+        .filter(|spec| !spec.contains(','))
+        .and_then(|spec| spec.split_once('-'))
+        .ok_or_else(unsatisfiable)?;
+    let (start, end) = match (first.trim(), last.trim()) {
+        // The last `count` bytes.
+        ("", count) => {
+            let count = count.parse::<u64>().ok().filter(|count| *count > 0).ok_or_else(unsatisfiable)?;
+            (total.saturating_sub(count), total)
+        }
+        (first, "") => {
+            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
+            (start, total.min(start.saturating_add(SNAPSHOT_FILE_OPEN_RANGE_LENGTH)))
+        }
+        (first, last) => {
+            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
+            let last = last.parse::<u64>().map_err(|_| unsatisfiable())?;
+            (start, total.min(last.saturating_add(1)))
+        }
+    };
+    if start >= end { return Err(unsatisfiable()); }
+    // A shorter answer than asked is a valid one: the reader asks again from where it ended.
+    Ok((206, start, (end - start).min(SNAPSHOT_FILE_PIECE_LIMIT)))
+}
+
 #[tauri::command]
 pub fn resource_release_snapshot(
     app: tauri::AppHandle,
@@ -3152,6 +3279,35 @@ mod storage_safety_tests {
         assert!(!root.join("transactions").join("download-a").exists());
         assert!(root.join("blobs").exists());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_snapshot_file_request_names_one_bounded_part() {
+        let part = |uri: &str, range: Option<&str>, total: u64| {
+            let mut request = tauri::http::Request::builder().uri(uri);
+            if let Some(range) = range { request = request.header("Range", range); }
+            snapshot_file_part(&request.body(Vec::new()).unwrap(), total).map_err(|(status, _)| status)
+        };
+        let file = "garupa-snapshot://localhost/name";
+        let limit = SNAPSHOT_FILE_PIECE_LIMIT;
+        assert_eq!(part(&format!("{file}?offset=10&length=20"), None, 30), Ok((200, 10, 20)));
+        assert_eq!(part(&format!("{file}?offset=11&length=20"), None, 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length=0"), None, 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length={}", limit + 1), None, limit * 2), Err(400));
+        assert_eq!(part(&format!("{file}?offset=18446744073709551615&length=2"), None, 30), Err(400));
+        assert_eq!(part(file, None, 30), Ok((200, 0, 30)));
+        assert_eq!(part(file, None, limit + 1), Err(400));
+        assert_eq!(part(file, Some("bytes=0-"), 30), Ok((206, 0, 30)));
+        assert_eq!(part(file, Some("bytes=0-"), limit * 4), Ok((206, 0, SNAPSHOT_FILE_OPEN_RANGE_LENGTH)));
+        assert_eq!(part(file, Some("bytes=5-9"), 30), Ok((206, 5, 5)));
+        assert_eq!(part(file, Some("bytes=5-99"), 30), Ok((206, 5, 25)));
+        assert_eq!(part(file, Some("bytes=0-99999999999"), limit * 4), Ok((206, 0, limit)));
+        assert_eq!(part(file, Some("bytes=-4"), 30), Ok((206, 26, 4)));
+        assert_eq!(part(file, Some("bytes=-99"), 30), Ok((206, 0, 30)));
+        assert_eq!(part(file, Some("bytes=30-"), 30), Err(416));
+        assert_eq!(part(file, Some("bytes=9-5"), 30), Err(416));
+        assert_eq!(part(file, Some("bytes=0-1,4-5"), 30), Err(416));
+        assert_eq!(part(file, Some("items=0-1"), 30), Err(416));
     }
 
     #[test]

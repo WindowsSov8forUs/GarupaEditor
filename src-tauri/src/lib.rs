@@ -1481,6 +1481,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(BestdoriAuthState::default())
         .manage(ApplicationResourceState::default())
+        .register_asynchronous_uri_scheme_protocol(resource_manager::SNAPSHOT_FILE_SCHEME, resource_manager::snapshot_file_protocol)
         .setup(|app| {
             let app_handle = app.handle().clone();
             if let Err(error) = app_handle.plugin(application_log::plugin()) {
