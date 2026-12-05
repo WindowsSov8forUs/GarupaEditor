@@ -5,6 +5,7 @@ import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion, type Spri
 import { isGarupaLongSlideShape } from "../chart";
 import { connectSlideNodes } from "./slideConnect";
 import { minimapLaneVisible } from "./editorMinimapGeometry";
+import { hiddenWidthOnLine, slideLineEndOf } from "./slideLineEnds";
 import { allowedSelectionWidthDelta, canResizeSelectionWidth, planSelectionWidthChange, type SelectionWidthContext, type SelectionWidthEdge } from "./selectionWidthDrag";
 import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELECTION_FRAME_MARGIN } from "./editorNoteMetrics";
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
@@ -2960,7 +2961,13 @@ function ChartEditorController() {
     }
     const onLine = laneOnConnection(from, to, beat);
     const lane = isExGarupaEnabled ? Number(onLine.toFixed(6)) : Number((Math.round(onLine * 100) / 100).toFixed(2));
-    const node = normalizeNote({ id: createId(), type: "hidden", lane, beat, width: 1,
+    // HABAHIRO: as wide as the line is there, by the rule the Slide shapes place nodes; one lane otherwise.
+    const habahiro = settings.habahiro === true;
+    const lineFrom = slideLineEndOf(from, "outgoing", habahiro), lineTo = slideLineEndOf(to, "incoming", habahiro);
+    const width = !habahiro ? 1 : hiddenWidthOnLine(lineFrom, lineTo,
+      Math.abs(lineTo.lane - lineFrom.lane) > 1e-9 ? Math.max(0, Math.min(1, (onLine - lineFrom.lane) / (lineTo.lane - lineFrom.lane)))
+        : (beat - from.beat) / (to.beat - from.beat));
+    const node = normalizeNote({ id: createId(), type: "hidden", lane, beat, width,
       timingGroup: normalizeNoteTimingGroup(chain.timingGroup) }, settings);
     if (!node) {
       return;

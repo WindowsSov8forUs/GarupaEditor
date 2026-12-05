@@ -1428,7 +1428,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
       function renderNoteButton({ note, lane: placedLane, beat: placedBeat, y: placedY }: (typeof notePlacements)[number]): ReactNode {
         if (note.type === "hidden") {
-          // A Hidden node is a note one lane wide on the board, drawn as its mark (the skin's slide among body); off
+          // A Hidden node is a note on the board as wide as it is stored (one lane outside HABAHIRO), drawn as its mark (the skin's slide among body); off
           // the beat lines it is neither shown nor operable on a board too compressed for subdivision lines.
           if (!vm.isHiddenNodeShown(note)) return null;
           const span = getNoteSpanLanes(note);
