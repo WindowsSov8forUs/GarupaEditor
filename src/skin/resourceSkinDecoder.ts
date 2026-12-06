@@ -69,10 +69,14 @@ export async function decodeAppliedSkinResources(
   },
 ): Promise<AppliedSkinResources> {
   const derivedUrls = new Set<string>();
+  // Crops run concurrently; one failing ends the decode while the others are still encoding. Their URLs
+  // arrive after the cleanup below, so each is revoked on arrival.
+  let disposed = false;
   const createImageUrl = async (canvas: HTMLCanvasElement): Promise<string> => {
     const blob = await canvasBlob(canvas);
     const url = URL.createObjectURL(blob);
-    derivedUrls.add(url);
+    if (disposed) URL.revokeObjectURL(url);
+    else derivedUrls.add(url);
     return url;
   };
   try {
@@ -118,6 +122,7 @@ export async function decodeAppliedSkinResources(
       background: decodeBackground(backgroundPackage),
       judge,
       async dispose(): Promise<void> {
+        disposed = true;
         for (const url of derivedUrls) URL.revokeObjectURL(url);
         derivedUrls.clear();
         await lease.release();
@@ -125,7 +130,9 @@ export async function decodeAppliedSkinResources(
     });
     return applied;
   } catch (error) {
+    disposed = true;
     for (const url of derivedUrls) URL.revokeObjectURL(url);
+    derivedUrls.clear();
     await lease.release();
     throw error;
   }

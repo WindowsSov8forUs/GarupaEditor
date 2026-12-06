@@ -1,28 +1,11 @@
 ﻿import { useCallback } from "react";
 import {
-  isDirectionalNoteType,
-  normalizeDirectionalWidth,
   normalizeRhythmWidth,
   type ChartNote,
 } from "../../chartCore";
+import { slideLineEndOf as shapeEndOf } from "../slideLineEnds";
 import { findSlideSegmentByKey, parseSlideSegmentId, slideSegmentKey } from "../slideSegments";
-import { parseBeatStep, resolveSlideShape, type SlideFitSettings, type SlideShapeNode } from "../slideFitShapes";
-
-/**
- * A segment end as a shape sees it: the lane the line passes the note at (a Directional's near or far member, a
- * HABAHIRO note's centre) and the line's width there in lanes (a Directional's member is one lane wide, a HABAHIRO
- * note its own width, any other note one), as the board draws the line (useEditorRenderModel).
- */
-function shapeEndOf(note: ChartNote, mode: "incoming" | "outgoing", habahiro: boolean): SlideShapeNode {
-  if (isDirectionalNoteType(note.type)) {
-    const span = normalizeDirectionalWidth(note.width);
-    const lane = mode === "incoming" ? note.lane
-      : note.type === "directional_flick_right" ? note.lane + span - 1 : note.lane - span + 1;
-    return { beat: note.beat, lane, width: 1 };
-  }
-  if (!habahiro) return { beat: note.beat, lane: note.lane, width: 1 };
-  return { beat: note.beat, lane: note.lane, width: normalizeRhythmWidth(note.width) };
-}
+import { parseBeatStep, resolveSlideShape, type SlideFitSettings } from "../slideFitShapes";
 
 /**
  * The chart with the shape `settings` names applied to the Slide segment `key` (see slideSegmentKey): its Hidden nodes

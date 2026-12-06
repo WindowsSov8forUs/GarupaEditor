@@ -9,7 +9,7 @@ import {
   movieRejected,
   validateMovieDecodedMetadata,
 } from "../movieValidation";
-import { sha256UpperHex } from "../resources/sha256";
+import { sha256UpperHexAsync } from "../resources/sha256";
 
 export class BrowserMovieResourcePreflightAdapter
   implements MovieResourcePreflightAdapter {
@@ -24,15 +24,17 @@ export class BrowserMovieResourcePreflightAdapter
         "Browser movie SHA-256 accepts only one non-empty simulator-owned direct Uint8Array.",
       );
     }
-    return movieAccepted(sha256UpperHex(bytes));
+    // The platform digest: the script implementation takes minutes over a whole movie on a phone.
+    return movieAccepted(await sha256UpperHexAsync(bytes));
   }
 
   async prepare(
-    bytes: Uint8Array,
+    source: Uint8Array | Blob,
     container: MovieContainer,
   ): Promise<MovieOperationResult<MoviePreparedResource>> {
-    if (!(bytes instanceof Uint8Array) ||
-      bytes.byteLength === 0 || (container !== "mp4" && container !== "webm")) {
+    const stored = typeof Blob === "function" && source instanceof Blob ? source : null;
+    if ((stored === null ? !(source instanceof Uint8Array) || source.byteLength === 0 : stored.size === 0) ||
+      (container !== "mp4" && container !== "webm")) {
       return movieRejected(
         "movie-resource-decode",
         "movie.preflight.invalid-input",
@@ -58,10 +60,10 @@ export class BrowserMovieResourcePreflightAdapter
         "The current browser must positively advertise the sniffed MP4 or WebM MIME before a Blob URL is created.",
       );
     }
-    const ownedBytes = Uint8Array.from(bytes);
     let objectUrl: string;
     try {
-      objectUrl = URL.createObjectURL(new Blob([ownedBytes], { type: mime }));
+      // A stored Blob is retyped, which copies nothing; bytes are copied into a Blob of their own.
+      objectUrl = URL.createObjectURL(new Blob([stored ?? Uint8Array.from(source as Uint8Array)], { type: mime }));
     } catch {
       return movieRejected(
         "movie-platform-unavailable",

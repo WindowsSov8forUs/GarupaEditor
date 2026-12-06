@@ -16,7 +16,7 @@ import type {
   RenderFloat32,
   RenderVector3,
 } from "../../backends/renderingContracts";
-import { createRenderFloat32 } from "../../backends/renderingValidation";
+import { requireRenderFloat32 } from "../../backends/renderingValidation";
 import type { GarupaProductSceneLayout } from "../../scene/simulatorSceneLayout";
 import { advanceOrdinaryNoteMotion, advanceOrdinaryNoteActivationAdjustment, type OrdinaryNoteMotionState, advanceOrdinaryNoteVerticalMotion, repositionOrdinaryNoteToJudgeLine, calculateNoteMotionCurve, calculateOrdinaryNoteWorldScaleAxis, getOrdinaryNoteArrivalSeconds, type OrdinarySyncLineTargetState } from "../rendering/ordinaryNoteGeometry";
 import { resolveProjectedNoteAnimationBinding, resolveProjectedNoteBinding, RenderCommandProducer, type NotePresentation, type RenderOwnerTransaction, type RenderEngineResourceBindings, type OrdinaryFixedNoteSceneInput } from "../rendering/renderCommandProducer";
@@ -28,7 +28,7 @@ import type {
   GarupaProductNode,
   GarupaProductSlideChain,
 } from "./productChartProfile";
-import type { GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
+import { axisProgressAtPosition, type GarupaProductTimingGroupAxisProfile } from "./timingGroupAxis";
 
 interface ProductNodeSample {
   readonly unclipped?: OrdinaryNoteMotionResult["unclipped"];
@@ -58,6 +58,18 @@ export class GarupaRenderInputAdapter {
   private readonly sourceNodes = new WeakMap<NoteInformation, GarupaProductNode>();
   private readonly candidateNodes = new WeakMap<NoteInformation, GarupaProductNode>();
   private readonly connectionMembers = new Map<string, readonly GarupaProductNode[]>();
+  /** The node each authored node is presented as: fixed once the constructor has filled connectionMembers. */
+  private readonly renderNodes = new WeakMap<GarupaProductNode, GarupaProductNode>();
+  /** Each presented node's own start depth: its lane, width and position never change, nor does the scene. */
+  private readonly ownDepths = new WeakMap<GarupaProductNode, RenderFloat32>();
+  private renderNode(authored: GarupaProductNode): GarupaProductNode {
+    let node = this.renderNodes.get(authored);
+    if (node === undefined) {
+      node = this.connectionMembers.get(authored.identity)?.find(member => member.identity === authored.identity) ?? noteRenderInput(authored);
+      this.renderNodes.set(authored, node);
+    }
+    return node;
+  }
   private readonly authoredRoots = new Map<number, NoteInformation>();
   private readonly authoredConnectionNodes = new WeakMap<NoteInformation, GarupaProductNode[]>();
   private readonly connectionIconVisibility = new Map<string, boolean>();
@@ -415,7 +427,7 @@ export class GarupaRenderInputAdapter {
     const scheduledChains = new Set(renderChains.map(chain => chain.identity));
     const samples = new Map<string, ProductNodeSample>();
     for (const authored of this.chart.nodes) {
-      const node = this.connectionMembers.get(authored.identity)?.find(member => member.identity === authored.identity) ?? noteRenderInput(authored);
+      const node = this.renderNode(authored);
       const retired = node.chainIdentity === null ? plannedJudged.has(node.identity)
         : this.slideStates.get(node.chainIdentity)?.finished === true ||
           this.activatedConnectionSources.has(node.runtimeRoot!) && this.sharedOwner(node.runtimeRoot!) === null;
@@ -424,19 +436,19 @@ export class GarupaRenderInputAdapter {
         samples.set(node.identity, { node, curve: 0, position: null, uniformScale: null, moving: false, visible: false });
         continue;
       }
-      const displacement = this.axis.displacementAtPosition(
-        node.timingGroup,
-        node.absolutePosition,
-        currentAbsolutePosition,
-      );
-      if (displacement.status !== "ok") return displacement;
-      const progress = 1 - displacement.value / arrivalMilliseconds;
+      const axisProgress = axisProgressAtPosition(this.axis, node, currentAbsolutePosition, arrivalMilliseconds);
+      if (axisProgress.status !== "ok") return axisProgress;
+      const progress = axisProgress.value;
       const curve = calculateNoteMotionCurve(progress, true);
       let position: RenderVector3 | null = null;
       let uniformScale: RenderFloat32 | null = null;
       // Slide transforms come from the shared lifecycle below. Only its signed
       // curve is needed here; projecting again would immediately be overwritten.
-      if (node.chainIdentity === null && Number.isFinite(curve)) {
+      // A single the second pass places itself (it advances every one with no shared owner, and every one that
+      // already has a state) gets its position and scale there: what would be worked out here is never read.
+      const placedBelow = node.chainIdentity === null &&
+        (this.sharedOwner(node.runtimeRoot!) === null || this.singleStates.has(node.identity));
+      if (node.chainIdentity === null && !placedBelow && Number.isFinite(curve)) {
         const projected = this.scene.projectLaneAtCurve(
           projectedNodeLane(node),
           curve,
@@ -446,9 +458,14 @@ export class GarupaRenderInputAdapter {
           if (curve >= this.scene.visibleCurveRange[0] && curve <= this.scene.visibleCurveRange[1]) return projected;
         } else {
           // NoteBase.getStartPos assigns each note its own depth; Move keeps it.
-          const own = this.scene.motionStateAtLane(projectedNodeLane(node), node.width, node.absolutePosition);
-          if (own.status !== "ok") return own;
-          position = { ...projected.value, z: own.value.currentPositionZ };
+          let ownDepth = this.ownDepths.get(node);
+          if (ownDepth === undefined) {
+            const own = this.scene.motionStateAtLane(projectedNodeLane(node), node.width, node.absolutePosition);
+            if (own.status !== "ok") return own;
+            ownDepth = own.value.currentPositionZ;
+            this.ownDepths.set(node, ownDepth);
+          }
+          position = { ...projected.value, z: ownDepth };
           if (scale.status !== "ok") {
             if (curve >= this.scene.visibleCurveRange[0] && curve <= this.scene.visibleCurveRange[1]) return scale;
           } else {
@@ -473,7 +490,7 @@ export class GarupaRenderInputAdapter {
       adjustedMusicPosition: frame.adjustedMusicPosition };
     const plannedSingles = new Map(this.singleStates);
     for (const authored of this.chart.nodes) {
-      const node = this.connectionMembers.get(authored.identity)?.find(member => member.identity === authored.identity) ?? noteRenderInput(authored);
+      const node = this.renderNode(authored);
       if (node.chainIdentity !== null || plannedJudged.has(node.identity)) continue;
       let state = plannedSingles.get(node.identity);
       const hasOwner = this.sharedOwner(node.runtimeRoot!) !== null;
@@ -549,8 +566,7 @@ export class GarupaRenderInputAdapter {
     const initializedEarly = new Set(this.initializedEarlyDirectional);
     const iconOwners = new Set<string>();
     for (const authored of this.chart.visibleNodes) {
-      const node = this.connectionMembers.get(authored.identity)?.find(member => member.identity === authored.identity)
-        ?? noteRenderInput(authored);
+      const node = this.renderNode(authored);
       visualNodes.push(node);
       visualOwners.set(node.identity, authored);
       // A closed gesture presentation has no flick icon, arrow or Add members.
@@ -867,11 +883,7 @@ function slideFlashObjectId(chainIdentity: string): string {
 function syncPairObjectId(identity: string): string {
   return `render:garupa:sync:${identity}`;
 }
-function f32(value: number): RenderFloat32 {
-  const created = createRenderFloat32(Math.fround(value));
-  if (created.status !== "ok") throw new Error(`${created.capability}: value=${String(value)} rounded=${String(Math.fround(value))}`);
-  return created.value;
-}
+const f32 = requireRenderFloat32;
 function vector3(x: number, y: number, z: number): RenderVector3 {
   return Object.freeze({ x: f32(x), y: f32(y), z: f32(z) });
 }

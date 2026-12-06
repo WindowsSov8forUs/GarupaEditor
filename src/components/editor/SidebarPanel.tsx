@@ -114,8 +114,6 @@ function createActionModel(label: string, width: number, gray: boolean, labelIns
 const playModel = createActionModel("游玩", actionWidth, false);
 const previewModel = createActionModel("预览", actionWidth, true);
 const playBounds = playModel.rect(playModel.components.get(328)!);
-/** Width of the editor's left column, in design px. */
-export const EDITOR_SIDEBAR_WIDTH = sidebarWidth;
 /** The bottom rows' five columns: a column's width and the gap between two, in design px. */
 export const EDITOR_LEFT_GRID = { column: leftGridColumn, gap: leftGridGap } as const;
 /** The width of `columns` adjacent columns of the bottom rows, in design px. */

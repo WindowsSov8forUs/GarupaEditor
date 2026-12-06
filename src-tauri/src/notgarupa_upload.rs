@@ -38,7 +38,8 @@ pub struct NotGarupaUploadParams {
 struct NotGarupaUploadFile {
     field_name: String,
     file_name: String,
-    file_base64: String,
+    file_base64: Option<String>,
+    upload_token: Option<String>,
     mime_type: Option<String>,
 }
 
@@ -56,6 +57,7 @@ pub struct NotGarupaUploadResponse {
 
 #[tauri::command]
 pub async fn notgarupa_upload_level(
+    app: tauri::AppHandle,
     auth_state: tauri::State<'_, crate::BestdoriAuthState>,
     params: NotGarupaUploadParams,
 ) -> Result<NotGarupaUploadResponse, String> {
@@ -79,7 +81,7 @@ pub async fn notgarupa_upload_level(
         if !SIGNED_FILES.contains(&file.field_name.as_str()) {
             return Err(format!("unknown NotGarupa upload file {}", file.field_name));
         }
-        let bytes = crate::decode_base64(&file.file_base64)?;
+        let bytes = crate::sent_bytes(&app, file.file_base64.as_deref(), file.upload_token.as_deref())?;
         if bytes.is_empty() {
             return Err(format!("NotGarupa upload file {} is empty", file.field_name));
         }

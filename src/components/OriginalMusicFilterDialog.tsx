@@ -17,11 +17,7 @@ export interface MusicFilterFields {
 
 const source = new OriginalPrefabModel(profile.content as unknown as OriginalPrefab);
 function subtree(root: number, sourceModel = source): OriginalPrefab {
-  const source = sourceModel;
-  const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, root))
-    .map(node => node.id === root ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-  return { resource: source.prefab.resource, nodes,
-    components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+  return sourceModel.subtree(root);
 }
 const radios = subtree(25), level = subtree(55);
 const levelSource = new OriginalPrefabModel(level);

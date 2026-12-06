@@ -163,9 +163,6 @@ export interface OrdinaryNoteMotionResult {
 export function noteMotionY(motion: OrdinaryNoteMotionResult): number {
   return motion.unclipped?.exponential ? coordinateValue(motion.unclipped.exponential.y) : motion.unclipped?.y ?? motion.position.y.value;
 }
-export function noteMotionX(motion: OrdinaryNoteMotionResult): number {
-  return motion.unclipped?.exponential ? coordinateValue(motion.unclipped.exponential.x) : motion.unclipped?.x ?? motion.position.x.value;
-}
 
 export function noteUnclippedTransform(motion: Pick<OrdinaryNoteMotionResult, "unclipped">, parent: RenderFloat32) {
   const raw = motion.unclipped;

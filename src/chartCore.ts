@@ -602,14 +602,30 @@ export function noteLaneSpanStart(type: NoteType, lane: number, spanLanes: numbe
 }
 
 /**
+ * How many lanes a note covers. A Directional has its own width; any other note, Hidden nodes included, has a width
+ * only in HABAHIRO (`habahiro`) and is one lane wide otherwise.
+ */
+export function noteSpanLanes(note: Pick<ChartNote, "type" | "width">, habahiro: boolean): number {
+  if (isDirectionalNoteType(note.type)) return normalizeDirectionalWidth(note.width);
+  return habahiro ? normalizeRhythmWidth(note.width) : 1;
+}
+
+/** The first and last lane a note covers. */
+export function noteLaneBounds(note: Pick<ChartNote, "type" | "lane" | "width">, habahiro: boolean): { start: number; end: number } {
+  const span = noteSpanLanes(note, habahiro);
+  const start = noteLaneSpanStart(note.type, note.lane, span);
+  return { start, end: start + span - 1 };
+}
+
+/**
  * The lane for a note turned into `type` (`width` wide) from `from`: a Directional keeps the lane a note is placed
  * by (its root, a non-Directional note's first lane) and a non-Directional note starts there, so turning a note into
  * another never leaves whole lanes. `habahiro`: whether non-Directional notes have widths.
  */
 export function laneForReplacement(from: Pick<ChartNote, "type" | "lane" | "width">, type: NoteType,
   width: number | undefined, habahiro: boolean): number {
-  const spanOf = (noteType: NoteType, noteWidth: number | undefined) => isDirectionalNoteType(noteType)
-    ? normalizeDirectionalWidth(noteWidth) : habahiro ? normalizeRhythmWidth(noteWidth) : 1;
+  const spanOf = (noteType: NoteType, noteWidth: number | undefined) =>
+    noteSpanLanes({ type: noteType, width: noteWidth }, habahiro);
   // A Hidden node made visible starts on the whole lane nearest its span's start.
   const start = isDirectionalNoteType(from.type) ? from.lane
     : noteLaneSpanStart(from.type, from.lane, spanOf(from.type, from.width));
@@ -831,15 +847,16 @@ export function beatToSeconds(beat: number, timeline: BpmTimelineNode[]): number
     return Math.max(0, beat) * (60 / DEFAULT_METADATA.bpm);
   }
   const normalizedBeat = Math.max(0, beat);
-  let segment = timeline[0];
-  let segmentIndex = 0;
-  for (let index = 1; index < timeline.length; index += 1) {
-    if (timeline[index].beat > normalizedBeat) {
-      break;
-    }
-    segment = timeline[index];
-    segmentIndex = index;
+  // The last node at or before the beat; the timeline is ordered by beat (not by time: a negative BPM runs back).
+  let low = 0;
+  let high = timeline.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (timeline[middle].beat > normalizedBeat) high = middle - 1;
+    else low = middle;
   }
+  const segmentIndex = low;
+  const segment = timeline[segmentIndex];
   const fallbackBpm = segmentIndex > 0 ? timeline[segmentIndex - 1].bpm : DEFAULT_METADATA.bpm;
   return segment.timeSec + ((normalizedBeat - segment.beat) * 60) / toTimingBpm(segment.bpm, fallbackBpm);
 }
@@ -850,12 +867,10 @@ function secondsToBeatProjected(seconds: number, timeline: BpmTimelineNode[]): n
   }
   const normalizedSec = Math.max(0, seconds);
   let segment = timeline[0];
-  let next: BpmTimelineNode | null = null;
   let segmentIndex = 0;
 
   for (let index = 1; index < timeline.length; index += 1) {
     if (timeline[index].timeSec > normalizedSec) {
-      next = timeline[index];
       break;
     }
     segment = timeline[index];
@@ -864,10 +879,6 @@ function secondsToBeatProjected(seconds: number, timeline: BpmTimelineNode[]): n
 
   const fallbackBpm = segmentIndex > 0 ? timeline[segmentIndex - 1].bpm : DEFAULT_METADATA.bpm;
   const bpmForTiming = toTimingBpm(segment.bpm, fallbackBpm);
-  if (!next) {
-    return segment.beat + (normalizedSec - segment.timeSec) * (bpmForTiming / 60);
-  }
-
   return segment.beat + (normalizedSec - segment.timeSec) * (bpmForTiming / 60);
 }
 
@@ -1085,8 +1096,12 @@ export function formatDuration(sec: number): string {
   return `${minute}:${second}`;
 }
 
+/**
+ * A title as the stem of a default file name: characters a file name cannot hold become "_", and trailing dots
+ * and spaces go ("A." would otherwise be saved as "A..json"). An empty result is "chart".
+ */
 export function sanitizeFileName(input: string): string {
-  const safe = input.trim().replace(/[\\/:*?"<>|]/g, "_");
+  const safe = input.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().replace(/[. ]+$/, "");
   return safe.length > 0 ? safe : "chart";
 }
 

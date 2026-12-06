@@ -16,7 +16,7 @@ fn regional_schema(server: &str) -> Result<&'static str, String> {
 
 // Only public application/master endpoints are exposed; no account session is read.
 #[tauri::command]
-pub async fn official_music_request(client_version: String, data_version: Option<String>, master_version: Option<String>, server: Option<String>, background: Option<bool>) -> Result<Value, String> {
+pub async fn official_music_request(client_version: String, data_version: Option<String>, master_version: Option<String>, server: Option<String>, background: Option<bool>) -> Result<Value, super::download::CommandError> {
     fn version(value: &str) -> bool { !value.is_empty() && value.len() <= 64 && value.bytes().all(|b| b.is_ascii_digit() || b == b'.') }
     if !version(&client_version) || data_version.as_deref().is_some_and(|v| !version(v))
         || master_version.as_deref().is_some_and(|v| !version(v)) { return Err("官方主表版本格式无效".into()); }
@@ -44,14 +44,14 @@ pub async fn official_music_request(client_version: String, data_version: Option
     let mut url = reqwest::Url::parse(base).and_then(|base| base.join(if master { "suite/master" } else { "application" })).map_err(|e| e.to_string())?;
     url.query_pairs_mut().append_pair("appVersion", &client_version);
     if let Some(value) = data_version { url.query_pairs_mut().append_pair("dataVersion", &value); }
-    let client = reqwest::Client::builder().default_headers(headers)
+    let client = crate::system_proxy::apply(reqwest::Client::builder()).default_headers(headers)
         // Idle, not total: a master downloads for minutes on a slow link while data keeps arriving.
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
         .build().map_err(|e| e.to_string())?;
-    let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), |_, _| {}, background.unwrap_or(false))
-        .await.map_err(|e| e.message)?;
+    let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), background.unwrap_or(false))
+        .await?;
     let server = server.to_owned();
-    tauri::async_runtime::spawn_blocking(move || decode_response(bytes, master, &protocol, &server)).await.map_err(|e| e.to_string())?
+    Ok(tauri::async_runtime::spawn_blocking(move || decode_response(bytes, master, &protocol, &server)).await.map_err(|e| e.to_string())??)
 }
 
 /// The server's current client version as its App Store listing shows it. The application endpoint reports an
@@ -65,7 +65,7 @@ pub async fn official_store_version(server: String) -> Result<String, String> {
         "en" => ("com.bushiroad.en.bangdreamgbp", "us"),
         _ => return Err("不支持的官方服务器".to_string()),
     };
-    let client = reqwest::Client::builder()
+    let client = crate::system_proxy::apply(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
         .build().map_err(|e| e.to_string())?;
     let url = format!("https://itunes.apple.com/lookup?bundleId={bundle_id}&country={country}");

@@ -375,35 +375,13 @@ async function loadImageFromUrl(url: string): Promise<HTMLImageElement> {
   });
 }
 
-async function cropSprite(
+/** Crops a rect whose y origin is the bottom-left (Unity .sprites); Canvas origin is top-left. */
+function cropSprite(
   image: HTMLImageElement,
   rect: SpriteRect,
   createImageUrl: (canvas: HTMLCanvasElement) => Promise<string>,
 ): Promise<string> {
-  const canvas = document.createElement("canvas");
-  canvas.width = rect.width;
-  canvas.height = rect.height;
-  const context = canvas.getContext("2d");
-  if (!context) {
-    throw new Error("Cannot create Canvas 2D context.");
-  }
-
-  // Unity .sprites y origin is bottom-left; Canvas origin is top-left.
-  const sourceX = rect.x;
-  const sourceY = image.height - rect.y - rect.height;
-  context.drawImage(
-    image,
-    sourceX,
-    sourceY,
-    rect.width,
-    rect.height,
-    0,
-    0,
-    rect.width,
-    rect.height,
-  );
-
-  return createImageUrl(canvas);
+  return cropSpriteTopLeft(image, { ...rect, y: image.height - rect.y - rect.height }, createImageUrl);
 }
 
 async function cropSpriteTopLeft(
@@ -550,7 +528,9 @@ export async function extractNamedSprites(
   // Crops are encoded concurrently: canvas.toBlob waits for idle time, about a second
   // per call while the loading indicator animates, so one-by-one encoding of a large
   // atlas (HABAHIRO: 179 sprites) took minutes.
-  const crops: Array<readonly [string, Promise<string>]> = [];
+  // Every sprite is resolved before the first crop starts: a throw here must not leave earlier crops
+  // running with nobody awaiting them.
+  const planned: Array<{ name: string; rect: SpriteRect; atlasFile: string }> = [];
   for (const entry of sprites) {
     const name = entry.Base.m_Name;
     if (name.length === 0) {
@@ -563,10 +543,13 @@ export async function extractNamedSprites(
     if (!atlasFile) {
       throw new Error(`cannot resolve atlas file for sprite: ${name}`);
     }
-
-    crops.push([name, getImageForFile(atlasFile).then((image) => cropSprite(image, rect, createImageUrl))]);
+    if (!filePathByName[atlasFile.toLowerCase()]) {
+      throw new Error(`file map missing atlas: ${atlasFile}`);
+    }
+    planned.push({ name, rect, atlasFile });
   }
-  return collectCrops(crops);
+  return collectCrops(planned.map(({ name, rect, atlasFile }) =>
+    [name, getImageForFile(atlasFile).then((image) => cropSprite(image, rect, createImageUrl))] as const));
 }
 
 async function collectCrops(crops: ReadonlyArray<readonly [string, Promise<string>]>): Promise<Record<string, string>> {
@@ -626,12 +609,12 @@ export async function extractNamedSpritesFromAsset(
   }
   const image = await loadImageFromMappedPath(atlasPath);
 
-  const crops: Array<readonly [string, Promise<string>]> = [];
+  const planned: Array<readonly [string, SpriteRect]> = [];
   for (const sprite of asset.Base.mSprites) {
     if (sprite.name.length <= 0) {
       continue;
     }
-    const normalizedRect = normalizeRectForCrop(
+    planned.push([sprite.name, normalizeRectForCrop(
       {
         x: sprite.x,
         y: coordinateOrigin === "bottom-left"
@@ -641,8 +624,7 @@ export async function extractNamedSpritesFromAsset(
         height: sprite.height,
       },
       `${sprite.name}.rect`,
-    );
-    crops.push([sprite.name, cropSpriteTopLeft(image, normalizedRect, createImageUrl)]);
+    )]);
   }
-  return collectCrops(crops);
+  return collectCrops(planned.map(([name, rect]) => [name, cropSpriteTopLeft(image, rect, createImageUrl)] as const));
 }

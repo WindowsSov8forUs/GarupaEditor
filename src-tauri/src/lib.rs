@@ -4,19 +4,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 mod application_log;
 mod download;
 mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
+mod system_proxy;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
+use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
-    resource_abort_workspace_media_import, resource_append_workspace_media_chunk,
+    resource_abort_workspace_media_import, resource_adopt_workspace_media_upload, resource_install_builtin_assets, resource_import_staged_workspace_media, resource_append_workspace_media_bytes,
+    resource_append_workspace_media_chunk,
     resource_begin_workspace_media_import, resource_collect_garbage,
     resource_commit_catalog_snapshot, resource_commit_workspace_media_import,
     resource_create_snapshot, resource_finalize_legacy_media_migration,
@@ -27,7 +30,6 @@ use resource_manager::{
     ApplicationResourceState,
 };
 
-const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
 const BESTDORI_LOGIN_API: &str = "https://bestdori.com/api/user/login";
 const BESTDORI_ME_API: &str = "https://bestdori.com/api/user/me";
 const SESSION_DIR_NAME: &str = "session";
@@ -48,7 +50,6 @@ const CHART_RESOURCES_DIR_NAME: &str = "chart-resources";
 const CHART_RESOURCES_META_NAME: &str = "chart-resources.v2.json";
 const CHART_RESOURCE_REFS_META_NAME: &str = "chart-resources.v5.json";
 const CHART_RESOURCE_REFS_BACKUP_NAME: &str = "chart-resources.v5.bak.json";
-const CHART_RESOURCE_REFS_TEMP_NAME: &str = "chart-resources.v5.tmp.json";
 const LEGACY_V4_CHART_RESOURCE_REFS_META_NAME: &str = "chart-resources.v4.json";
 const LEGACY_V4_CHART_RESOURCE_REFS_BACKUP_NAME: &str = "chart-resources.v4.bak.json";
 const LEGACY_CHART_RESOURCE_REFS_META_NAME: &str = "chart-resources.v3.json";
@@ -58,206 +59,6 @@ const CHART_COVER_FILE_NAME: &str = "cover.bin";
 const CHART_AUDIO_FILE_NAME: &str = "audio.bin";
 const CHART_MV_FILE_NAME: &str = "mv.bin";
 const SHARE_DIR_NAME: &str = "shared";
-const HABAHIRO_RIP_NAME: &str = "habahiro";
-const HABAHIRO_SAMPLE_RIP_NAME: &str = "habahiro_sample";
-const HABAHIRO_MANIFEST_FILENAMES: &[&str] = &[
-    "RhythmGameSprites1.png",
-    "RhythmGameSprites16.png",
-    "RhythmGameSprites2.png",
-    "RhythmGameSprites3.png",
-    "RhythmGameSprites4.png",
-    "RhythmGameSprites5.png",
-    "longNoteLine.png",
-    "longNoteLine2.png",
-    "simultaneous_line.png",
-    ".sprites",
-    "ingameskin-noteskin-habahiro.bundle",
-];
-const HABAHIRO_SAMPLE_MANIFEST_FILENAMES: &[&str] = &[
-    "note_flick_3.png",
-    "note_flick_top.png",
-    "note_long_3.png",
-    "note_normal_16_3.png",
-    "note_normal_3.png",
-    "note_skill_3.png",
-    "note_slide_among.png",
-    "ingameskin-noteskin-habahiro_sample.bundle",
-];
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct DownloadProgressPayload {
-    operation_id: String,
-    scope_id: String,
-    scope_label: String,
-    status: String,
-    message: String,
-    file_name: Option<String>,
-    file_index: Option<usize>,
-    file_total: Option<usize>,
-    file_ratio: Option<f64>,
-    scope_ratio: f64,
-}
-
-struct DownloadScopeProgress {
-    app: tauri::AppHandle,
-    operation_id: String,
-    scope_id: String,
-    scope_label: String,
-    file_total: usize,
-    completed_files: usize,
-}
-
-impl DownloadScopeProgress {
-    fn new(
-        app: tauri::AppHandle,
-        operation_id: String,
-        scope_id: String,
-        scope_label: String,
-        file_total: usize,
-    ) -> Self {
-        let progress = Self {
-            app,
-            operation_id,
-            scope_id,
-            scope_label,
-            file_total,
-            completed_files: 0,
-        };
-        progress.emit(
-            "scope_start",
-            "开始下载资源…".to_string(),
-            None,
-            0.0,
-            None,
-            None,
-        );
-        if file_total == 0 {
-            progress.emit(
-                "scope_complete",
-                "资源已就绪。".to_string(),
-                None,
-                1.0,
-                None,
-                None,
-            );
-        }
-        progress
-    }
-
-    fn scope_ratio_with_file_ratio(&self, file_ratio: f64) -> f64 {
-        if self.file_total == 0 {
-            return 1.0;
-        }
-        let completed = self.completed_files as f64;
-        let total = self.file_total as f64;
-        ((completed + file_ratio.clamp(0.0, 1.0)) / total).clamp(0.0, 1.0)
-    }
-
-    fn emit(
-        &self,
-        status: &str,
-        message: String,
-        file_name: Option<String>,
-        file_ratio: f64,
-        file_index: Option<usize>,
-        file_total: Option<usize>,
-    ) {
-        let payload = DownloadProgressPayload {
-            operation_id: self.operation_id.clone(),
-            scope_id: self.scope_id.clone(),
-            scope_label: self.scope_label.clone(),
-            status: status.to_string(),
-            message,
-            file_name,
-            file_index,
-            file_total,
-            file_ratio: Some(file_ratio.clamp(0.0, 1.0)),
-            scope_ratio: self.scope_ratio_with_file_ratio(file_ratio),
-        };
-        let _ = self.app.emit(DOWNLOAD_PROGRESS_EVENT, payload);
-    }
-
-    fn report_file_cached(&mut self, file_name: &str, file_index: usize) {
-        self.completed_files = self.completed_files.saturating_add(1);
-        self.emit(
-            "file_complete",
-            format!("已复用本地资源：{file_name}"),
-            Some(file_name.to_string()),
-            0.0,
-            Some(file_index),
-            Some(self.file_total),
-        );
-    }
-
-    fn report_file_start(&self, file_name: &str, file_index: usize) {
-        self.emit(
-            "file_start",
-            format!("正在下载：{file_name}"),
-            Some(file_name.to_string()),
-            0.0,
-            Some(file_index),
-            Some(self.file_total),
-        );
-    }
-
-    fn report_file_progress(&self, file_name: &str, file_index: usize, file_ratio: f64) {
-        self.emit(
-            "file_progress",
-            format!("下载中：{file_name}"),
-            Some(file_name.to_string()),
-            file_ratio,
-            Some(file_index),
-            Some(self.file_total),
-        );
-    }
-
-    fn report_file_complete(&mut self, file_name: &str, file_index: usize) {
-        self.completed_files = self.completed_files.saturating_add(1);
-        self.emit(
-            "file_complete",
-            format!("已下载：{file_name}"),
-            Some(file_name.to_string()),
-            0.0,
-            Some(file_index),
-            Some(self.file_total),
-        );
-    }
-
-    fn report_scope_complete(&self) {
-        self.emit(
-            "scope_complete",
-            "资源下载完成。".to_string(),
-            None,
-            1.0,
-            Some(self.file_total),
-            Some(self.file_total),
-        );
-    }
-
-    fn report_scope_error(&self, message: String) {
-        self.emit(
-            "scope_error",
-            message,
-            None,
-            0.0,
-            None,
-            Some(self.file_total),
-        );
-    }
-
-    fn report_scope_message(&self, message: String) {
-        self.emit(
-            "scope_message",
-            message,
-            None,
-            0.0,
-            None,
-            Some(self.file_total),
-        );
-    }
-}
-
 #[derive(Default)]
 struct BestdoriAuthState {
     cookie_header: Mutex<Option<String>>,
@@ -358,7 +159,8 @@ struct BestdoriAuthCache {
 struct ShareFileParams {
     file_name: String,
     mime_type: String,
-    base64_data: String,
+    base64_data: Option<String>,
+    upload_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -371,6 +173,51 @@ struct PreparedShareFile {
 
 fn encode_base64(bytes: impl AsRef<[u8]>) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// Where the Android byte channel (MainActivity's GarupaBytes listener) writes what a page sends it:
+/// <app data>/cache/uploads/<token>.bin, the token a UUID the page chose.
+fn uploaded_file_path(app: &tauri::AppHandle, token: &str) -> Result<PathBuf, String> {
+    if token.len() != 36 || !token.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
+        return Err("uploaded file token is invalid".to_string());
+    }
+    let path = resolve_app_storage_root(app)?.join("cache").join("uploads").join(format!("{token}.bin"));
+    if !path.is_file() {
+        return Err("uploaded file is unavailable".to_string());
+    }
+    Ok(path)
+}
+
+/// The bytes a page sent with a command: base64 text in the command itself, or a file it uploaded through the
+/// byte channel first, which is consumed here.
+pub(crate) fn sent_bytes(app: &tauri::AppHandle, base64: Option<&str>, upload_token: Option<&str>) -> Result<Vec<u8>, String> {
+    match (base64, upload_token) {
+        (Some(text), None) => decode_base64(text),
+        (None, Some(token)) => {
+            let path = uploaded_file_path(app, token)?;
+            let bytes = fs::read(&path).map_err(|error| format!("read uploaded file failed: {error}"));
+            let _ = fs::remove_file(&path);
+            bytes
+        }
+        _ => Err("a sent file needs either its bytes or an uploaded file".to_string()),
+    }
+}
+
+/// Moves an uploaded file to `target` (replacing it): a rename where both are on one volume, else a copy.
+pub(crate) fn move_uploaded_file(app: &tauri::AppHandle, token: &str, target: &Path) -> Result<(), String> {
+    let path = uploaded_file_path(app, token)?;
+    let moved = fs::rename(&path, target).or_else(|_| fs::copy(&path, target).map(|_| ()))
+        .map_err(|error| format!("take uploaded file failed: {error}"));
+    let _ = fs::remove_file(&path);
+    moved
+}
+
+/// Removes uploaded files no command took: the operation they were sent for failed first.
+#[tauri::command]
+fn discard_uploaded_files(app: tauri::AppHandle, tokens: Vec<String>) {
+    for token in tokens {
+        if let Ok(path) = uploaded_file_path(&app, &token) { let _ = fs::remove_file(path); }
+    }
 }
 
 fn decode_base64(value: &str) -> Result<Vec<u8>, String> {
@@ -387,98 +234,6 @@ fn resolve_app_storage_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     fs::create_dir_all(&directory)
         .map_err(|error| format!("create app data dir failed: {error}"))?;
     Ok(directory)
-}
-
-fn resolve_game_skin_assets_root(
-    app: &tauri::AppHandle,
-    folder_name: &str,
-    create_error_label: &str,
-) -> Result<PathBuf, String> {
-    let mut directory = resolve_app_storage_root(app)?;
-    directory.push("assets");
-    directory.push("game");
-    directory.push(folder_name);
-    fs::create_dir_all(&directory).map_err(|error| format!("{create_error_label}: {error}"))?;
-    Ok(directory)
-}
-
-fn resolve_skin_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    resolve_game_skin_assets_root(app, "noteskin", "create skin assets dir failed")
-}
-
-fn resolve_field_skin_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    resolve_game_skin_assets_root(app, "fieldskin", "create field skin assets dir failed")
-}
-
-fn resolve_bg_skin_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    resolve_game_skin_assets_root(app, "bgskin", "create bg skin assets dir failed")
-}
-
-fn resolve_judge_skin_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    resolve_game_skin_assets_root(app, "judgeskin", "create judge skin assets dir failed")
-}
-
-fn resolve_sound_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let mut directory = resolve_app_storage_root(app)?;
-    directory.push("assets");
-    directory.push("sound");
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("create sound assets dir failed: {error}"))?;
-    Ok(directory)
-}
-
-fn resolve_tapseskin_assets_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let mut directory = resolve_sound_assets_root(app)?;
-    directory.push("tapseskin");
-    fs::create_dir_all(&directory)
-        .map_err(|error| format!("create tapseskin assets dir failed: {error}"))?;
-    Ok(directory)
-}
-
-fn normalize_namespace(value: &str, label: &str) -> Result<String, String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{label} cannot be empty"));
-    }
-    if !trimmed
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
-    {
-        return Err(format!(
-            "{label} contains invalid characters, only [a-zA-Z0-9_-] is allowed"
-        ));
-    }
-    Ok(trimmed.to_string())
-}
-
-fn resolve_bestdori_namespace_root(
-    app: &tauri::AppHandle,
-    namespace: &str,
-) -> Result<PathBuf, String> {
-    let normalized = normalize_namespace(namespace, "namespace")?;
-    match normalized.as_str() {
-        "noteskin" => resolve_skin_assets_root(app),
-        "fieldskin" => resolve_field_skin_assets_root(app),
-        "bgskin" => resolve_bg_skin_assets_root(app),
-        "judgeskin" => resolve_judge_skin_assets_root(app),
-        "tapseskin" => resolve_tapseskin_assets_root(app),
-        "sound-common" => {
-            let mut directory = resolve_sound_assets_root(app)?;
-            directory.push("common_rip");
-            fs::create_dir_all(&directory)
-                .map_err(|error| format!("create common sound assets dir failed: {error}"))?;
-            Ok(directory)
-        }
-        _ => {
-            let mut directory = resolve_app_storage_root(app)?;
-            directory.push("assets");
-            directory.push("bestdori");
-            directory.push(normalized);
-            fs::create_dir_all(&directory)
-                .map_err(|error| format!("create bestdori namespace dir failed: {error}"))?;
-            Ok(directory)
-        }
-    }
 }
 
 fn resolve_session_cache_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -516,22 +271,6 @@ fn resolve_chart_resources_root(root: &Path) -> Result<PathBuf, String> {
 fn resolve_bestdori_auth_cache_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let root = resolve_session_cache_root(app)?;
     Ok(root.join(BESTDORI_AUTH_CACHE_FILE_NAME))
-}
-
-fn normalize_rip_name(value: &str, label: &str) -> Result<String, String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{label} cannot be empty"));
-    }
-    if !trimmed
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
-    {
-        return Err(format!(
-            "{label} contains invalid characters, only [a-zA-Z0-9_-] is allowed"
-        ));
-    }
-    Ok(trimmed.to_string())
 }
 
 fn normalize_login_value(value: &str, label: &str) -> Result<String, String> {
@@ -611,13 +350,6 @@ fn set_bestdori_user_me_inner(
     Ok(())
 }
 
-fn set_bestdori_user_me(
-    state: &tauri::State<BestdoriAuthState>,
-    value: Option<BestdoriUserMeResponse>,
-) -> Result<(), String> {
-    set_bestdori_user_me_inner(state.inner(), value)
-}
-
 fn clear_bestdori_auth_state_and_persist(
     app: &tauri::AppHandle,
     state: &tauri::State<BestdoriAuthState>,
@@ -648,30 +380,8 @@ fn persist_bestdori_user_me_state(
     state: &tauri::State<BestdoriAuthState>,
     user_me: &BestdoriUserMeResponse,
 ) -> Result<(), String> {
-    set_bestdori_user_me(state, Some(user_me.clone()))?;
-    persist_bestdori_auth_state(app, state.inner())
-}
-
-fn snapshot_bestdori_auth_state(state: &BestdoriAuthState) -> Result<BestdoriAuthCache, String> {
-    let cookie_header = state
-        .cookie_header
-        .lock()
-        .map_err(|error| format!("lock bestdori auth state failed: {error}"))?
-        .clone();
-    let user_me = state
-        .user_me
-        .lock()
-        .map_err(|error| format!("lock bestdori auth state failed: {error}"))?
-        .clone();
-    Ok(BestdoriAuthCache {
-        cookie_header,
-        user_me,
-    })
-}
-
-fn persist_bestdori_auth_state(app: &tauri::AppHandle, state: &BestdoriAuthState) -> Result<(), String> {
-    let snapshot = snapshot_bestdori_auth_state(state)?;
-    persist_bestdori_auth_cache(app, &snapshot)
+    let cookie = get_bestdori_cookie_header(state)?;
+    replace_bestdori_auth_state(app, state.inner(), cookie, Some(user_me.clone()))
 }
 
 fn persist_bestdori_auth_cache(app: &tauri::AppHandle, snapshot: &BestdoriAuthCache) -> Result<(), String> {
@@ -690,9 +400,13 @@ fn persist_bestdori_auth_cache(app: &tauri::AppHandle, snapshot: &BestdoriAuthCa
     ensure_parent_directory(&cache_path)?;
     let text = serde_json::to_string(&snapshot)
         .map_err(|error| format!("serialize bestdori auth cache failed: {error}"))?;
-    fs::write(&cache_path, text)
-        .map_err(|error| format!("write bestdori auth cache failed: {error}"))?;
-    Ok(())
+    // Written beside the cache and renamed over it: a write cut short would leave a file that the next start
+    // discards as damaged, signing the user out.
+    let temp_path = cache_path.with_extension("tmp");
+    fs::write(&temp_path, text)
+        .and_then(|()| fs::OpenOptions::new().write(true).open(&temp_path)?.sync_all())
+        .and_then(|()| fs::rename(&temp_path, &cache_path))
+        .map_err(|error| format!("write bestdori auth cache failed: {error}"))
 }
 
 fn restore_bestdori_auth_state(app: &tauri::AppHandle, state: &BestdoriAuthState) -> Result<(), String> {
@@ -733,109 +447,6 @@ fn remove_file_if_exists(path: &Path) -> Result<(), String> {
         fs::remove_file(path).map_err(|error| format!("remove file failed: {error}"))?;
     }
     Ok(())
-}
-
-async fn ensure_file_from_url(
-    path: &Path,
-    url: &str,
-    client: &reqwest::Client,
-    cookie_header: Option<&str>,
-    progress: Option<&mut DownloadScopeProgress>,
-    file_name: &str,
-    file_index: usize,
-) -> Result<(), String> {
-    if path.exists() {
-        if let Some(progress) = progress {
-            progress.report_file_cached(file_name, file_index);
-        }
-        return Ok(());
-    }
-
-    if let Some(progress) = progress.as_ref() {
-        progress.report_file_start(file_name, file_index);
-    }
-
-    ensure_parent_directory(path)?;
-    let partial = path.with_file_name(format!("{}.download-part", path.file_name()
-        .ok_or("download destination has no filename")?.to_string_lossy()));
-    let mut last_reported_percent: i32 = -1;
-    let result = download::get(client, url, cookie_header, || fs::File::create(&partial), |received, total| {
-        if received == 0 { last_reported_percent = -1; }
-        if let (Some(progress), Some(total)) = (progress.as_ref(), total) {
-            if total > 0 {
-                let ratio = (received as f64 / total as f64).clamp(0.0, 1.0);
-                let percent = (ratio * 100.0).floor() as i32;
-                if percent > last_reported_percent {
-                    last_reported_percent = percent;
-                    progress.report_file_progress(file_name, file_index, ratio);
-                }
-            }
-        }
-    }).await;
-    let completion = match result {
-        Ok(file) => {
-            drop(file);
-            fs::rename(&partial, path).map_err(|error| format!("commit downloaded file failed: {error}"))
-        }
-        Err(error) => Err(error.message),
-    };
-    if completion.is_err() && partial.exists() {
-        if let Err(error) = fs::remove_file(&partial) {
-            log::warn!(target: "download", "partial file cleanup failed: {error}");
-        }
-    }
-    completion?;
-
-    if let Some(progress) = progress {
-        progress.report_file_complete(file_name, file_index);
-    }
-    Ok(())
-}
-
-fn normalize_asset_relative_path(value: &str) -> Result<PathBuf, String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err("asset filename from explorer json is empty".to_string());
-    }
-    let relative = PathBuf::from(trimmed);
-    if relative.is_absolute() {
-        return Err(format!("asset filename must be relative: {trimmed}"));
-    }
-    for component in relative.components() {
-        if !matches!(component, Component::Normal(_)) {
-            return Err(format!(
-                "asset filename contains invalid path component: {trimmed}"
-            ));
-        }
-    }
-    Ok(relative)
-}
-
-fn resolve_builtin_noteskin_manifest_filenames(rip_name: &str) -> Option<Vec<String>> {
-    match rip_name {
-        HABAHIRO_RIP_NAME => Some(
-            HABAHIRO_MANIFEST_FILENAMES
-                .iter()
-                .map(|value| (*value).to_string())
-                .collect(),
-        ),
-        HABAHIRO_SAMPLE_RIP_NAME => Some(
-            HABAHIRO_SAMPLE_MANIFEST_FILENAMES
-                .iter()
-                .map(|value| (*value).to_string())
-                .collect(),
-        ),
-        _ => None,
-    }
-}
-
-fn canonicalize_existing_path(path: &Path) -> Result<PathBuf, String> {
-    path.canonicalize()
-        .map_err(|error| format!("canonicalize path failed: {error}"))
-}
-
-fn is_path_within(root: &Path, target: &Path) -> bool {
-    target.starts_with(root)
 }
 
 fn ensure_extension(path: PathBuf, expected_extension: &str) -> PathBuf {
@@ -912,12 +523,6 @@ fn normalize_mime_type(value: Option<String>) -> Option<String> {
         .filter(|trimmed| !trimmed.is_empty())
 }
 
-fn normalize_optional_file_name(value: Option<String>) -> Option<String> {
-    value
-        .map(|raw| raw.trim().to_string())
-        .filter(|trimmed| !trimmed.is_empty())
-}
-
 fn sanitize_share_file_name(value: &str, fallback: &str) -> String {
     let normalized = value
         .trim()
@@ -934,11 +539,6 @@ fn sanitize_share_file_name(value: &str, fallback: &str) -> String {
     } else {
         trimmed
     }
-}
-
-fn write_decoded_base64_file(path: &Path, base64_data: &str, write_error_label: &str) -> Result<(), String> {
-    let bytes = decode_base64(base64_data)?;
-    fs::write(path, bytes).map_err(|error| format!("{write_error_label}: {error}"))
 }
 
 fn read_file_as_base64_if_exists(path: &Path, read_error_label: &str) -> Result<Option<String>, String> {
@@ -966,41 +566,11 @@ fn read_file_as_data_url_if_exists(
     Ok(Some(format!("data:{};base64,{}", mime, encode_base64(bytes))))
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PreparedBestdoriPackage {
-    package_files: HashMap<String, String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PrepareBestdoriPackageParams {
-    namespace: String,
-    package_key: String,
-    package_cache_key: Option<String>,
-    asset_base_url: String,
-    manifest_url: Option<String>,
-    required_filenames: Option<Vec<String>>,
-    fallback_filenames: Option<Vec<String>>,
-    task_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ReadBestdoriFileParams {
-    namespace: String,
-    path: String,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BestdoriPostMultipartFileParams {
     url: String,
-    field_name: String,
-    file_name: String,
-    file_base64: String,
-    mime_type: Option<String>,
-    files: Option<Vec<BestdoriPostMultipartFileItem>>,
+    files: Vec<BestdoriPostMultipartFileItem>,
     fields: Option<HashMap<String, String>>,
     host_scope: Option<String>,
 }
@@ -1010,58 +580,9 @@ struct BestdoriPostMultipartFileParams {
 struct BestdoriPostMultipartFileItem {
     field_name: String,
     file_name: String,
-    file_base64: String,
+    file_base64: Option<String>,
+    upload_token: Option<String>,
     mime_type: Option<String>,
-}
-
-fn build_package_file_map(
-    package_dir: &Path,
-    filenames: &[String],
-    rip_name: &str,
-) -> Result<HashMap<String, String>, String> {
-    let mut output = HashMap::new();
-    for filename in filenames {
-        let relative = normalize_asset_relative_path(filename)?;
-        let path = package_dir.join(relative);
-        if !path.exists() {
-            return Err(format!(
-                "manifest file `{filename}` missing in package `{rip_name}` after download"
-            ));
-        }
-        output.insert(filename.to_lowercase(), path.to_string_lossy().to_string());
-    }
-    Ok(output)
-}
-
-fn normalize_manifest_filenames(
-    raw: Vec<String>,
-    source_label: &str,
-) -> Result<Vec<String>, String> {
-    let mut output: Vec<String> = Vec::new();
-    for value in raw {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let relative = normalize_asset_relative_path(trimmed)?;
-        output.push(relative.to_string_lossy().to_string());
-    }
-    if output.is_empty() {
-        return Err(format!("{source_label} resolved empty filename list"));
-    }
-    Ok(output)
-}
-
-fn normalize_optional_fallback_filenames(
-    raw: Option<Vec<String>>,
-) -> Result<Option<Vec<String>>, String> {
-    match raw {
-        Some(list) => Ok(Some(normalize_manifest_filenames(
-            list,
-            "fallback filenames",
-        )?)),
-        None => Ok(None),
-    }
 }
 
 fn normalize_url(value: &str, label: &str) -> Result<String, String> {
@@ -1135,186 +656,6 @@ fn normalize_scoped_remote_url(
     Ok(normalized)
 }
 
-async fn load_manifest_filenames_for_package(
-    package_key: &str,
-    package_dir: &Path,
-    client: &reqwest::Client,
-    cookie_header: Option<&str>,
-    manifest_url: Option<&str>,
-    required_filenames: Option<Vec<String>>,
-    fallback_filenames: Option<Vec<String>>,
-) -> Result<Vec<String>, String> {
-    let manifest_path = package_dir.join(".manifest.json");
-    let builtin_fallback = resolve_builtin_noteskin_manifest_filenames(package_key);
-    let fallback = match fallback_filenames {
-        Some(list) => Some(list),
-        None => builtin_fallback,
-    };
-
-    if let Some(required) = required_filenames {
-        let serialized = serde_json::to_vec(&required)
-            .map_err(|error| format!("serialize required manifest failed: {error}"))?;
-        fs::write(&manifest_path, serialized)
-            .map_err(|error| format!("write local manifest failed: {error}"))?;
-        return Ok(required);
-    }
-
-    if manifest_path.exists() {
-        let local_manifest_bytes = fs::read(&manifest_path)
-            .map_err(|error| format!("read local manifest failed: {error}"))?;
-        if let Ok(parsed) = serde_json::from_slice::<Vec<String>>(&local_manifest_bytes) {
-            return normalize_manifest_filenames(parsed, "local manifest");
-        }
-    }
-
-    if let Some(url) = manifest_url {
-        match download_url_bytes(client, url, cookie_header).await {
-            Ok(downloaded_manifest_bytes) => {
-                let parsed: Vec<String> = serde_json::from_slice(&downloaded_manifest_bytes)
-                    .map_err(|error| format!("parse explorer manifest failed ({url}): {error}"))?;
-                let normalized = normalize_manifest_filenames(parsed, "remote manifest")?;
-                let serialized = serde_json::to_vec(&normalized)
-                    .map_err(|error| format!("serialize normalized manifest failed: {error}"))?;
-                fs::write(&manifest_path, serialized)
-                    .map_err(|error| format!("write local manifest failed: {error}"))?;
-                return Ok(normalized);
-            }
-            Err(error) => {
-                if let Some(fallback_list) = fallback {
-                    let serialized =
-                        serde_json::to_vec(&fallback_list).map_err(|serialize_error| {
-                            format!("serialize fallback manifest failed: {serialize_error}")
-                        })?;
-                    fs::write(&manifest_path, serialized).map_err(|write_error| {
-                        format!("write local manifest failed: {write_error}")
-                    })?;
-                    return Ok(fallback_list);
-                }
-                return Err(error);
-            }
-        }
-    }
-
-    if let Some(fallback_list) = fallback {
-        let serialized = serde_json::to_vec(&fallback_list)
-            .map_err(|error| format!("serialize fallback manifest failed: {error}"))?;
-        fs::write(&manifest_path, serialized)
-            .map_err(|error| format!("write local manifest failed: {error}"))?;
-        return Ok(fallback_list);
-    }
-
-    Err(format!(
-        "manifest is unavailable for package `{package_key}` and no fallback filenames provided"
-    ))
-}
-
-struct EnsureBestdoriPackageDownloadParams<'a> {
-    app: &'a tauri::AppHandle,
-    root: &'a Path,
-    package_key: &'a str,
-    manifest_key: &'a str,
-    asset_base_url: &'a str,
-    manifest_url: Option<&'a str>,
-    required_filenames: Option<Vec<String>>,
-    fallback_filenames: Option<Vec<String>>,
-    client: &'a reqwest::Client,
-    cookie_header: Option<&'a str>,
-    operation_id: Option<&'a str>,
-    scope_id: &'a str,
-    scope_label: &'a str,
-}
-
-async fn ensure_bestdori_package_downloaded(
-    params: EnsureBestdoriPackageDownloadParams<'_>,
-) -> Result<(PathBuf, Vec<String>), String> {
-    let package_dir = params.root.join(params.package_key);
-    fs::create_dir_all(&package_dir)
-        .map_err(|error| format!("create package dir failed: {error}"))?;
-
-    let filenames = load_manifest_filenames_for_package(
-        params.manifest_key,
-        &package_dir,
-        params.client,
-        params.cookie_header,
-        params.manifest_url,
-        params.required_filenames,
-        params.fallback_filenames,
-    )
-    .await?;
-
-    let mut progress = params.operation_id.map(|id| {
-        DownloadScopeProgress::new(
-            params.app.clone(),
-            id.to_string(),
-            params.scope_id.to_string(),
-            params.scope_label.to_string(),
-            filenames.len(),
-        )
-    });
-    if let Some(progress) = progress.as_ref() {
-        progress.report_scope_message(format!("已获取资源清单，共 {} 项。", filenames.len()));
-    }
-
-    for (index, filename) in filenames.iter().enumerate() {
-        let relative = normalize_asset_relative_path(filename)?;
-        let target_path = package_dir.join(&relative);
-        let file_url = format!("{}/{}", params.asset_base_url.trim_end_matches('/'), filename);
-        if let Some(progress_scope) = progress.as_mut() {
-            if let Err(error) = ensure_file_from_url(
-                &target_path,
-                &file_url,
-                params.client,
-                params.cookie_header,
-                Some(progress_scope),
-                filename,
-                index + 1,
-            )
-            .await
-            {
-                progress_scope.report_scope_error(error.clone());
-                return Err(error);
-            }
-        } else {
-            ensure_file_from_url(
-                &target_path,
-                &file_url,
-                params.client,
-                params.cookie_header,
-                None,
-                filename,
-                index + 1,
-            )
-            .await?;
-        }
-    }
-
-    if let Some(progress) = progress.as_ref() {
-        progress.report_scope_complete();
-    }
-
-    Ok((package_dir, filenames))
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionResourceInput {
-    base64_data: String,
-    mime_type: Option<String>,
-    file_name: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SaveEditorChartCachePayload {
-    chart_json: String,
-    resource_refs: Option<serde_json::Value>,
-    cover: Option<SessionResourceInput>,
-    audio: Option<SessionResourceInput>,
-    mv: Option<SessionResourceInput>,
-    cover_cleared: bool,
-    audio_cleared: bool,
-    mv_cleared: bool,
-}
-
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct SessionResourcesMeta {
@@ -1371,16 +712,9 @@ where
     }
 }
 
-fn write_chart_resources_meta(path: &Path, meta: &ChartResourcesMeta) -> Result<(), String> {
-    let serialized = serde_json::to_string(meta)
-        .map_err(|error| format!("serialize chart resources meta failed: {error}"))?;
-    fs::write(path, serialized)
-        .map_err(|error| format!("write chart resources meta failed: {error}"))
-}
-
 fn build_bestdori_http_client() -> Result<reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder()
+    CLIENT.get_or_init(|| system_proxy::apply(reqwest::Client::builder())
         .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
         .http1_only()
         .connect_timeout(Duration::from_secs(15))
@@ -1431,24 +765,25 @@ fn parse_json_value_for_url(bytes: &[u8], url: &str) -> Result<serde_json::Value
 async fn send_request_expect_json(
     request: reqwest::RequestBuilder,
     url: &str,
-) -> Result<serde_json::Value, String> {
-    let mut activity = url.split('?').next().is_some_and(|path| path.ends_with("/api/post/list")).then(download::ActiveTransfer::begin);
+    progress: bool,
+) -> Result<serde_json::Value, download::CommandError> {
+    let mut activity = progress.then(download::ActiveTransfer::begin);
     let mut response = request
         .send()
         .await
-        .map_err(describe_request_error)?;
+        .map_err(download::CommandError::request)?;
     let status = response.status();
     let total = response.content_length();
     if let Some(owner) = &mut activity { owner.progress(0, total); }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(describe_request_error)? {
+    while let Some(chunk) = response.chunk().await.map_err(download::CommandError::request)? {
         bytes.extend_from_slice(&chunk);
         if let Some(owner) = &mut activity { owner.progress(bytes.len() as u64, total); }
     }
     if !status.is_success() {
-        return Err(build_http_status_error(status, url, &bytes));
+        return Err(download::CommandError::http_status(build_http_status_error(status, url, &bytes)));
     }
-    parse_json_value_for_url(&bytes, url)
+    Ok(parse_json_value_for_url(&bytes, url)?)
 }
 
 fn build_scoped_request_context(
@@ -1473,95 +808,8 @@ async fn download_url_bytes(
     url: &str,
     cookie_header: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    download::get(client, url, cookie_header, || Ok(Vec::new()), |_, _| {})
+    download::get(client, url, cookie_header, || Ok(Vec::new()))
         .await.map_err(|error| error.message)
-}
-
-#[tauri::command]
-async fn prepare_bestdori_package(
-    app: tauri::AppHandle,
-    auth_state: tauri::State<'_, BestdoriAuthState>,
-    params: PrepareBestdoriPackageParams,
-) -> Result<PreparedBestdoriPackage, String> {
-    let namespace = normalize_namespace(&params.namespace, "namespace")?;
-    let package_key = normalize_rip_name(&params.package_key, "package_key")?;
-    let package_cache_key = match params.package_cache_key.as_deref() {
-        Some(value) => normalize_rip_name(value, "package_cache_key")?,
-        None => package_key.clone(),
-    };
-    let asset_base_url = normalize_url(&params.asset_base_url, "asset_base_url")?;
-    let manifest_url = params
-        .manifest_url
-        .as_deref()
-        .map(|value| normalize_url(value, "manifest_url"))
-        .transpose()?;
-    let required_filenames = normalize_optional_fallback_filenames(params.required_filenames)?;
-    let fallback_filenames = normalize_optional_fallback_filenames(params.fallback_filenames)?;
-
-    let root = resolve_bestdori_namespace_root(&app, &namespace)?;
-    let client = build_bestdori_http_client()?;
-    let cookie_header = get_bestdori_cookie_header(&auth_state)?;
-    let scope_id = format!("{namespace}:{package_cache_key}");
-    let scope_label = format!("{namespace}:{package_cache_key}");
-    let (package_dir, manifest_filenames) = ensure_bestdori_package_downloaded(
-        EnsureBestdoriPackageDownloadParams {
-            app: &app,
-            root: &root,
-            package_key: &package_cache_key,
-            manifest_key: &package_key,
-            asset_base_url: &asset_base_url,
-            manifest_url: manifest_url.as_deref(),
-            required_filenames,
-            fallback_filenames,
-            client: &client,
-            cookie_header: cookie_header.as_deref(),
-            operation_id: params.task_id.as_deref(),
-            scope_id: &scope_id,
-            scope_label: &scope_label,
-        },
-    )
-    .await?;
-
-    let package_files = build_package_file_map(&package_dir, &manifest_filenames, &package_cache_key)?;
-    Ok(PreparedBestdoriPackage { package_files })
-}
-
-#[tauri::command]
-fn read_bestdori_text_file(
-    app: tauri::AppHandle,
-    params: ReadBestdoriFileParams,
-) -> Result<String, String> {
-    let namespace = normalize_namespace(&params.namespace, "namespace")?;
-    let root = resolve_bestdori_namespace_root(&app, &namespace)?;
-    let target = PathBuf::from(&params.path);
-    let canonical_root = canonicalize_existing_path(&root)?;
-    let canonical_target = canonicalize_existing_path(&target)?;
-    if !is_path_within(&canonical_root, &canonical_target) {
-        return Err(format!(
-            "path is outside bestdori namespace directory: {namespace}"
-        ));
-    }
-    fs::read_to_string(canonical_target).map_err(|error| format!("read text file failed: {error}"))
-}
-
-#[tauri::command]
-fn read_bestdori_binary_file(
-    app: tauri::AppHandle,
-    params: ReadBestdoriFileParams,
-) -> Result<String, String> {
-    let namespace = normalize_namespace(&params.namespace, "namespace")?;
-    let root = resolve_bestdori_namespace_root(&app, &namespace)?;
-    let target = PathBuf::from(&params.path);
-    let canonical_root = canonicalize_existing_path(&root)?;
-    let canonical_target = canonicalize_existing_path(&target)?;
-    if !is_path_within(&canonical_root, &canonical_target) {
-        return Err(format!(
-            "path is outside bestdori namespace directory: {namespace}"
-        ));
-    }
-    let bytes =
-        fs::read(canonical_target).map_err(|error| format!("read binary file failed: {error}"))?;
-    Ok(encode_base64(bytes))
 }
 
 #[tauri::command]
@@ -1573,7 +821,7 @@ async fn bestdori_fetch_json(
 ) -> Result<serde_json::Value, download::CommandError> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
-    let bytes = download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()), |_, _| {},
+    let bytes = download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()),
         background.unwrap_or(false)).await?;
     parse_json_value_for_url(&bytes, &normalized_url).map_err(Into::into)
 }
@@ -1608,7 +856,9 @@ async fn bestdori_post_json(
     url: String,
     payload: serde_json::Value,
     host_scope: Option<String>,
-) -> Result<serde_json::Value, String> {
+    // Whether the response is a download the application shows progress for (the caller knows; the URL does not say).
+    progress: Option<bool>,
+) -> Result<serde_json::Value, download::CommandError> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
     let payload_bytes =
@@ -1618,14 +868,15 @@ async fn bestdori_post_json(
         .header(reqwest::header::CONTENT_TYPE, "application/json;charset=UTF-8")
         .body(payload_bytes);
     let request = with_optional_cookie_header(request, cookie_header.as_deref());
-    send_request_expect_json(request, &normalized_url).await
+    send_request_expect_json(request, &normalized_url, progress.unwrap_or(false)).await
 }
 
 #[tauri::command]
 async fn bestdori_post_multipart_file(
+    app: tauri::AppHandle,
     auth_state: tauri::State<'_, BestdoriAuthState>,
     params: BestdoriPostMultipartFileParams,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, download::CommandError> {
     let (normalized_url, client, cookie_header) = build_scoped_request_context(
         &auth_state,
         &params.url,
@@ -1639,23 +890,16 @@ async fn bestdori_post_multipart_file(
             form = form.text(normalized_key, value);
         }
     }
-    let files = params.files.unwrap_or_else(|| {
-        vec![BestdoriPostMultipartFileItem {
-            field_name: params.field_name,
-            file_name: params.file_name,
-            file_base64: params.file_base64,
-            mime_type: params.mime_type,
-        }]
-    });
+    let files = params.files;
     if files.is_empty() {
-        return Err("multipart files cannot be empty".to_string());
+        return Err("multipart files cannot be empty".to_string().into());
     }
     for file in files {
         let field_name = normalize_login_value(&file.field_name, "field_name")?;
         let file_name = normalize_login_value(&file.file_name, "file_name")?;
-        let file_bytes = decode_base64(&file.file_base64)?;
+        let file_bytes = sent_bytes(&app, file.file_base64.as_deref(), file.upload_token.as_deref())?;
         if file_bytes.is_empty() {
-            return Err("multipart file content cannot be empty".to_string());
+            return Err("multipart file content cannot be empty".to_string().into());
         }
 
         let mut file_part = reqwest::multipart::Part::bytes(file_bytes).file_name(file_name);
@@ -1668,7 +912,7 @@ async fn bestdori_post_multipart_file(
     }
 
     let request = with_optional_cookie_header(client.post(&normalized_url).multipart(form), cookie_header.as_deref());
-    send_request_expect_json(request, &normalized_url).await
+    send_request_expect_json(request, &normalized_url, false).await
 }
 
 #[tauri::command]
@@ -1677,12 +921,47 @@ async fn bestdori_fetch_binary(
     url: String,
     host_scope: Option<String>,
     background: Option<bool>,
-) -> Result<String, download::CommandError> {
+) -> Result<tauri::ipc::Response, download::CommandError> {
     let (normalized_url, client, cookie_header) =
         build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
-    let bytes = download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()), |_, _| {},
+    let bytes = download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()),
         background.unwrap_or(false)).await?;
-    Ok(encode_base64(bytes))
+    Ok(resource_manager::binary_response(bytes))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StagedDownloadResponse {
+    token: String,
+    byte_length: u64,
+}
+
+/// Downloads a file of a resource package straight into the resource store's transactions directory, so its
+/// bytes never pass through the webview. The install that follows names the returned token.
+#[tauri::command]
+async fn bestdori_fetch_to_resource_stage(
+    app: tauri::AppHandle,
+    auth_state: tauri::State<'_, BestdoriAuthState>,
+    url: String,
+    host_scope: Option<String>,
+    background: Option<bool>,
+) -> Result<StagedDownloadResponse, download::CommandError> {
+    let (normalized_url, client, cookie_header) =
+        build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
+    let (token, path) = resource_manager::begin_staged_download(&app)?;
+    // Each attempt truncates the file: an interrupted body never precedes the retried one.
+    let downloaded = download::get_in(&client, &normalized_url, cookie_header.as_deref(),
+        || fs::File::create(&path).map(std::io::BufWriter::new), background.unwrap_or(false)).await
+        .and_then(|writer| writer.into_inner().map(drop).map_err(|error| download::DownloadError::local(error.into_error())));
+    if let Err(error) = downloaded {
+        resource_manager::abandon_staged_download(&path);
+        return Err(error.into());
+    }
+    let byte_length = {
+        let (app, token) = (app.clone(), token.clone());
+        resource_manager::blocking(move || resource_manager::finish_staged_download(&app, &token, &path)).await?
+    };
+    Ok(StagedDownloadResponse { token, byte_length })
 }
 
 // Cancellation for background fetches, keyed by the caller's request id. Either side may
@@ -1708,18 +987,21 @@ async fn bestdori_fetch_binary_background(
     url: String,
     host_scope: Option<String>,
     request_id: String,
-) -> Result<Option<String>, download::CommandError> {
+) -> Result<tauri::ipc::Response, download::CommandError> {
     let cancel = background_fetch_cancel(&request_id);
     let outcome = async {
         let (normalized_url, client, cookie_header) =
             build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
-        let mut download = std::pin::pin!(download::get_untracked(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new())));
+        let mut download = std::pin::pin!(download::get_in(&client, &normalized_url, cookie_header.as_deref(), || Ok(Vec::new()), true));
         let mut cancelled = std::pin::pin!(cancel.notified());
         let bytes = std::future::poll_fn(|cx| {
             if std::future::Future::poll(cancelled.as_mut(), cx).is_ready() { return std::task::Poll::Ready(None); }
             std::future::Future::poll(download.as_mut(), cx).map(Some)
         }).await;
-        Ok::<_, download::CommandError>(match bytes { None => None, Some(bytes) => Some(encode_base64(bytes?)) })
+        Ok::<_, download::CommandError>(match bytes {
+            None => resource_manager::absent_binary_response(),
+            Some(bytes) => resource_manager::binary_response(bytes?),
+        })
     }.await;
     background_fetch_release(&request_id);
     outcome
@@ -1728,17 +1010,6 @@ async fn bestdori_fetch_binary_background(
 #[tauri::command]
 fn bestdori_cancel_background_fetch(request_id: String) {
     background_fetch_cancel(&request_id).notify_one();
-}
-
-#[tauri::command]
-async fn bestdori_probe_url(
-    auth_state: tauri::State<'_, BestdoriAuthState>,
-    url: String,
-    host_scope: Option<String>,
-) -> Result<bool, String> {
-    let (normalized_url, client, cookie_header) =
-        build_scoped_request_context(&auth_state, &url, "url", host_scope.as_deref())?;
-    download::probe(&client, &normalized_url, cookie_header.as_deref()).await
 }
 
 async fn request_bestdori_me(
@@ -1842,117 +1113,41 @@ fn bestdori_logout(
 }
 
 #[tauri::command]
-fn save_editor_chart_cache(
-    app: tauri::AppHandle,
-    payload: SaveEditorChartCachePayload,
-) -> Result<(), String> {
-    let SaveEditorChartCachePayload {
-        chart_json,
-        resource_refs,
-        cover,
-        audio,
-        mv,
-        cover_cleared,
-        audio_cleared,
-        mv_cleared,
-    } = payload;
+async fn save_editor_chart_cache(app: tauri::AppHandle, chart_json: String) -> Result<(), String> {
+    resource_manager::blocking(move || {
+        save_editor_chart_cache_blocking(app, chart_json)
+    }).await
+}
 
+fn save_editor_chart_cache_blocking(app: tauri::AppHandle, chart_json: String) -> Result<(), String> {
     let document = serde_json::from_str::<serde_json::Value>(&chart_json)
         .map_err(|error| format!("chart json invalid: {error}"))?;
-
-    let root = resolve_session_cache_root(&app)?;
-    let resources_root = resolve_chart_resources_root(&root)?;
-
-    let chart_path = root.join(CHART_CACHE_FILE_NAME);
-    let chart_backup_path = root.join(CHART_CACHE_BACKUP_FILE_NAME);
-    let chart_temp_path = root.join(CHART_CACHE_TEMP_FILE_NAME);
-    write_text_with_backup(
-        &chart_path,
-        &chart_backup_path,
-        &chart_temp_path,
-        &chart_json,
-    )?;
-
     // A project publishes chart and media references in this single atomic document.
-    if document.get("format").and_then(|v| v.as_str()) == Some("GarupaEditor.ChartProject") {
+    if document.get("format").and_then(|v| v.as_str()) != Some("GarupaEditor.ChartProject") {
+        return Err("chart cache accepts only a chart project document".to_string());
+    }
+    let root = resolve_session_cache_root(&app)?;
+    // The first autosave after a start republishes the restored project unchanged. Rewriting it would
+    // replace the backup, the previous revision, with a second copy of the current one.
+    if fs::read_to_string(root.join(CHART_CACHE_FILE_NAME)).is_ok_and(|current| current == chart_json) {
         return Ok(());
     }
-
-    let refs_path = resources_root.join(CHART_RESOURCE_REFS_META_NAME);
-    if let Some(resource_refs) = resource_refs {
-        if !resource_refs.is_object() {
-            return Err("chart resource refs must be an object".to_string());
-        }
-        let refs_text = serde_json::to_string(&resource_refs)
-            .map_err(|error| format!("serialize chart resource refs failed: {error}"))?;
-        write_text_with_backup(
-            &refs_path,
-            &resources_root.join(CHART_RESOURCE_REFS_BACKUP_NAME),
-            &resources_root.join(CHART_RESOURCE_REFS_TEMP_NAME),
-            &refs_text,
-        )?;
-        for legacy in [
-            LEGACY_V4_CHART_RESOURCE_REFS_META_NAME,
-            LEGACY_V4_CHART_RESOURCE_REFS_BACKUP_NAME,
-            LEGACY_CHART_RESOURCE_REFS_META_NAME,
-            LEGACY_CHART_RESOURCE_REFS_BACKUP_NAME,
-        ] {
-            remove_file_if_exists(&resources_root.join(legacy))?;
-        }
-    }
-
-    let meta_path = resources_root.join(CHART_RESOURCES_META_NAME);
-    let mut meta = read_chart_resources_meta(&meta_path)?;
-
-    let cover_path = resources_root.join(CHART_COVER_FILE_NAME);
-    if cover_cleared {
-        remove_file_if_exists(&cover_path)?;
-        meta.cover_mime_type = None;
-    } else if let Some(cover_payload) = cover {
-        write_decoded_base64_file(
-            &cover_path,
-            &cover_payload.base64_data,
-            "write chart cover cache failed",
-        )?;
-        meta.cover_mime_type = normalize_mime_type(cover_payload.mime_type);
-    }
-
-    let audio_path = resources_root.join(CHART_AUDIO_FILE_NAME);
-    if audio_cleared {
-        remove_file_if_exists(&audio_path)?;
-        meta.audio_mime_type = None;
-        meta.audio_file_name = None;
-    } else if let Some(audio_payload) = audio {
-        write_decoded_base64_file(
-            &audio_path,
-            &audio_payload.base64_data,
-            "write chart audio cache failed",
-        )?;
-        meta.audio_mime_type = normalize_mime_type(audio_payload.mime_type);
-        meta.audio_file_name = normalize_optional_file_name(audio_payload.file_name);
-    }
-
-    let mv_path = resources_root.join(CHART_MV_FILE_NAME);
-    if mv_cleared {
-        remove_file_if_exists(&mv_path)?;
-        meta.mv_mime_type = None;
-        meta.mv_file_name = None;
-    } else if let Some(mv_payload) = mv {
-        write_decoded_base64_file(
-            &mv_path,
-            &mv_payload.base64_data,
-            "write chart mv cache failed",
-        )?;
-        meta.mv_mime_type = normalize_mime_type(mv_payload.mime_type);
-        meta.mv_file_name = normalize_optional_file_name(mv_payload.file_name);
-    }
-
-    write_chart_resources_meta(&meta_path, &meta)?;
-    Ok(())
+    write_text_with_backup(
+        &root.join(CHART_CACHE_FILE_NAME),
+        &root.join(CHART_CACHE_BACKUP_FILE_NAME),
+        &root.join(CHART_CACHE_TEMP_FILE_NAME),
+        &chart_json,
+    )
 }
 
 #[tauri::command]
-fn load_editor_chart_cache(app: tauri::AppHandle) -> Result<Option<LoadedEditorChartCache>, String> {
+async fn load_editor_chart_cache(app: tauri::AppHandle) -> Result<Option<LoadedEditorChartCache>, String> {
+    resource_manager::blocking(move || {
+        load_editor_chart_cache_blocking(app)
+    }).await
+}
+
+fn load_editor_chart_cache_blocking(app: tauri::AppHandle) -> Result<Option<LoadedEditorChartCache>, String> {
     let root = resolve_session_cache_root(&app)?;
     let chart_path = root.join(CHART_CACHE_FILE_NAME);
     let chart_backup_path = root.join(CHART_CACHE_BACKUP_FILE_NAME);
@@ -2146,7 +1341,11 @@ fn logical_path_from_bestdori_url(value: &str, expected_server: &str) -> Option<
         return None;
     }
     let package_index = parts.len() - 2;
-    parts[package_index] = parts[package_index].strip_suffix("_rip")?.to_string();
+    // Same rule as the record migration (logical_path_from_bestdori_asset_url): a package without the
+    // suffix keeps its name, so a migrated reference still names the record migrated from the same media.
+    if let Some(package) = parts[package_index].strip_suffix("_rip") {
+        parts[package_index] = package.to_string();
+    }
     Some(parts.join("/"))
 }
 
@@ -2195,34 +1394,38 @@ fn load_editor_settings_cache(app: tauri::AppHandle) -> Result<Option<String>, S
     load_json_text_with_backup(&settings_path, &settings_backup_path)
 }
 
+/// 导出工程文件: writes the project archive from `manifest_json` and the media the resource store holds, so no
+/// media passes through the webview. On desktop the user picks the file, and the saved path (or null when
+/// cancelled) is returned; on mobile the archive goes to the share cache and its path is returned for the system
+/// "save as".
 #[tauri::command]
-async fn save_chart_project_via_dialog(request: tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
-    let bytes = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
-        _ => return Err("project export requires binary data".to_string()),
-    };
-    #[cfg(mobile)]
-    { let _ = bytes; Err("desktop file dialog is not available on mobile".to_string()) }
-    #[cfg(not(mobile))]
-    tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write;
-        if !bytes.starts_with(b"PK\x03\x04") { return Err("project archive is not a ZIP file".to_string()); }
-        let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor Project", &["gcp"])
-            .set_file_name("chart.gcp").save_file() else { return Ok(None); };
-        let path = ensure_extension(path, "gcp");
+async fn export_chart_project(
+    app: tauri::AppHandle,
+    file_name: String,
+    manifest_json: String,
+    media: Vec<resource_manager::ProjectArchiveMedia>,
+) -> Result<Option<String>, String> {
+    let file_name = ensure_extension(PathBuf::from(sanitize_share_file_name(&file_name, "chart")), "gcp")
+        .to_string_lossy().to_string();
+    resource_manager::blocking(move || {
+        #[cfg(not(mobile))]
+        let path = {
+            let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor Project", &["gcp"])
+                .set_file_name(&file_name).save_file() else { return Ok(None); };
+            ensure_extension(path, "gcp")
+        };
+        #[cfg(mobile)]
+        let path = resolve_share_cache_root(&app)?.join(&file_name);
         ensure_parent_directory(&path)?;
+        // Written beside the target and renamed over it: a failed export leaves an existing file as it was.
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
         let temp = path.with_extension(format!("gcp.{stamp}.tmp"));
-        let result = (|| -> Result<(), String> {
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
-            file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
-            drop(file);
-            fs::rename(&temp, &path).map_err(|e| e.to_string())
-        })();
+        let result = resource_manager::write_project_archive(&app, &temp, &manifest_json, &media)
+            .and_then(|()| fs::rename(&temp, &path).map_err(|error| format!("publish project archive failed: {error}")));
         if result.is_err() { let _ = fs::remove_file(&temp); }
         result?;
         Ok(Some(path.to_string_lossy().to_string()))
-    }).await.map_err(|e| e.to_string())?
+    }).await
 }
 
 #[tauri::command]
@@ -2309,14 +1512,22 @@ fn share_file(app: tauri::AppHandle, params: ShareFileParams) -> Result<Prepared
     let file_name = sanitize_share_file_name(&params.file_name, "shared-file.bin");
     let mime_type = normalize_mime_type(Some(params.mime_type))
         .unwrap_or_else(|| "application/octet-stream".to_string());
-    let bytes = decode_base64(&params.base64_data)?;
-    if bytes.is_empty() {
-        return Err("shared file data is empty".to_string());
-    }
     let root = resolve_share_cache_root(&app)?;
     let path = root.join(&file_name);
     ensure_parent_directory(&path)?;
-    fs::write(&path, bytes).map_err(|error| format!("write shared file failed: {error}"))?;
+    if let (None, Some(token)) = (&params.base64_data, &params.upload_token) {
+        move_uploaded_file(&app, token, &path)?;
+        if fs::metadata(&path).map(|metadata| metadata.len()).unwrap_or(0) == 0 {
+            let _ = fs::remove_file(&path);
+            return Err("shared file data is empty".to_string());
+        }
+    } else {
+        let bytes = sent_bytes(&app, params.base64_data.as_deref(), params.upload_token.as_deref())?;
+        if bytes.is_empty() {
+            return Err("shared file data is empty".to_string());
+        }
+        fs::write(&path, bytes).map_err(|error| format!("write shared file failed: {error}"))?;
+    }
     Ok(PreparedShareFile {
         path: path.to_string_lossy().to_string(),
         file_name,
@@ -2331,6 +1542,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(BestdoriAuthState::default())
         .manage(ApplicationResourceState::default())
+        .register_asynchronous_uri_scheme_protocol(resource_manager::SNAPSHOT_FILE_SCHEME, resource_manager::snapshot_file_protocol)
         .setup(|app| {
             let app_handle = app.handle().clone();
             if let Err(error) = app_handle.plugin(application_log::plugin()) {
@@ -2338,6 +1550,7 @@ pub fn run() {
             }
             application_log::initialize(&app_handle);
             download::initialize(app_handle.clone());
+            if let Ok(directory) = resolve_app_storage_root(&app_handle) { system_proxy::initialize(&directory); }
             let state = app_handle.state::<BestdoriAuthState>();
             if let Err(error) = restore_bestdori_auth_state(&app_handle, state.inner()) {
                 application_log::record("warn", "auth.restore.failed", serde_json::json!({"error": error}));
@@ -2359,38 +1572,44 @@ pub fn run() {
             notgarupa_upload::notgarupa_upload_level,
             bestdori_fetch_binary,
             bestdori_fetch_binary_background,
+            bestdori_fetch_to_resource_stage,
             bestdori_cancel_background_fetch,
-            bestdori_probe_url,
-            prepare_bestdori_package,
-            read_bestdori_text_file,
-            read_bestdori_binary_file,
             save_editor_chart_cache,
             load_editor_chart_cache,
             save_editor_settings_cache,
             load_editor_settings_cache,
             save_chart_json_via_dialog,
-            save_chart_project_via_dialog,
+            export_chart_project,
             save_chart_png_via_dialog,
             share_file,
+            discard_uploaded_files,
             resource_initialize,
             resource_read_skin_thumbnail,
             resource_write_skin_thumbnail,
+            resource_write_skin_thumbnail_bytes,
             resource_list_records,
             resource_read_record,
             resource_load_catalog_snapshot,
             resource_commit_catalog_snapshot,
             resource_install_builtin_package,
+            resource_install_builtin_assets,
+            resource_import_staged_workspace_media,
             resource_install_network_package,
             resource_install_display_image,
+            resource_install_display_image_bytes,
+            resource_discard_staged_downloads,
             resource_begin_workspace_media_import,
+            resource_append_workspace_media_bytes,
             resource_append_workspace_media_chunk,
             resource_commit_workspace_media_import,
             resource_reconcile_workspace_media,
             resource_finalize_legacy_media_migration,
             resource_abort_workspace_media_import,
+            resource_adopt_workspace_media_upload,
             resource_create_snapshot,
             resource_open_snapshot,
             resource_read_snapshot_file,
+            resource_inspect_snapshot_movie,
             resource_release_snapshot,
             resource_verify,
             resource_remove,

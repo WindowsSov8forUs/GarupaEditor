@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { noteLaneSpanStart, type ChartNote } from "../../chartCore";
+import { isDirectionalNoteType, noteLaneSpanStart, type ChartNote } from "../../chartCore";
 import { slideSegmentId, slideSegmentRanges } from "../slideSegments";
 
 type RenderTimingSegment = {
@@ -72,14 +72,6 @@ type RenderNoteSpriteItem = {
   spanLanes: number;
 };
 
-function normalizeCoord(value: number): number {
-  return value;
-}
-
-function isDirectionalType(type: ChartNote["type"]): boolean {
-  return type === "directional_flick_left" || type === "directional_flick_right";
-}
-
 /**
  * The sync lines between notes at the same beat, placed by `beatToY` (or `getNoteDisplayY`) and `laneToColumn`.
  * The hook below keeps it memoized; the static preview calls it with its own (seconds) axis.
@@ -114,14 +106,14 @@ export function buildSimultaneousSegments(params: any): RenderSimultaneousSegmen
       const startLane = noteLaneSpanStart(note.type, placement.lane, spanLanes);
       const endLane = startLane + spanLanes - 1;
       // A note's sync line ends at its centre; a Directional's at the centre of its lane nearest the other note.
-      const directional = isDirectionalType(note.type);
-      const centerX = normalizeCoord((laneToColumn(startLane) + spanLanes / 2) * LANE_WIDTH);
-      const leftX = directional ? normalizeCoord((laneToColumn(startLane) + 0.5) * LANE_WIDTH) : centerX;
-      const rightX = directional ? normalizeCoord((laneToColumn(endLane) + 0.5) * LANE_WIDTH) : centerX;
+      const directional = isDirectionalNoteType(note.type);
+      const centerX = (laneToColumn(startLane) + spanLanes / 2) * LANE_WIDTH;
+      const leftX = directional ? ((laneToColumn(startLane) + 0.5) * LANE_WIDTH) : centerX;
+      const rightX = directional ? ((laneToColumn(endLane) + 0.5) * LANE_WIDTH) : centerX;
       return {
         id: note.id,
         beat: placement.beat,
-        y: normalizeCoord(getNoteDisplayY?.(note, placement.beat) ?? beatToY(placement.beat)),
+        y: getNoteDisplayY?.(note, placement.beat) ?? beatToY(placement.beat),
         timingGroup: timingGroupOfNote?.(note) as string | undefined,
         sortLane: startLane,
         leftX,
@@ -170,16 +162,16 @@ export function buildSimultaneousSegments(params: any): RenderSimultaneousSegmen
         // As the original (the default skins' sync edge margin is 0): centre to centre, under the notes.
         const fromX = left.rightX;
         const toX = right.leftX;
-        const width = normalizeCoord(toX - fromX);
+        const width = toX - fromX;
         if (!Number.isFinite(width) || width <= 1e-6) {
           continue;
         }
         segments.push({
           key: `${beat.toFixed(6)}:${left.id}->${right.id}`,
           beat,
-          y: normalizeCoord(left.y),
+          y: left.y,
           timingGroup: left.timingGroup,
-          toY: normalizeCoord(right.y),
+          toY: right.y,
           toTimingGroup: right.timingGroup,
           fromX,
           toX,
@@ -229,7 +221,7 @@ export function buildConnectionSegments(params: any): RenderConnectionSegment[] 
     }
     const chainNodeAnchors = chainNotes.map((note: ChartNote) => {
       const placement = getRenderedNotePlacement(note);
-      const spanLanes = isDirectionalType(note.type)
+      const spanLanes = isDirectionalNoteType(note.type)
         ? 1
         : Math.max(1, getNoteSpanLanes(note));
       const incomingAnchorLane = getSlideAnchorLane(
@@ -241,11 +233,11 @@ export function buildConnectionSegments(params: any): RenderConnectionSegment[] 
         "outgoing",
       );
       return {
-        incomingX: normalizeCoord((laneToColumn(incomingAnchorLane) + 0.5) * LANE_WIDTH),
-        outgoingX: normalizeCoord((laneToColumn(outgoingAnchorLane) + 0.5) * LANE_WIDTH),
-        y: normalizeCoord(getNoteDisplayY?.(note, placement.beat) ?? beatToY(placement.beat)),
+        incomingX: (laneToColumn(incomingAnchorLane) + 0.5) * LANE_WIDTH,
+        outgoingX: (laneToColumn(outgoingAnchorLane) + 0.5) * LANE_WIDTH,
+        y: getNoteDisplayY?.(note, placement.beat) ?? beatToY(placement.beat),
         spanLanes,
-        directional: isDirectionalType(note.type),
+        directional: isDirectionalNoteType(note.type),
       };
     });
 
@@ -263,13 +255,13 @@ export function buildConnectionSegments(params: any): RenderConnectionSegment[] 
       const fromY = fromAnchor.y;
       const toX = isLong ? fromX : toAnchor.incomingX;
       const toY = toAnchor.y;
-      const deltaX = normalizeCoord(toX - fromX);
-      const deltaY = normalizeCoord(toY - fromY);
+      const deltaX = toX - fromX;
+      const deltaY = toY - fromY;
       if (!Number.isFinite(deltaY) || Math.abs(deltaY) <= 1e-6) {
         continue;
       }
-      const minY = normalizeCoord(Math.min(fromY, toY));
-      const maxY = normalizeCoord(Math.max(fromY, toY));
+      const minY = Math.min(fromY, toY);
+      const maxY = Math.max(fromY, toY);
       const segmentId = slideSegmentIdByIndex.get(index) ?? slideSegmentId(chain.id, { start: index, end: index + 1 });
       segments.push({
         chainId: chain.id,

@@ -4,6 +4,7 @@ import { DownloadFailure } from "./downloadError";
 import { downloadActivity } from "./downloadActivity";
 
 const ATTEMPTS = 3;
+const IDLE_TIMEOUT_MS = 45_000;
 const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
 /** Browser GET transport. Read the complete body inside the attempt so a broken
@@ -21,7 +22,9 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       activity?.progress(0, null);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45_000);
+      // An idle limit, not a total one: a large file on a slow link keeps going while bytes keep arriving.
+      let timer = setTimeout(() => controller.abort(), IDLE_TIMEOUT_MS);
+      const received = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), IDLE_TIMEOUT_MS); };
       let retryable: boolean | undefined;
       let delay = 1000 * 2 ** (attempt - 1);
       let status: number | undefined;
@@ -38,7 +41,8 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
           await response.body?.cancel();
           throw new Error(`download http status ${response.status}`);
         }
-        const bytes = await readDownloadBody(response, activity);
+        received();
+        const bytes = await readDownloadBody(response, activity, received);
         if (attempt > 1) appLog("info", "download.recovered", { url, attempt, attempts });
         return bytes;
       } catch (error) {
@@ -48,9 +52,11 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
           appLog("error", "download.failed", { url, attempt, attempts, error });
           const summary = status !== undefined ? `资源服务器返回 HTTP ${status}`
             : controller.signal.aborted ? "网络连接或读取超时" : "资源请求失败或传输中断";
+          // A fetch that fails without an answer names no reason: it is counted as no connection.
           throw Object.assign(new DownloadFailure(
             `${error instanceof Error ? error.message : String(error)} at ${endpoint}; attempts=${attempt}/${attempts}`,
             `${summary}（已尝试 ${attempt} 次）${delay > 30_000 ? "，服务器要求稍后重试" : ""}`,
+            status !== undefined ? "http-status" : controller.signal.aborted ? "timeout" : "connection",
           ), { cause: error });
         }
         appLog("warn", "download.retry", { url, attempt, attempts, delayMs: delay, error });
@@ -63,25 +69,27 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
   } finally { activity?.finish(); }
 }
 
-export async function readDownloadBody(response: Response, activity?: ReturnType<typeof downloadActivity.begin>): Promise<ArrayBuffer> {
+export async function readDownloadBody(response: Response, activity?: ReturnType<typeof downloadActivity.begin>,
+  received?: () => void): Promise<ArrayBuffer> {
   const length = Number(response.headers.get("Content-Length"));
   const encoding = response.headers.get("Content-Encoding");
   // Browsers expose decoded bytes; an encoded Content-Length is not their denominator.
   const total = (!encoding || encoding === "identity") && Number.isFinite(length) && length > 0 ? length : null;
   activity?.progress(0, total);
-  if (!response.body || !activity) return response.arrayBuffer();
+  if (!response.body || (!activity && !received)) return response.arrayBuffer();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
-  let received = 0;
+  let count = 0;
   try {
     while (true) {
       const chunk = await reader.read();
       if (chunk.done) break;
-      chunks.push(chunk.value); received += chunk.value.byteLength;
-      activity.progress(received, total);
+      chunks.push(chunk.value); count += chunk.value.byteLength;
+      activity?.progress(count, total);
+      received?.();
     }
   } finally { reader.releaseLock(); }
-  const joined = new Uint8Array(received);
+  const joined = new Uint8Array(count);
   let offset = 0;
   for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.length; }
   return joined.buffer;

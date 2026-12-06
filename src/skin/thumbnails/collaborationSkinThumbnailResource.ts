@@ -1,3 +1,5 @@
+import { resourceFailureAsError } from "../../resources/contracts";
+import { lowerBasename } from "../lowerBasename";
 import { startOperation } from "../../logging/applicationLogger";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { originalSkinResourceRef } from "../../resources/originalSkinResourceRef";
@@ -6,7 +8,6 @@ import { generateCollaborationSkinThumbnail } from "./generateCollaborationSkinT
 
 type Skin = { readonly notesBundleName: string | null; readonly laneBundleName: string | null };
 const pending = new WeakMap<ApplicationResourceManager, Map<string, Promise<Blob>>>();
-const basename = (path: string) => path.replace(/\\/g, "/").split("/").pop()!.toLowerCase();
 
 export function collaborationThumbnailSources(skin: Skin) {
   const noteName = skin.notesBundleName ?? "skin00", fieldName = skin.laneBundleName ?? "skin00";
@@ -32,19 +33,19 @@ export function loadCollaborationSkinThumbnail(manager: ApplicationResourceManag
 
 async function load(manager: ApplicationResourceManager, source: ReturnType<typeof collaborationThumbnailSources>): Promise<Blob> {
   const snapshot = await manager.createSnapshotFromRefs(source.refs);
-  if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+  if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
   const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-  if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+  if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
   const lease = acquired.value, temporaryUrls: string[] = [];
   try {
     // Bump this version whenever the composition or representative Sprite changes.
     const key = JSON.stringify([source.isolateFieldBody ? "collaboration-v7-canvas-gbp-body-2" : "collaboration-v7-canvas-1", source.refs.note.id, lease.revisions.note,
       source.refs.field.id, lease.revisions.field]);
     const cached = await manager.readSkinThumbnail(key);
-    if (cached.status === "rejected") throw new Error(cached.failure.boundary);
+    if (cached.status === "rejected") throw resourceFailureAsError(cached.failure);
     if (cached.value) return new Blob([new Uint8Array(cached.value)], { type: "image/png" });
     const readFieldImage = async (name: string) => {
-      const file = lease.listFiles("field").find(file => basename(file.logicalPath) === name);
+      const file = lease.listFiles("field").find(file => lowerBasename(file.logicalPath) === name);
       if (!file) throw new Error(`Missing field texture: ${name}`);
       return new Blob([new Uint8Array(await lease.readBytes("field", file.logicalPath))], { type: "image/png" });
     };
@@ -60,7 +61,7 @@ async function load(manager: ApplicationResourceManager, source: ReturnType<type
       const blob = await generateCollaborationSkinThumbnail({ note, isolateFieldBody: source.isolateFieldBody,
         field: await readFieldImage("bg_line_rhythm.png"), judge: await readFieldImage("game_play_line.png") });
       const written = await manager.writeSkinThumbnail(key, new Uint8Array(await blob.arrayBuffer()));
-      if (written.status === "rejected") { finish(written.failure); throw new Error(written.failure.boundary); }
+      if (written.status === "rejected") { finish(written.failure); throw resourceFailureAsError(written.failure); }
       finish();
       return blob;
     } catch (error) { finish(error); throw error; }

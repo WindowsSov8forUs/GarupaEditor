@@ -322,6 +322,7 @@ export async function registerSimulatorBuiltinResources(
           mediaType: definedFile.mediaType,
           integrity: Object.freeze({ byteLength: manifest.byteLength, sha256: manifest.sha256 }),
           loadBytes: () => fetchBuiltinBytes(definedFile.url),
+          sourceUrl: definedFile.url,
         });
       }),
     });
@@ -339,10 +340,6 @@ export function simulatorBuiltinResourceRef(logicalResource: string): ResourceRe
         "resources.builtin.simulator-logical-resource-unregistered",
         `模拟器内置资源目录未定义：${logicalResource}`,
       );
-}
-
-export function listSimulatorBuiltinDefinitionsForTesting(): readonly SimulatorBuiltinResourceDefinition[] {
-  return DEFINITIONS;
 }
 
 function resource(

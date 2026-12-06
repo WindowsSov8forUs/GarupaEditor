@@ -1,3 +1,5 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useEffect, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -9,7 +11,7 @@ import { originalPreviewParticleSelection, prepareOriginalPreviewParticlePack,
   type OriginalPreviewParticleLease, type OriginalPreviewParticlePack } from "../simulator/public/previewParticles";
 
 export function useOriginalPreviewParticleResources(settings: SimulatorOriginalSkinSettings,
-  onError?: (message: string) => void): OriginalPreviewParticlePack | null {
+  onError?: (message: string, unreachable?: boolean) => void): OriginalPreviewParticlePack | null {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
   const selection = originalPreviewParticleSelection(settings), latest = useRef(selection); latest.current = selection;
   const [result, setResult] = useState<{ key: string; pack: OriginalPreviewParticlePack } | null>(null);
@@ -27,20 +29,20 @@ export function useOriginalPreviewParticleResources(settings: SimulatorOriginalS
         const ref = item.logicalResource.startsWith("portable/")
           ? simulatorBuiltinResourceRef(item.logicalResource)
           : originalSkinResourceRef(item.logicalResource);
-        if (ref.status !== "accepted") throw new Error(ref.failure.boundary);
+        if (ref.status !== "accepted") throw resourceFailureAsError(ref.failure);
         refs[item.logicalResource] = ref.value;
       }
       const catalog = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
-      if (catalog.status !== "accepted") throw new Error(catalog.failure.boundary);
+      if (catalog.status !== "accepted") throw resourceFailureAsError(catalog.failure);
       if (!active) return;
       const acquired = await new ApplicationSimulatorResourceCapability(manager, refs).acquire(requirements);
-      if (acquired.status !== "accepted") throw new Error(acquired.failure.boundary);
+      if (acquired.status !== "accepted") throw resourceFailureAsError(acquired.failure);
       lease = acquired.value;
       if (!active) return;
       const pack = await prepareOriginalPreviewParticlePack(lease, recipe);
       if (active) setResult({ key, pack });
     })().catch(error => {
-      if (active) report.current?.(error instanceof Error ? error.message : String(error));
+      if (active) report.current?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { OriginalPrefabModel, ORIGINAL_PREFABS, type OriginalPrefab } from "./originalPrefabModel";
+import { OriginalPrefabModel, ORIGINAL_PREFABS } from "./originalPrefabModel";
 import { OriginalPrefabView } from "./OriginalPrefabView";
 
 // The live settings page's LaneFitCheckBox (StarUICheckBox 519): the 48×48 icon_checkbox with its check icon,
@@ -8,10 +8,7 @@ const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
 const CHECKBOX_ID = 519;
 const checkbox = source.components.get(CHECKBOX_ID)!;
 const rootId = checkbox.node;
-const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, rootId))
-  .map(node => node.id === rootId ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const prefab: OriginalPrefab = { resource: source.prefab.resource, nodes,
-  components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+const prefab = source.subtree(rootId);
 const local = new OriginalPrefabModel(prefab);
 const box = local.rect(prefab.components.find(component => component.node === rootId && component.kind === "UISprite")!);
 const LABEL_ID = 619;

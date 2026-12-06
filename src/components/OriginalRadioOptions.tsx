@@ -9,10 +9,7 @@ const source = new OriginalPrefabModel(profile.content as unknown as OriginalPre
 const MANAGER_ID = 121;
 const manager = source.components.get(MANAGER_ID)!;
 const rootId = manager.node;
-const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, rootId))
-  .map(node => node.id === rootId ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const prefab: OriginalPrefab = { resource: source.prefab.resource, nodes,
-  components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+const prefab = source.subtree(rootId), nodes = prefab.nodes;
 const local = new OriginalPrefabModel(prefab);
 const startNode = nodes.find(node => node.transformId === originalRef(manager.data.startPosTransform))!;
 const start = local.transform(startNode.id);

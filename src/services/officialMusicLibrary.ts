@@ -17,7 +17,7 @@ import { createResourceRef, resourceAccepted, resourceRejected, type NetworkReso
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
-import { userFacingErrorMessage } from "./downloadError";
+import { isNetworkUnreachable, networkFailureKind, userFacingErrorMessage, withCommonCause } from "./downloadError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
 export type OfficialDifficulty = typeof OFFICIAL_DIFFICULTIES[number];
@@ -48,6 +48,8 @@ export interface OfficialLibrary {
   /** Each jacket and preview slot's sources, in preference order: downloaded when first read (readOfficialMedia). */
   media: ReadonlyMap<string, readonly NetworkResourceDescriptor[]>;
   error: string; mediaFailures: readonly string[];
+  /** Whether `error` is the network or a server not being reached. */
+  unreachable?: boolean;
 }
 const owner = "official-music";
 /**
@@ -143,7 +145,8 @@ function cachedSourceMedia(metadata: LibraryMetadata | undefined): OfficialSourc
   return result;
 }
 function accepted<T>(result: ResourceResult<T>): T {
-  if (result.status === "rejected") throw new Error(`${result.failure.capability}: ${result.failure.boundary}`);
+  // The failure goes with the error: what kind of failure it was outlives the rewording.
+  if (result.status === "rejected") throw Object.assign(new Error(`${result.failure.capability}: ${result.failure.boundary}`), { failure: result.failure });
   return result.value;
 }
 function descriptor(path: string, url: string, kind: "json" | "image" | "audio", server: BestdoriSongServerName = "jp"): NetworkResourceDescriptor {
@@ -241,7 +244,7 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
   let pending = mediaReads.get(slot);
   if (!pending) {
     pending = (async () => {
-      const attempts: string[] = [];
+      const attempts: string[] = [], failures: unknown[] = [];
       for (const resource of candidates) {
         try {
           accepted(manager.registerNetworkResource(resource));
@@ -252,10 +255,11 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
           finally { await lease.release(); }
         } catch (failure) {
           attempts.push(`${resource.source.server}: ${userFacingErrorMessage(failure)}`);
+          failures.push(failure);
         }
       }
       appLog("warn", "official.media-unavailable", { slot, attempts });
-      throw new Error(`官方资源下载失败：${attempts.join("；")}`);
+      throw withCommonCause(new Error(`官方资源下载失败：${attempts.join("；")}`), failures);
     })().finally(() => mediaReads.delete(slot));
     mediaReads.set(slot, pending);
   }
@@ -316,7 +320,8 @@ export function ensureOfficialMusicLibrary(
   emitLibraryChanged();
   const run = initialize(manager, progress, { cacheOnly: false, forceRefresh: options.force === true }).catch((error): Initialized => {
     appLog("error", "official.startup-failed", { error });
-    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingErrorMessage(error), mediaFailures: [] } };
+    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingErrorMessage(error), mediaFailures: [],
+      unreachable: isNetworkUnreachable(error) } };
   }).then(async ({ library: result, revalidate }) => {
     library = result;
     libraryState = result.songs.length > 0 ? (revalidate ? "cached" : "ready") : result.error ? "error" : "ready";
@@ -328,9 +333,6 @@ export function ensureOfficialMusicLibrary(
   });
   pending = run;
   return run;
-}
-export function bootstrapOfficialMusic(manager: ApplicationResourceManager, progress: (ratio: number) => void = () => {}) {
-  return ensureOfficialMusicLibrary(manager, { progress });
 }
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
@@ -352,6 +354,13 @@ function useCatalogProvider(manager: ApplicationResourceManager, provider: Resou
     install: descriptor => slot.current.install(descriptor),
   }));
 }
+/**
+ * The metadata the catalog install last produced. The manager's one provider slot serves every startup attempt, so
+ * an attempt's refresh may be answered by a later attempt's install; it reads the result here, not from its own
+ * closure, which that install never writes.
+ */
+let lastMetadataInstall: { readonly seq: number; readonly metadata: LibraryMetadata | undefined; readonly failure: string } =
+  { seq: 0, metadata: undefined, failure: "" };
 async function initialize(
   manager: ApplicationResourceManager,
   progress: (ratio: number) => void,
@@ -359,8 +368,6 @@ async function initialize(
 ): Promise<Initialized> {
   let previous: LibraryMetadata | undefined;
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
-  let metadata: LibraryMetadata | undefined;
-  let refreshFailure = "";
   const provider: ResourceCatalogProvider = {
     provider: owner,
     refresh: async () => resourceRejected("catalog-unavailable", "official.startup-only", "Official metadata refresh is owned by startup."),
@@ -368,6 +375,9 @@ async function initialize(
       ? resourceAccepted(undefined) : resourceRejected("invalid-resource-request", "official.incomplete-cache", "Expected one payload."),
     install: async resource => {
       let mediaScan: Promise<OfficialSourceMedia> | undefined;
+      let metadata: LibraryMetadata | undefined;
+      let refreshFailure = "";
+      const publish = () => { lastMetadataInstall = { seq: lastMetadataInstall.seq + 1, metadata, failure: refreshFailure }; };
       try {
         let bytes: Uint8Array, mediaType: string;
         if (resource.ref.id === metadataDescriptor.ref.id) {
@@ -381,12 +391,13 @@ async function initialize(
           // failed metadata cannot leave a second scan running in the background.
           // A server whose master does not download keeps its stored one, or is left out (its own songs missing this
           // run); the library fails only when no server has one.
-          const masterFailures: string[] = [];
+          const masterFailures: string[] = [], masterFailureCauses: unknown[] = [];
           const masterRequests = Promise.all(OFFICIAL_SERVER_ORDER.map(async server => {
             const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
             try { return [server, await counted(refreshOfficialMaster(stored, server))] as const; }
             catch (failure) {
               masterFailures.push(`${server} 主表下载失败：${userFacingErrorMessage(failure)}`);
+              masterFailureCauses.push(failure);
               appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
               return [server, stored] as const;
             }
@@ -409,7 +420,7 @@ async function initialize(
           const index = indexSource.value, bands = structuredClone(bandsSource.value);
           const { cn } = masters;
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
-          if (!base) throw new Error(`没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）${masterFailures.length ? `：${masterFailures.join("；")}` : ""}`);
+          if (!base) throw withCommonCause(new Error(`没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）${masterFailures.length ? `：${masterFailures.join("；")}` : ""}`), masterFailureCauses);
           if (masterFailures.length) refreshFailure = masterFailures.join("；");
           const capturedAt = Date.now();
           const merged = mergeOfficialMusic(masters, capturedAt);
@@ -470,6 +481,7 @@ async function initialize(
           const jacketUrls = Object.fromEntries(Object.entries(sourceMedia.jackets).map(([key, values]) => [key, values[0]!.url]));
           metadata = { version: 2, official, masters, indexEtag: indexSource.etag,
             bandsSource: { etag: bandsSource.etag, value: bandsSource.value }, songServers: merged.songServers, difficultyServers: merged.difficultyServers, index, songs, bands, previewUrls, jacketUrls, sourceMedia, capturedAt };
+          publish();
           bytes = new TextEncoder().encode(JSON.stringify(metadata)); mediaType = "application/json";
         } else {
           const blob = await fetchBestdoriFileBlob(resource.source.assetBaseUrl,
@@ -488,13 +500,14 @@ async function initialize(
           try {
             const sourceMedia = await (mediaScan ?? fetchOfficialSourceMedia(cachedSourceMedia(previous)));
             metadata = { ...previous, sourceMedia };
+            publish();
             return resourceAccepted({ descriptor: resource, files: [{ logicalPath: "payload", mediaType: "application/json",
               bytes: new TextEncoder().encode(JSON.stringify(metadata)) }] });
           } catch (repairError) {
             appLog("warn", "official.media-catalog-repair-failed", { error: repairError });
           }
         }
-        return resourceRejected("catalog-unavailable", "official.download-failed", String(error));
+        return resourceRejected("catalog-unavailable", "official.download-failed", String(error), undefined, networkFailureKind(error));
       }
     },
   };
@@ -513,15 +526,16 @@ async function initialize(
     } catch (error) { appLog("warn", "official.catalog-cache-invalid", { error }); }
   }
   /** One network revalidation through the provider; offline falls back to the cache it started from. */
-  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string }> => {
-    metadata = undefined; refreshFailure = "";
+  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string; unreachable?: boolean }> => {
+    const before = lastMetadataInstall.seq;
     try {
       accepted(await manager.ensureAvailable(metadataDescriptor.ref, { refresh: true }));
-      return { metadata, error: refreshFailure };
+      const installed = lastMetadataInstall;
+      return installed.seq === before ? { metadata: undefined, error: "" } : { metadata: installed.metadata, error: installed.failure };
     } catch (failure) {
       const error = String(failure);
       appLog("warn", "official.catalog-offline", { error });
-      return { metadata: previous, error };
+      return { metadata: previous, error, unreachable: isNetworkUnreachable(failure) };
     }
   };
   if (options.cacheOnly && !previous) {
@@ -552,22 +566,28 @@ async function initialize(
     }) };
   }
   const refreshed = await refresh();
-  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress) };
+  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress, refreshed.unreachable) };
 }
 
 /** Songs, media bindings and the limited skin list built from one library metadata. */
 async function buildLibrary(manager: ApplicationResourceManager, metadata: LibraryMetadata | undefined, error: string,
-  progress: (ratio: number) => void): Promise<OfficialLibrary> {
+  progress: (ratio: number) => void, unreachable = false): Promise<OfficialLibrary> {
   // The limited skin list is read from the same masters the library carries, online or from the cache.
   setOfficialLimitedSkins(limitedSkinsFromMasters(metadata?.masters ?? {}));
   mediaManager = manager;
-  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [] };
+  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [], unreachable };
   for (const failure of metadata.sourceMedia?.failures ?? []) {
     appLog("warn", "official.media-catalog-incomplete", { failure });
   }
   const songs: OfficialSong[] = [];
   const startupTime = Date.now();
   const masterSongs = new Map(metadata.official.master.masterMusicList.entries.map(song => [song.musicId, song]));
+  const specialNoteDifficulties = new Map<number, string[]>();
+  for (const diff of metadata.official.master.masterMusicDifficultyList.entries) {
+    if (!diff.enableSpecialNotes) continue;
+    const list = specialNoteDifficulties.get(diff.musicId);
+    if (list) list.push(diff.difficulty); else specialNoteDifficulties.set(diff.musicId, [diff.difficulty]);
+  }
   const resources = new Map<string, { candidates: NetworkResourceDescriptor[]; slot: string }>();
   const missingJackets: string[] = [];
   for (const [id, info] of Object.entries(metadata.songs)) {
@@ -602,8 +622,8 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
         const video = metadata!.official.master.masterMusicVideo3dMap.entries[String(videoId)];
         return !!video && inPeriod(video.startAt, video.endAt, startupTime);
       }),
-      specialNotes: metadata.official.master.masterMusicDifficultyList.entries.filter(diff => diff.musicId === Number(id) && diff.enableSpecialNotes)
-        .map(diff => diff.difficulty.toUpperCase() as OfficialDifficulty).filter(diff => available.includes(diff)),
+      specialNotes: (specialNoteDifficulties.get(Number(id)) ?? [])
+        .map(difficulty => difficulty.toUpperCase() as OfficialDifficulty).filter(diff => available.includes(diff)),
       artist: officialText(metadata.bands[String(info.bandId)]?.bandName), available, jacketSlot, previewSlot });
   }
   // Jackets and previews are fetched when a page first shows or plays them, not at startup: all of them (some

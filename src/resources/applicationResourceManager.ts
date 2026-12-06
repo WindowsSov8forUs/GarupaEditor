@@ -1,3 +1,4 @@
+import type { DownloadFailureKind } from "../services/downloadError";
 import { detectUserMediaType, hasCompatibleUserMediaMagic, normalizeMediaType } from "./userMediaFormat";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import type {
@@ -18,6 +19,7 @@ import {
   type ObservedIntegrity,
   type ResourceCatalogSnapshot,
   type ResourceConsumerLease,
+  type StoredMovieFile,
   type ResourceDescriptor,
   type ResourceFileRecord,
   type ResourceLeaseFile,
@@ -47,6 +49,8 @@ export interface BuiltinResourceRegistrationFile {
   readonly integrity?: ObservedIntegrity;
   readonly bytes?: Uint8Array;
   readonly loadBytes?: () => Promise<Uint8Array>;
+  /** The address the application build serves this file at, where it has one. */
+  readonly sourceUrl?: string;
 }
 
 export interface BuiltinResourceRegistration {
@@ -250,6 +254,22 @@ export class ApplicationResourceManager {
   }
 
   private async installBuiltin(builtin: RegisteredBuiltinResource): Promise<ResourceResult<ResourceDescriptor>> {
+    // Where the backend can read the application's own payload, it installs the files from there, checked
+    // against the integrity registered for them; the page neither fetches nor sends them. A backend that
+    // cannot (a development server serves the payload, not the application) leaves it to the path below.
+    const assets = builtin.descriptor.files.map(record => {
+      const owner = builtin.filesByPath.get(record.logicalPath);
+      const assetPath = owner?.sourceUrl == null ? null : applicationAssetPath(owner.sourceUrl);
+      return assetPath === null ? null
+        : Object.freeze({ logicalPath: record.logicalPath, mediaType: record.mediaType, integrity: record.integrity, assetPath });
+    });
+    if (this.backend.installBuiltinResourceFromAssets !== undefined && assets.every(file => file !== null)) {
+      const committed = await this.backend.installBuiltinResourceFromAssets({ descriptor: builtin.descriptor, files: assets });
+      if (committed.status === "accepted") {
+        this.installed.set(builtin.descriptor.ref.id, committed.value);
+        return resourceAccepted(builtin.descriptor);
+      }
+    }
     const files: ResourceInstallFile[] = [];
     for (const record of builtin.descriptor.files) {
       const owner = builtin.filesByPath.get(record.logicalPath);
@@ -372,6 +392,8 @@ export class ApplicationResourceManager {
       ...cached.value,
       freshness: "offline-cached",
       refreshFailures: Object.freeze({ "*": refreshed.failure.boundary }),
+      refreshFailureKinds: Object.freeze<Record<string, DownloadFailureKind>>(
+        refreshed.failure.network === undefined ? {} : { "*": refreshed.failure.network }),
       resources: cached.value.resources.map((resource) => Object.freeze({
         ...resource,
         availability: this.installed.has(resource.ref.id) ? "offline-cached" as const : "unavailable" as const,
@@ -480,13 +502,14 @@ export class ApplicationResourceManager {
       const catalog = this.activeCatalogs.get(providerId);
       const server = ref.id.split("/")[1] ?? "";
       const catalogPath = ref.id.slice(providerId.length + 1);
-      const refreshFailure = Object.entries(catalog?.refreshFailures ?? {})
+      const [refreshPrefix, refreshFailure] = Object.entries(catalog?.refreshFailures ?? {})
         .filter(([prefix]) => prefix === "*" || catalogPath === prefix || catalogPath.startsWith(`${prefix}/`))
-        .sort(([a], [b]) => b.length - a.length)[0]?.[1];
-      if (refreshFailure) {
+        .sort(([a], [b]) => b.length - a.length)[0] ?? [];
+      if (refreshPrefix !== undefined && refreshFailure) {
         appLog("error", "resources.catalog.unresolved", { resourceId: ref.id, server, refreshFailure });
         return resourceRejected("catalog-unavailable", "resources.manager.catalog-refresh-unresolved",
-          `Cannot resolve ${ref.id}: its catalog could not be refreshed and no cached identity exists. ${refreshFailure}`);
+          `Cannot resolve ${ref.id}: its catalog could not be refreshed and no cached identity exists. ${refreshFailure}`,
+          undefined, catalog?.refreshFailureKinds?.[refreshPrefix]);
       }
       appLog("error", "resources.catalog.miss", { resourceId: ref.id, provider: providerId,
         freshness: catalog?.freshness ?? "not-loaded", observedAt: catalog?.observedAt, count: catalog?.resources.length ?? 0 });
@@ -544,12 +567,21 @@ export class ApplicationResourceManager {
       return invalid("resources.manager.workspace-network-media-file-count");
     }
     const file = installed.value.files[0]!;
+    const provenance = Object.freeze({ kind: "network" as const, sourceRef: descriptor.ref });
+    // Media the platform downloaded into its store is imported from there, where its content is checked.
+    if (!("bytes" in file)) {
+      if (this.backend.importStagedWorkspaceMedia === undefined) return invalid("resources.manager.workspace-network-media-staged");
+      const imported = await this.backend.importStagedWorkspaceMedia({
+        purpose, fileName: file.logicalPath, stagedToken: file.stagedToken, provenance });
+      return imported.status === "rejected" ? imported : resourceAccepted(imported.value.descriptor);
+    }
+    // Media that comes back as bytes: the workspace import validates them here before storing them.
     return this.importWorkspaceMedia({
       purpose,
       fileName: file.logicalPath,
       mediaType: file.mediaType,
       bytes: file.bytes,
-      provenance: Object.freeze({ kind: "network" as const, sourceRef: descriptor.ref }),
+      provenance,
     });
   }
 
@@ -682,7 +714,8 @@ export class ApplicationResourceManager {
       const available = await this.ensureAvailable(ref);
       if (available.status === "rejected") {
         appLog("error", "resources.snapshot.slot.failed", { slot, resourceId: ref.id, failure: available.failure });
-        return resourceRejected(available.failure.code, available.failure.capability, `${slot}: ${available.failure.boundary}`, available.failure.userMessage);
+        return resourceRejected(available.failure.code, available.failure.capability, `${slot}: ${available.failure.boundary}`, available.failure.userMessage,
+          available.failure.network);
       }
       slots[slot] = ref;
     }
@@ -714,7 +747,8 @@ export class ApplicationResourceManager {
           const available = await this.ensureAvailable(ref);
           if (available.status === "rejected") {
             appLog("error", "resources.snapshot.slot.failed", { slot, resourceId: ref.id, failure: available.failure });
-            failure ??= resourceRejected(available.failure.code, available.failure.capability, `${slot}: ${available.failure.boundary}`, available.failure.userMessage);
+            failure ??= resourceRejected(available.failure.code, available.failure.capability, `${slot}: ${available.failure.boundary}`, available.failure.userMessage,
+          available.failure.network);
           } else if (!failure && !hasThrown) onProgress?.(++completed, total);
         } catch (error) { if (!hasThrown) thrown = error; hasThrown = true; }
       }
@@ -830,6 +864,25 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
     return Uint8Array.from(bytes);
   }
 
+  async readStoredMovie(slot: string, logicalPath: string): Promise<StoredMovieFile | null> {
+    this.assertOpen();
+    const file = this.listFiles(slot).find(candidate => candidate.logicalPath === logicalPath);
+    if (!file) throw new Error(`resource file metadata is not leased: ${slot}/${logicalPath}`);
+    if (!this.backend.readSnapshotFileBlob || !this.backend.inspectSnapshotMovie) return null;
+    const [blob, container] = await Promise.all([
+      this.backend.readSnapshotFileBlob(this.snapshotId, slot, logicalPath, file.mediaType),
+      this.backend.inspectSnapshotMovie(this.snapshotId, slot, logicalPath),
+    ]);
+    this.assertOpen();
+    if (blob.status === "rejected" || container.status === "rejected") {
+      // The bytes can still be read the ordinary way.
+      appLog("warn", "resources.snapshot.stored-movie-unavailable", { slot,
+        failure: blob.status === "rejected" ? blob.failure : container.status === "rejected" ? container.failure : undefined });
+      return null;
+    }
+    return Object.freeze({ blob: blob.value, container: container.value });
+  }
+
   async openObjectUrl(slot: string, logicalPath: string): Promise<string> {
     this.assertOpen();
     const key = `${this.slots[slot]?.id}\u0000${this.revisions[slot]}\u0000${logicalPath}`;
@@ -839,9 +892,12 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
     if (!file) throw new Error(`resource file metadata is not leased: ${slot}/${logicalPath}`);
     let pending = this.pendingUrls.get(key);
     if (!pending) {
-      pending = this.readBytes(slot, logicalPath).then(bytes => {
+      pending = this.openStoredVideoUrl(slot, file).then(async stored => {
+        if (stored !== null) return stored;
+        const bytes = await this.readBytes(slot, logicalPath);
         this.assertOpen();
-        const url = this.objectUrls.create(bytes, file.mediaType);
+        return this.objectUrls.create(bytes, file.mediaType);
+      }).then(url => {
         this.urls.set(key, url);
         return url;
       });
@@ -849,6 +905,23 @@ class ManagedResourceConsumerLease implements ResourceConsumerLease {
       void pending.finally(() => { if (this.pendingUrls.get(key) === pending) this.pendingUrls.delete(key); }).catch(() => {});
     }
     return pending;
+  }
+
+  /**
+   * An address for a video file whose data the platform assembled as a Blob outside the page's memory: a video
+   * element plays from it, and nothing here needs a whole movie as bytes. Null where that cannot be done.
+   */
+  private async openStoredVideoUrl(slot: string, file: ResourceLeaseFile): Promise<string | null> {
+    if (!file.mediaType.startsWith("video/") || !this.backend.readSnapshotFileBlob || !this.objectUrls.createFromBlob) return null;
+    const blob = await this.backend.readSnapshotFileBlob(this.snapshotId, slot, file.logicalPath, file.mediaType);
+    this.assertOpen();
+    if (blob.status === "rejected" || blob.value.size !== file.integrity.byteLength) {
+      // The bytes can still be read the ordinary way.
+      appLog("warn", "resources.snapshot.stored-video-url-unavailable", { slot,
+        failure: blob.status === "rejected" ? blob.failure : "length differs from the record" });
+      return null;
+    }
+    return this.objectUrls.createFromBlob(blob.value);
   }
 
   async release(): Promise<void> {
@@ -885,6 +958,15 @@ function sameResourceFiles(left: readonly ResourceFileRecord[], right: readonly 
     return stored?.mediaType === file.mediaType && stored.integrity.byteLength === file.integrity.byteLength &&
       stored.integrity.sha256.toUpperCase() === file.integrity.sha256.toUpperCase();
   });
+}
+
+/** The path of an address inside the application's own payload, or null for any other address. */
+function applicationAssetPath(url: string): string | null {
+  if (typeof location === "undefined") return null;
+  try {
+    const parsed = new URL(url, location.href);
+    return parsed.origin === location.origin && parsed.pathname.length > 1 ? parsed.pathname : null;
+  } catch { return null; }
 }
 
 async function prepareFiles(
@@ -924,6 +1006,7 @@ async function prepareFiles(
       record,
       file.bytes === undefined ? null : Uint8Array.from(file.bytes),
       file.loadBytes ?? null,
+      file.sourceUrl ?? null,
     ));
   }
   return records.length === 0
@@ -936,9 +1019,10 @@ class ManagedBuiltinFile {
   private pending: Promise<ResourceResult<Uint8Array>> | null = null;
 
   constructor(
-    _record: ResourceFileRecord,
+    readonly record: ResourceFileRecord,
     initialBytes: Uint8Array | null,
     private readonly loadBytes: (() => Promise<Uint8Array>) | null,
+    readonly sourceUrl: string | null,
   ) {
     this.bytes = initialBytes;
   }

@@ -348,6 +348,7 @@ export async function registerApplicationBuiltinResources(
         mediaType: definition.mediaType,
         integrity: manifestIntegrity(manifest),
         loadBytes: () => fetchBuiltinBytes(definition.url),
+        sourceUrl: definition.url,
       })],
     });
     if (registered.status === "rejected") return registered;
@@ -364,14 +365,6 @@ export function listApplicationBuiltinResourceSlots(): readonly ApplicationResou
 export function listApplicationBuiltinImages(): readonly { slot: ApplicationResourceSlot; url: string }[] {
   return DEFINITIONS.filter(definition => definition.kind === "image")
     .map(({ slot, url }) => ({ slot, url }));
-}
-
-export function listBuiltinDefinitionsForTesting(): readonly Readonly<{
-  slot: ApplicationResourceSlot;
-  id: string;
-  path: string;
-}>[] {
-  return Object.freeze(DEFINITIONS.map(({ slot, id, path }) => Object.freeze({ slot, id, path })));
 }
 
 function icon(

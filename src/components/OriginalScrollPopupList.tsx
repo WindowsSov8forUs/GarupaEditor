@@ -136,9 +136,12 @@ export function OriginalScrollPopupList({ label, options, value, onChange, width
   const model = useMemo(() => buildModel(options, value, scroll, shown && !closing, width), [options, value, scroll, shown, closing, width]);
   const triggerBox = model.rect(model.components.get(triggerCollider.id)!);
   const listWidth = clipWidth + width - ORIGINAL_SCROLL_POPUP_WIDTH;
+  const closeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
   const close = () => {
+    if (closing) return;
     setClosing(true);
-    window.setTimeout(() => { setOpen(false); setClosing(false); }, runtime.close.duration * 1000);
+    closeTimer.current = window.setTimeout(() => { setOpen(false); setClosing(false); }, runtime.close.duration * 1000);
   };
   const toggle = () => {
     if (open) { close(); return; }

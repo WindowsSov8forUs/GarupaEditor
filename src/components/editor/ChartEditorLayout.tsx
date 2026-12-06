@@ -28,7 +28,7 @@ import { EDITOR_STACK, HOME_STACK, leaveLivePreparation, openDetailPage, popPage
 import { AppSettingsModal } from "../AppSettingsModal";
 import { OriginalUiSoundProvider } from "../OriginalUiSound";
 import { BestdoriLoginModal } from "../BestdoriLoginModal";
-import { useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ExportJsonModal } from "../ExportJsonModal";
 import { ChartCodeEditModal } from "../ChartCodeEditModal";
 import { SongInformationEditPage } from "../SongInformationEditPage";
@@ -40,14 +40,12 @@ import { LiveInProgressCover, type LiveInProgressSong } from "../LiveInProgressC
 import { downloadActivity } from "../../services/downloadActivity";
 import { SAMPLE_START_GAME_FADE_SECONDS, useMusicPreview } from "../useMusicPreview";
 import type { MusicPreviewRequest } from "../musicSelectionData";
-import songDetailSource from "../../data/originalSongDetailProfile.json";
 import { songHasSpecialNotes } from "../songNoteStatistics";
 import { SIMULATOR_PRE_ADAPTATION_DEFAULTS, type SimulatorModeSelection } from "../../app/simulator/preAdaptationContract";
 import type { SimulatorWindowExit } from "../../app/simulator/transportContracts";
 import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
-import { isNetworkUnreachableMessage } from "../../services/downloadError";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
 import { DownloadProgressModal } from "../DownloadProgressModal";
 import { OverlayDialogModal } from "../OverlayDialogModal";
@@ -152,17 +150,15 @@ const interactionWindow = {
   },
 };
 
-/** Hides a note's hitbox when it lies outside the canvas interaction window. */
-function NoteWindowCull({ y, children }: { y: number; children: ReactNode }) {
-  const window = useSyncExternalStore(interactionWindow.subscribe, interactionWindow.get);
-  if (y < window.top - 48 || y > window.bottom + 48) return null;
-  return <>{children}</>;
-}
+/** How far outside the canvas interaction window a note's hitbox is still kept, in board px. */
+const NOTE_HITBOX_WINDOW_MARGIN = 48;
 
-function SlideSegmentsLayer({ render }: { render: (window: { top: number; bottom: number }) => ReactNode }) {
+/** Renders what lies in the canvas interaction window; the one subscriber for everything `render` returns. */
+const InteractionWindowLayer = memo(function InteractionWindowLayer({ render }: { render: (window: { top: number; bottom: number }) => ReactNode }) {
   const window = useSyncExternalStore(interactionWindow.subscribe, interactionWindow.get);
-  return <>{render(window)}</>;
-}
+  // Rendered again only for a new window or a new `render`: the layout's other renders pass the same one.
+  return useMemo(() => <>{render(window)}</>, [render, window]);
+});
 
 /** The note a press on a note's button means: of the overlapping buttons under it, the note whose centre is nearest. */
 function pressedNoteOf(runtime: any, event: { clientX: number; clientY: number }, fallback: any) {
@@ -197,6 +193,22 @@ function firesTouchEvents(event: { nativeEvent: Event }): boolean {
 /** How far the right column's foot controls sit above its bottom edge, in design px: none, which lines the beat
  * division up with the left column's 游玩. */
 const RIGHT_COLUMN_FOOT_INSET = 0;
+/** The paste tool's preview when there is nothing to show. */
+const EMPTY_PASTE_PREVIEW = {
+  notes: [] as Array<{
+    key: string;
+    type: string;
+    x: number;
+    y: number;
+    spanLanes: number;
+    isDirectional: boolean;
+    layers: any;
+    aspectRatio: number;
+    label: string;
+  }>,
+  bpmYPositions: [] as number[],
+  svYPositions: [] as number[],
+};
 /** The right column's buttons are the width of the header menu button (80): their text keeps only this far in. */
 const RIGHT_COLUMN_LABEL_INSET = 6;
 
@@ -484,6 +496,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const judgeSkinTypes = bestdoriSkinCatalogOptions?.judge ?? [];
   const catalogResource = (kind: keyof NonNullable<typeof bestdoriSkinCatalogOptions>["resources"], value: string) =>
     bestdoriSkinCatalogOptions?.resources[kind]?.[value] ?? null;
+  /** A category's type change: the chosen type, with the catalog's rip and server for it when it lists one. */
+  const changeSkinType = (kind: Parameters<typeof catalogResource>[0], typeKey: string, ripKey: string, serverKey: string) =>
+    (value: string) => setPendingSkinSelection((current: any) => {
+      const resource = catalogResource(kind, value);
+      return normalizeSkinSelection({
+        ...current,
+        [typeKey]: value,
+        [ripKey]: resource?.id ?? current[ripKey],
+        [serverKey]: resource?.server ?? current[serverKey],
+      });
+    });
   const [pageStack, setPageStack] = useState<PageStack>(HOME_STACK);
   const page = topPage(pageStack);
   // A project always has its audio: the editor, entered without one (none set, or its file unreadable), sends the
@@ -874,29 +897,25 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const middlePreviewBox = isMiddlePreview ? vm.hiddenMarkBoxAt(canvasPreviewRhythmWidth) : null;
   const canvasPreviewBaseShift = middlePreviewBox
     ? (0.5 - (middlePreviewBox.top + middlePreviewBox.bottom) / 2) * noteSpriteHeightPx : 0;
-  const canvasPreviewTokenStyle: CSSProperties = useMemo(
+  // What every preview token is sized by. A token of a set width also carries the lane width.
+  const canvasPreviewSpriteVars = useMemo(() => ({
+    "--directional-base-width": `${directionalBaseWidthPx}px`,
+    "--note-visual-scale": `${noteVisualScale}`,
+    "--note-sprite-height": `${noteSpriteHeightPx}px`,
+    "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
+  } as CSSProperties), [canvasPreviewAspectRatio, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale]);
+  const canvasNoteReplaceTokenStyle: CSSProperties = useMemo(
     () => ({
       left: -9999,
       top: -9999,
-      "--preview-base-shift": `${canvasPreviewBaseShift}px`,
-      ...(canvasPreviewTokenWidth
-        ? ({
-            width: canvasPreviewTokenWidth,
-            "--lane-width": `${LANE_WIDTH}px`,
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)
-        : ({
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)),
-    }),
-    [LANE_WIDTH, canvasPreviewAspectRatio, canvasPreviewBaseShift, canvasPreviewTokenWidth, directionalBaseWidthPx,
-      noteSpriteHeightPx, noteVisualScale],
+      ...(canvasPreviewTokenWidth ? { width: canvasPreviewTokenWidth, "--lane-width": `${LANE_WIDTH}px` } : {}),
+      ...canvasPreviewSpriteVars,
+    } as CSSProperties),
+    [LANE_WIDTH, canvasPreviewSpriteVars, canvasPreviewTokenWidth],
+  );
+  const canvasPreviewTokenStyle: CSSProperties = useMemo(
+    () => ({ ...canvasNoteReplaceTokenStyle, "--preview-base-shift": `${canvasPreviewBaseShift}px` } as CSSProperties),
+    [canvasNoteReplaceTokenStyle, canvasPreviewBaseShift],
   );
   const canvasDirectionalWidenTokenStyle: CSSProperties = useMemo(
     () => ({
@@ -904,70 +923,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       top: -9999,
       width: LANE_WIDTH,
       "--lane-width": `${LANE_WIDTH}px`,
-      "--directional-base-width": `${directionalBaseWidthPx}px`,
-      "--note-visual-scale": `${noteVisualScale}`,
-      "--note-sprite-height": `${noteSpriteHeightPx}px`,
-      "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
+      ...canvasPreviewSpriteVars,
     } as CSSProperties),
-    [LANE_WIDTH, canvasPreviewAspectRatio, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale],
-  );
-  const canvasNoteReplaceTokenStyle: CSSProperties = useMemo(
-    () => ({
-      left: -9999,
-      top: -9999,
-      ...(canvasPreviewTokenWidth
-        ? ({
-            width: canvasPreviewTokenWidth,
-            "--lane-width": `${LANE_WIDTH}px`,
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)
-        : ({
-            "--directional-base-width": `${directionalBaseWidthPx}px`,
-            "--note-visual-scale": `${noteVisualScale}`,
-            "--note-sprite-height": `${noteSpriteHeightPx}px`,
-            "--sprite-aspect-ratio": `${canvasPreviewAspectRatio}`,
-          } as CSSProperties)),
-    }),
-    [LANE_WIDTH, canvasPreviewAspectRatio, canvasPreviewTokenWidth, directionalBaseWidthPx, noteSpriteHeightPx, noteVisualScale],
+    [LANE_WIDTH, canvasPreviewSpriteVars],
   );
   const pastePreviewVisuals = useMemo(() => {
     if (!isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
-      return {
-        notes: [] as Array<{
-          key: string;
-          type: string;
-          x: number;
-          y: number;
-          spanLanes: number;
-          isDirectional: boolean;
-          layers: any;
-          aspectRatio: number;
-          label: string;
-        }>,
-        bpmYPositions: [] as number[],
-        svYPositions: [] as number[],
-      };
+      return EMPTY_PASTE_PREVIEW;
     }
 
     if (copiedChartPayload.laneAnchorEnabled && cursorPreview.snappedLane === null) {
-      return {
-        notes: [] as Array<{
-          key: string;
-          type: string;
-          x: number;
-          y: number;
-          spanLanes: number;
-          isDirectional: boolean;
-          layers: any;
-          aspectRatio: number;
-          label: string;
-        }>,
-        bpmYPositions: [] as number[],
-        svYPositions: [] as number[],
-      };
+      return EMPTY_PASTE_PREVIEW;
     }
 
     const laneDelta = copiedChartPayload.laneAnchorEnabled
@@ -1105,13 +1071,28 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       hide(canvasDirectionalWidenPreviewRef.current);
     };
 
+    // No tool armed: nothing to follow, so no frame loop runs at all.
+    if (!isToolArmed) {
+      hideAll();
+      return;
+    }
+    // The pointer position last drawn. Everything below derives from it and from this effect's dependencies,
+    // so a frame whose position is unchanged has nothing to redo (the note lookups are full scans).
+    let drawn: { x: number; y: number; snappedLane: number | null; snappedBeat: number | null } | null | undefined;
     const tick = () => {
       const livePreview = cursorPreviewRef?.current ?? null;
-      if (!isToolArmed || !livePreview) {
-        hideAll();
+      if (!livePreview) {
+        if (drawn !== null) hideAll();
+        drawn = null;
         rafId = requestAnimationFrame(tick);
         return;
       }
+      if (drawn && drawn.x === livePreview.x && drawn.y === livePreview.y
+        && drawn.snappedLane === livePreview.snappedLane && drawn.snappedBeat === livePreview.snappedBeat) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      drawn = { x: livePreview.x, y: livePreview.y, snappedLane: livePreview.snappedLane, snappedBeat: livePreview.snappedBeat };
 
       if (tool === "bpm" || tool === "sv" || tool === "laneChange") {
         hide(canvasNoteCursorPreviewRef.current);
@@ -1223,14 +1204,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      hide(canvasBpmCursorPreviewRef.current);
-      hide(canvasBpmSnapPreviewRef.current);
-      hide(canvasSvCursorPreviewRef.current);
-      hide(canvasSvSnapPreviewRef.current);
-      hide(canvasNoteCursorPreviewRef.current);
-      hide(canvasNoteSnapPreviewRef.current);
-      hide(canvasNoteReplacePreviewRef.current);
-      hide(canvasDirectionalWidenPreviewRef.current);
+      hideAll();
     };
   }, [
     LANE_WIDTH,
@@ -1301,7 +1275,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     return Boolean(runtime?.isToolArmed && runtime.tool !== "copy" && runtime.tool !== "paste");
   };
   // The hover frame follows the pointer over the board (updateGridHoverFrame), not a button's enter and leave.
-  const handleSharedNoteMouseEnter = useCallback(() => {}, []);
   const updateGridHoverFrame = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     const runtime = noteInteractionRef.current;
     if (!runtime) return;
@@ -1312,7 +1285,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     hoveredNoteIdRef.current = id;
     placeHoverFrame();
   }, [placeHoverFrame]);
-  const handleSharedNoteMouseLeave = useCallback(() => {}, []);
   useLayoutEffect(() => {
     if (hoveredNoteIdRef.current) placeHoverFrame();
   });
@@ -1434,21 +1406,37 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   }, [vm.hiddenMarkColors]);
   // Hidden nodes are drawn faint unless the Hidden tool is armed (a selected one is not).
   const isHiddenMarkIdle = !(isToolArmed && tool === "hidden");
-  const renderedNoteButtons = useMemo(
-    () =>
-      renderNotes.map((note: any) => {
+  // Where each note's button sits. Scrolling and selecting leave this alone.
+  const notePlacements = useMemo(
+    () => renderNotes.map((note: any) => {
+      const { lane, beat } = getRenderedNotePlacement(note);
+      return { note, lane, beat, y: (getNoteDisplayY?.(note, beat) ?? beatToY(beat)) as number };
+    }),
+    [renderNotes, getRenderedNotePlacement, getNoteDisplayY, beatToY],
+  );
+  // The buttons of the notes in the interaction window only: a chart's other notes cost a comparison each.
+  const renderNoteButtons = useCallback(
+    (window: { top: number; bottom: number }) => {
+      const buttons: ReactNode[] = [];
+      const [top, bottom] = [window.top - NOTE_HITBOX_WINDOW_MARGIN, window.bottom + NOTE_HITBOX_WINDOW_MARGIN];
+      for (const placement of notePlacements) {
+        if (placement.y < top || placement.y > bottom) continue;
+        const button = renderNoteButton(placement);
+        if (button !== null) buttons.push(button);
+      }
+      return buttons;
+
+      function renderNoteButton({ note, lane: placedLane, beat: placedBeat, y: placedY }: (typeof notePlacements)[number]): ReactNode {
         if (note.type === "hidden") {
-          // A Hidden node is a note one lane wide on the board, drawn as its mark (the skin's slide among body); off
+          // A Hidden node is a note on the board as wide as it is stored (one lane outside HABAHIRO), drawn as its mark (the skin's slide among body); off
           // the beat lines it is neither shown nor operable on a board too compressed for subdivision lines.
           if (!vm.isHiddenNodeShown(note)) return null;
           const span = getNoteSpanLanes(note);
-          const { lane, beat } = getRenderedNotePlacement(note);
-          const y = getNoteDisplayY?.(note, beat) ?? beatToY(beat);
+          const [lane, y] = [placedLane, placedY];
           const mark = editorHiddenMarkGeometry(span, LANE_WIDTH, noteVisualScale, vm.hiddenMarkBoxAt(span));
           const isStart = isSlideBuilding && slideBuildSelectedIdSet.has(note.id);
           const muted = isNoteOutsideActiveTimingGroup?.(note) === true;
           return (
-            <NoteWindowCull key={note.id} y={y}>
             <button key={note.id} type="button" data-note-id={note.id}
               className={`note-token note-hitbox hidden-node-token ${isHiddenMarkIdle ? "is-idle" : ""} ${selectedNoteIdSet.has(note.id) ? "selected" : ""} ${muted ? "timing-group-muted" : ""}`}
               style={{ left: (laneToColumn(lane) + 0.5) * LANE_WIDTH, top: y,
@@ -1456,8 +1444,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 height: editorHiddenButtonHeight(LANE_WIDTH, noteVisualScale) }}
               title={`Hidden | Lane ${note.lane} | Beat ${formatBeat(note.beat)}`}
               onMouseDown={handleSharedNoteMouseDown}
-              onMouseEnter={handleSharedNoteMouseEnter}
-              onMouseLeave={handleSharedNoteMouseLeave}
               onClick={handleSharedNoteClick}
               onContextMenu={handleSharedNoteContextMenu}
             >
@@ -1465,14 +1451,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 style={{ left: `calc(50% + ${mark.offsetX - mark.width / 2}px)`, top: `calc(50% + ${mark.offsetY - mark.height / 2}px)`,
                   width: mark.width, height: mark.height }} />
             </button>
-            </NoteWindowCull>
           );
         }
         const spec = NOTE_SPECS[note.type];
         const isDirectional = isDirectionalNoteType(note.type);
         const spanLanes = getNoteSpanLanes(note);
-        const { lane: renderLane, beat: renderBeat } = getRenderedNotePlacement(note);
-        const renderY = getNoteDisplayY?.(note, renderBeat) ?? beatToY(renderBeat);
+        const [renderLane, renderBeat, renderY] = [placedLane, placedBeat, placedY];
         const directionalStartLane = noteLaneSpanStart(note.type, renderLane, spanLanes);
         const resolved = resolvePlacedNoteLayers(note, { beat: renderBeat });
         if (!resolved.layers.base) {
@@ -1507,7 +1491,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         const noteTokenClassName = `note-token note-hitbox has-sprite ${spriteLayers.overlay ? "composite" : ""} ${isNoteSelected ? "selected" : ""} ${isDirectional ? "directional" : ""} ${isTimingGroupMuted ? "timing-group-muted" : ""}`;
 
         return (
-          <NoteWindowCull key={note.id} y={renderY}>
           <button
             key={note.id}
             type="button"
@@ -1516,36 +1499,29 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             style={style}
             title={`${spec.label} | Lane ${note.lane} | Beat ${formatBeat(note.beat)}${widthHint}`}
             onMouseDown={handleSharedNoteMouseDown}
-            onMouseEnter={handleSharedNoteMouseEnter}
-            onMouseLeave={handleSharedNoteMouseLeave}
             onClick={handleSharedNoteClick}
             onContextMenu={handleSharedNoteContextMenu}
           >
           </button>
-          </NoteWindowCull>
         );
-      }),
+      }
+    },
     [
       LANE_WIDTH,
       NOTE_SPECS,
-      beatToY,
       formatBeat,
       getNoteSpanLanes,
-      getRenderedNotePlacement,
-      getNoteDisplayY,
+      notePlacements,
       getSpriteAspectRatio,
       handleSharedNoteClick,
       handleSharedNoteContextMenu,
       handleSharedNoteMouseDown,
-      handleSharedNoteMouseEnter,
-      handleSharedNoteMouseLeave,
       isDirectionalNoteType,
       isNoteOutsideActiveTimingGroup,
       isSlideBuilding,
       laneToColumn,
       noteVisualScale,
       directionalBaseWidthPx,
-      renderNotes,
       renderDirectionalSprite,
       renderSpriteStack,
       resolvePlacedNoteLayers,
@@ -1602,7 +1578,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           .map(entry => pageSwitchKey(entry, appOptionSettings.musicSelectionSource))}
         pageId={page}
         section={page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
-        title={page === "live" ? songDetailSource.wording[preparationMode.sessionMode === "rehearsal"
+        title={page === "live" ? profile.wording[preparationMode.sessionMode === "rehearsal"
           ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"] : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         onBack={() => {
@@ -1875,12 +1851,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   
                   
                   <div className="slide-chain-layer">
-                    <SlideSegmentsLayer render={renderSlideSegments} />
+                    <InteractionWindowLayer render={renderSlideSegments} />
                   </div>
 
 
                   <div className={`note-layer${isToolArmed && tool === "curve" ? " curve-armed" : ""}`} style={hiddenMarkPaintStyle}>
-                    {renderedNoteButtons}
+                    <InteractionWindowLayer render={renderNoteButtons} />
 
                     {canvasPreviewType && canvasPreviewSpec && canvasPreviewLayers && canvasPreviewHasSprite && (
                       <>
@@ -2114,10 +2090,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onNewProject={startNewProject}
         optionsOpen={preparationSettingsOpen} onOptionsClose={() => setPreparationSettingsOpen(false)}
         resourcesReady={vm.settingsResourcesReady}
-        onSettingsError={message => vm.showDialog(
+        onSettingsError={(message, unreachable) => vm.showDialog(
           message.startsWith("无法连接 ") || message.startsWith("该皮肤加载失败")
             ? message
-            : isNetworkUnreachableMessage(message)
+            : unreachable
               ? "无法连接 Bestdori，请检查网络后重试。"
               : `设置操作失败：${message}`,
           "error",
@@ -2180,84 +2156,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         catalogStatus={bestdoriCatalogStatus}
         rhythmTypeTitle={isHabahiroEnabled ? "节奏图示样式（幅广）" : "节奏图示样式"}
         rhythmCatalogKind={isHabahiroEnabled ? "habahiroRhythm" : "rhythm"}
-        onRhythmTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const kind = isHabahiroEnabled ? "habahiroRhythm" : "rhythm";
-            const resource = catalogResource(kind, value);
-            return normalizeSkinSelection({
-              ...current,
-              rhythmType: value,
-              rhythmRipName: resource?.id ?? current.rhythmRipName,
-              rhythmServer: resource?.server ?? current.rhythmServer,
-            });
-          })
-        }
-        onDirectionalTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("directional", value);
-            return normalizeSkinSelection({
-              ...current,
-              directionalType: value,
-              directionalRipName: resource?.id ?? current.directionalRipName,
-              directionalServer: resource?.server ?? current.directionalServer,
-            });
-          })
-        }
-        onRhythmSeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("rhythmSe", value);
-            return normalizeSkinSelection({
-              ...current,
-              rhythmSeType: value,
-              rhythmSeRipName: resource?.id ?? current.rhythmSeRipName,
-              rhythmSeServer: resource?.server ?? current.rhythmSeServer,
-            });
-          })
-        }
-        onDirectionalSeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("directionalSe", value);
-            return normalizeSkinSelection({
-              ...current,
-              directionalSeType: value,
-              directionalSeRipName: resource?.id ?? current.directionalSeRipName,
-              directionalSeServer: resource?.server ?? current.directionalSeServer,
-            });
-          })
-        }
-        onBgTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("bg", value);
-            return normalizeSkinSelection({
-              ...current,
-              bgType: value,
-              bgSkinRipName: resource?.id ?? current.bgSkinRipName,
-              bgSkinServer: resource?.server ?? current.bgSkinServer,
-            });
-          })
-        }
-        onFieldTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("field", value);
-            return normalizeSkinSelection({
-              ...current,
-              fieldType: value,
-              fieldSkinRipName: resource?.id ?? current.fieldSkinRipName,
-              fieldSkinServer: resource?.server ?? current.fieldSkinServer,
-            });
-          })
-        }
-        onJudgeTypeChange={(value) =>
-          setPendingSkinSelection((current: any) => {
-            const resource = catalogResource("judge", value);
-            return normalizeSkinSelection({
-              ...current,
-              judgeType: value,
-              judgeSkinRipName: resource?.id ?? current.judgeSkinRipName,
-              judgeSkinServer: resource?.server ?? current.judgeSkinServer,
-            });
-          })
-        }
+        onRhythmTypeChange={changeSkinType(isHabahiroEnabled ? "habahiroRhythm" : "rhythm", "rhythmType", "rhythmRipName", "rhythmServer")}
+        onDirectionalTypeChange={changeSkinType("directional", "directionalType", "directionalRipName", "directionalServer")}
+        onRhythmSeTypeChange={changeSkinType("rhythmSe", "rhythmSeType", "rhythmSeRipName", "rhythmSeServer")}
+        onDirectionalSeTypeChange={changeSkinType("directionalSe", "directionalSeType", "directionalSeRipName", "directionalSeServer")}
+        onBgTypeChange={changeSkinType("bg", "bgType", "bgSkinRipName", "bgSkinServer")}
+        onFieldTypeChange={changeSkinType("field", "fieldType", "fieldSkinRipName", "fieldSkinServer")}
+        onJudgeTypeChange={changeSkinType("judge", "judgeType", "judgeSkinRipName", "judgeSkinServer")}
         // HABAHIRO locks the note skin to the HABAHIRO skin the mode applied.
         rhythmSkinTypes={isHabahiroEnabled ? [pendingSkinSelection.rhythmType] : rhythmSkinTypes}
         directionalSkinTypes={directionalSkinTypes}
@@ -2268,7 +2173,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         judgeSkinTypes={judgeSkinTypes}
         formatTypeLabel={formatTypeLabel}
         isSkinApplying={isSkinApplying}
-        onApplySkinSelection={() => void applyBestdoriSkinSelection(pendingSkinSelection, true)}
+        onApplySkinSelection={() => void applyBestdoriSkinSelection(pendingSkinSelection)}
       />
 
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />

@@ -35,7 +35,6 @@ export function originalUiText(value: string): string {
   const text = value.replace(/\\n/g, "\n");
   return ambiguousLiterals.has(text) ? text : localizedLiterals.get(text) ?? text;
 }
-export const ORIGINAL_UI_SOURCE = profile.reverseCommit;
 export const originalRef = (value: unknown): number =>
   value !== null && typeof value === "object" ? Number((value as OriginalData).m_PathID ?? 0) : 0;
 
@@ -76,6 +75,18 @@ export class OriginalPrefabModel {
       if (current.id === root) return true;
     }
     return false;
+  }
+  /**
+   * The part of the prefab under `root`, as a prefab of its own: `root` becomes its parentless origin, and nodes
+   * and components keep their source order and data.
+   */
+  subtree(root: number): OriginalPrefab {
+    const within = new Set<number>();
+    for (const node of this.prefab.nodes) if (this.isWithin(node.id, root)) within.add(node.id);
+    return { ...this.prefab,
+      nodes: this.prefab.nodes.filter(node => within.has(node.id))
+        .map(node => node.id === root ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node),
+      components: this.prefab.components.filter(component => within.has(component.node)) };
   }
   isActive(node: number): boolean {
     const current = this.nodes.get(node);

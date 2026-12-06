@@ -5,8 +5,6 @@ import { integrityFailure, ok, type SimulatorResult } from "../engine/result";
 
 export const ORIGINAL_SCREEN_WIDTH_BASE = 1334;
 export const ORIGINAL_SCREEN_HEIGHT_BASE = 750;
-export const ORIGINAL_UI_HALF_WIDTH_BASE = 667;
-export const ORIGINAL_UI_HALF_HEIGHT_BASE = 375;
 export const ORIGINAL_ASPECT_RATIO_BASE = Math.fround(1.778666615486145);
 export const ORIGINAL_HIGH_ASPECT_RATIO_MAX = Math.fround(2);
 export const ORIGINAL_REFERENCE_SCREEN_SIZE_X = Math.fround(9.578571319580078);

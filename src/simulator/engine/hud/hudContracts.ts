@@ -1,10 +1,4 @@
-import type {
-  RenderAddScoreHudState,
-  RenderComboHudState,
-  RenderLifeHudState,
-  RenderResultHudState,
-  RenderScoreHudState,
-} from "../../backends/renderingContracts";
+
 
 export const HUD_PREFAB_OBJECT_IDS = Object.freeze({
   score: "render:hud:score",
@@ -20,12 +14,3 @@ export const HUD_PREFAB_OBJECT_IDS = Object.freeze({
     "render:hud:add-score:3",
   ] as const),
 });
-
-export interface InGameHudPersistentState {
-  readonly score: RenderScoreHudState;
-  readonly life: RenderLifeHudState;
-  readonly normalCombo: RenderComboHudState;
-  readonly allPerfectCombo: RenderComboHudState;
-  readonly result: RenderResultHudState | null;
-  readonly addScore: readonly (RenderAddScoreHudState | null)[];
-}

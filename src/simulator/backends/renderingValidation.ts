@@ -258,6 +258,15 @@ export function createRenderFloat32(value: number): SimulatorResult<RenderFloat3
   );
 }
 
+/** The renderer value nearest `value`. Throws for one no float32 holds: callers compute it from validated state. */
+export function requireRenderFloat32(value: number): RenderFloat32 {
+  const created = tryRenderFloat32(Math.fround(value));
+  if (created === null) {
+    throw new Error(`render.float32.invalid-value: value=${String(value)} rounded=${String(Math.fround(value))}`);
+  }
+  return created;
+}
+
 /** createRenderFloat32 without the result wrapper, for per-vertex hot paths; null when invalid. */
 export function tryRenderFloat32(value: number): RenderFloat32 | null {
   const rounded = Math.fround(value);

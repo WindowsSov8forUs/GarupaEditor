@@ -36,19 +36,6 @@ export interface BestdoriSkinCatalogOptions {
   readonly resources: Record<BestdoriCatalogKind, Record<string, BestdoriCatalogResource>>;
 }
 
-export function buildEmptyBestdoriSkinCatalogOptions(): BestdoriSkinCatalogOptions {
-  return buildOptions({
-    rhythm: [],
-    habahiroRhythm: [],
-    directional: [],
-    rhythmSe: [],
-    directionalSe: [],
-    bg: [],
-    field: [],
-    judge: [],
-  });
-}
-
 export function buildBestdoriSkinCatalogOptionsFromDescriptors(
   descriptors: readonly import("../../resources/contracts").NetworkResourceDescriptor[],
 ): BestdoriSkinCatalogOptions {

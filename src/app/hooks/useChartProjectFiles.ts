@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntimeEnvironment } from "../../services/bestdori/transport";
-import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
+import { isMobileRuntime, saveStagedFileToDevice } from "../mobileRuntime";
 import { startOperation } from "../../logging/applicationLogger";
 import { userFacingErrorMessage } from "../../services/downloadError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { captureChartProject } from "../../project/projectResources";
 import type { ChartProject, ChartProjectDraft } from "../../project/chartProject";
+import { sanitizeFileName } from "../../chartCore";
 
 export function useChartProjectFiles(manager: ApplicationResourceManager, draft: ChartProjectDraft,
   restore: (project: ChartProject) => void, showDialog: (message: string, tone?: "info" | "error") => void) {
@@ -26,18 +27,18 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
   };
   const save = () => run("save", async () => {
     const project = await captureChartProject(manager, draft);
-    const { exportProjectArchive } = await import("../../project/projectArchive");
-    const bytes = await exportProjectArchive(manager, project);
-    const fileName = `${project.metadata.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "chart"}.gcp`;
-    if (isTauriRuntimeEnvironment() && !isMobileRuntime()) {
-      // Raw IPC avoids base64 and JSON number-array expansion for BGM/MV payloads.
-      const path = await invoke<string | null>("save_chart_project_via_dialog", bytes);
-      if (path) showDialog(`项目已保存到 ${path.replace(/\\/g, "/")}`);
-    } else if (isTauriRuntimeEnvironment()) {
+    const { exportProjectArchive, exportProjectArchiveNatively } = await import("../../project/projectArchive");
+    const fileName = `${sanitizeFileName(project.metadata.title)}.gcp`;
+    if (isTauriRuntimeEnvironment()) {
+      // The application writes the archive from its resource store; media bytes never enter the page.
+      const path = await exportProjectArchiveNatively(manager, project, fileName, (command, args) => invoke<string | null>(command, args));
+      if (path === null) return;
+      if (!isMobileRuntime()) { showDialog(`项目已保存到 ${path.replace(/\\/g, "/")}`); return; }
       // The system "save as": octet-stream, so that it keeps .gcp rather than adding .zip.
-      const name = await saveFileToDevice(fileName, "application/octet-stream", bytes);
+      const name = await saveStagedFileToDevice(path, fileName, "application/octet-stream");
       if (name !== null) showDialog(`项目已保存为 ${name}`);
     } else {
+      const bytes = await exportProjectArchive(manager, project);
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
       const link = document.createElement("a"); link.href = url;
       link.download = fileName;

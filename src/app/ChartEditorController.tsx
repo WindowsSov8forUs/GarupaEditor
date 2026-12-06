@@ -5,6 +5,7 @@ import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion, type Spri
 import { isGarupaLongSlideShape } from "../chart";
 import { connectSlideNodes } from "./slideConnect";
 import { minimapLaneVisible } from "./editorMinimapGeometry";
+import { hiddenWidthOnLine, slideLineEndOf } from "./slideLineEnds";
 import { allowedSelectionWidthDelta, canResizeSelectionWidth, planSelectionWidthChange, type SelectionWidthContext, type SelectionWidthEdge } from "./selectionWidthDrag";
 import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELECTION_FRAME_MARGIN } from "./editorNoteMetrics";
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
@@ -177,6 +178,7 @@ import "../App.css";
 import { type OverlayDialogState } from "../components/OverlayDialogModal";
 import type { StaticRenderPayload } from "./staticRenderTypes";
 import { resolveOriginalPreviewSkin } from "../simulator/public/settings";
+import { SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY } from "../simulator/public/contracts";
 import { buildSimulatorLaunchDescriptor, createSimulatorLaunchRequestId } from "./simulator/buildSimulatorLaunchDescriptor";
 import { chartProjectionError } from "../project/projectChartAdapter";
 import { SIMULATOR_PRE_ADAPTATION_DEFAULTS, type SimulatorModeSelection } from "./simulator/preAdaptationContract";
@@ -1291,9 +1293,6 @@ function ChartEditorController() {
     }
     return roleMap;
   }, [slideChains]);
-  // The Slide tool commits every connection as it is made; its start alone is no chain, so the chains drawn are the
-  // committed ones.
-  const effectiveSlideChains = slideChains;
   /** The chains the Slide tool's current connection involves (its start's and its target's) and the segments it would
    * remove. */
   const slideConnectHighlight = useMemo(() => {
@@ -1322,7 +1321,7 @@ function ChartEditorController() {
 
   const slideRoleByNoteId = useMemo(() => {
     const roleMap = new Map<string, { chainId: string; index: number; length: number }>();
-    for (const chain of effectiveSlideChains) {
+    for (const chain of slideChains) {
       const ids = chain.noteIds.filter((id) => noteById.has(id));
       for (let index = 0; index < ids.length; index += 1) {
         const id = ids[index];
@@ -1333,7 +1332,7 @@ function ChartEditorController() {
       }
     }
     return roleMap;
-  }, [effectiveSlideChains, noteById]);
+  }, [slideChains, noteById]);
 
   const selectedNoteId = selectedNoteIds[0] ?? null;
   const isSlideBuilding = slideBuildState !== null;
@@ -1704,6 +1703,7 @@ function ChartEditorController() {
       }
       const overlappedExistingNoteIds = new Set<string>();
       const pastedNotes: ChartNote[] = [];
+      const pastedNotesByPosition = new Map<string, ChartNote[]>();
 
       for (const source of copiedChartPayload.notes) {
         const normalized = normalizeNote(
@@ -1726,16 +1726,9 @@ function ChartEditorController() {
           continue;
         }
         const positionKey = notePositionKey(normalized.lane, normalized.beat);
-        if (normalized.type !== "hidden") {
-          const hasOverlappedPastedNote = pastedNotes.some(
-            (note) =>
-              note.type !== "hidden" &&
-              notePositionKey(note.lane, note.beat) === positionKey &&
-              shouldPasteNoteOverlap(note, normalized),
-          );
-          if (hasOverlappedPastedNote) {
-            continue;
-          }
+        const pastedAtPosition = pastedNotesByPosition.get(positionKey);
+        if (pastedAtPosition?.some((note) => shouldPasteNoteOverlap(note, normalized))) {
+          continue;
         }
         const overlappedExistingNotes = existingNotesByPosition.get(positionKey) ?? [];
         for (const existingNote of overlappedExistingNotes) {
@@ -1745,6 +1738,8 @@ function ChartEditorController() {
         }
         sourceToPastedId.set(source.id, normalized.id);
         pastedNotes.push(normalized);
+        if (pastedAtPosition) pastedAtPosition.push(normalized);
+        else pastedNotesByPosition.set(positionKey, [normalized]);
       }
 
       const pastedNoteMap = new Map(pastedNotes.map((note) => [note.id, note] as const));
@@ -2385,7 +2380,6 @@ function ChartEditorController() {
   });
 
   const {
-    applySettingsPatch,
     stepActiveLane,
     stepActiveWidth,
     setActiveDirectionalType,
@@ -2967,7 +2961,13 @@ function ChartEditorController() {
     }
     const onLine = laneOnConnection(from, to, beat);
     const lane = isExGarupaEnabled ? Number(onLine.toFixed(6)) : Number((Math.round(onLine * 100) / 100).toFixed(2));
-    const node = normalizeNote({ id: createId(), type: "hidden", lane, beat, width: 1,
+    // HABAHIRO: as wide as the line is there, by the rule the Slide shapes place nodes; one lane otherwise.
+    const habahiro = settings.habahiro === true;
+    const lineFrom = slideLineEndOf(from, "outgoing", habahiro), lineTo = slideLineEndOf(to, "incoming", habahiro);
+    const width = !habahiro ? 1 : hiddenWidthOnLine(lineFrom, lineTo,
+      Math.abs(lineTo.lane - lineFrom.lane) > 1e-9 ? Math.max(0, Math.min(1, (onLine - lineFrom.lane) / (lineTo.lane - lineFrom.lane)))
+        : (beat - from.beat) / (to.beat - from.beat));
+    const node = normalizeNote({ id: createId(), type: "hidden", lane, beat, width,
       timingGroup: normalizeNoteTimingGroup(chain.timingGroup) }, settings);
     if (!node) {
       return;
@@ -3866,11 +3866,10 @@ function ChartEditorController() {
       if (!src) {
         return;
       }
-      if (audioContext) {
-        void playOneShotViaWebAudio(src);
-        return;
+      // A sound whose buffer is still decoding, or failed to decode, plays through its element instead.
+      if (!playOneShotViaWebAudio(src)) {
+        playOneShotViaHtml(src);
       }
-      playOneShotViaHtml(src);
     };
     const resolveNoteHitSe = (note: ChartNote): string | null => {
       if (note.type === "single") {
@@ -4660,7 +4659,7 @@ function ChartEditorController() {
       try {
         const next = buildHabahiroSkinSelection();
         syncingHabahiroSkinRef.current = true;
-        void applyBestdoriSkinSelectionRef.current(next, true)
+        void applyBestdoriSkinSelectionRef.current(next)
           .finally(() => {
             syncingHabahiroSkinRef.current = false;
           });
@@ -4673,7 +4672,7 @@ function ChartEditorController() {
       try {
         const next = buildStandardRhythmSkinSelection();
         syncingHabahiroSkinRef.current = true;
-        void applyBestdoriSkinSelectionRef.current(next, true)
+        void applyBestdoriSkinSelectionRef.current(next)
           .finally(() => {
             syncingHabahiroSkinRef.current = false;
           });
@@ -5091,7 +5090,7 @@ function ChartEditorController() {
     totalBeats,
     beatToY,
     notes: displayInteractiveNotes,
-    effectiveSlideChains,
+    effectiveSlideChains: slideChains,
     slideBuildState,
     noteById: displayNoteById,
     getRenderedNotePlacement,
@@ -5109,7 +5108,7 @@ function ChartEditorController() {
   const minimapBeatToTime = useCallback((beat: number) => beatToSeconds(beat, bpmTimeline), [bpmTimeline]);
   const minimapRenderModel = useEditorRenderModel({
     bpmTimeline, totalBeats, beatToY: minimapBeatToTime, notes: interactiveNotes,
-    effectiveSlideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
+    slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
     laneToColumn, getNoteSpanLanes, LANE_WIDTH: 1, longLineOpacityScale,
     isSimultaneousLineEnabled: false,
   });
@@ -5287,8 +5286,8 @@ function ChartEditorController() {
     slideBuildSelectedIdSet,
   ]);
   // Slide segments (see slideSegments.ts) are selected on their own, by key; a Long's line stands for its two notes.
-  const effectiveChainById = useMemo(() => new Map(effectiveSlideChains.map(chain => [chain.id, chain] as const)),
-    [effectiveSlideChains]);
+  const effectiveChainById = useMemo(() => new Map(slideChains.map(chain => [chain.id, chain] as const)),
+    [slideChains]);
   /** A Slide segment's two end notes, Hidden ones included. */
   const slideSegmentEndNoteIds = useCallback((segmentId: string): string[] => {
     const parsed = parseSlideSegmentId(segmentId);
@@ -5329,7 +5328,7 @@ function ChartEditorController() {
     const segmentIds = new Set<string>();
     if (selectedSegmentKeys.length === 0) return segmentIds;
     const keys = new Set(selectedSegmentKeys);
-    for (const chain of effectiveSlideChains) {
+    for (const chain of slideChains) {
       if (chain.long === true) continue;
       const nodes = chain.noteIds.map(id => noteById.get(id));
       if (nodes.some(note => !note)) continue;
@@ -5338,7 +5337,7 @@ function ChartEditorController() {
       }
     }
     return segmentIds;
-  }, [effectiveSlideChains, noteById, selectedSegmentKeys]);
+  }, [slideChains, noteById, selectedSegmentKeys]);
   useEffect(() => {
     if (selectedSegmentKeys.length === 0) return;
     const alive = new Set([...selectedSlideSegmentIds].map(id => slideSegmentKeyOf(id)));
@@ -5423,7 +5422,7 @@ function ChartEditorController() {
       overlayMode: layers.overlayMode, selected: false, muted: false }];
   }), [notes, getRenderedNotePlacement, getNoteSpanLanes, resolvePlacedNoteLayers, laneToColumn, minimapBeatToTime]);
   const minimapSegments = useMemo(() => {
-    const validByChain = new Map(effectiveSlideChains.map(chain => [chain.id, chain.noteIds
+    const validByChain = new Map(slideChains.map(chain => [chain.id, chain.noteIds
       .map(id => noteById.get(id)).filter((note): note is ChartNote => !!note).map(note => {
         const placement = getRenderedNotePlacement(note), span = getNoteSpanLanes(note);
         const start = noteLaneSpanStart(note.type, placement.lane, span);
@@ -5433,7 +5432,7 @@ function ChartEditorController() {
       const valid = validByChain.get(segment.chainId);
       return valid?.[segment.index] && valid[segment.index + 1];
     });
-  }, [effectiveSlideChains, noteById, getRenderedNotePlacement, getNoteSpanLanes, laneToColumn, laneValues.length,
+  }, [slideChains, noteById, getRenderedNotePlacement, getNoteSpanLanes, laneToColumn, laneValues.length,
     minimapRenderModel.connectionSegments]);
   // The overview covers the board's whole length (see totalDurationSec), so its edges are the board's.
   const minimapDuration = Math.max(1, totalDurationSec);
@@ -5656,7 +5655,7 @@ function ChartEditorController() {
     // The whole chart in seconds (every timing group, no SV transform) and lanes (x: 1 a lane).
     const timeOfBeat = (beat: number) => beatToSeconds(beat, bpmTimeline);
     const placed = {
-      LANE_WIDTH: 1, beatToY: timeOfBeat, effectiveSlideChains, getNoteSpanLanes, getRenderedNotePlacement,
+      LANE_WIDTH: 1, beatToY: timeOfBeat, effectiveSlideChains: slideChains, getNoteSpanLanes, getRenderedNotePlacement,
       getSlideAnchorLane, laneToColumn, noteById, notes, longLineOpacityScale, timingGroupOfNote: noteTimingGroupOf,
       isSimultaneousLineEnabled: appOptionSettings.simultaneousLineEnabled,
     };
@@ -5741,7 +5740,7 @@ function ChartEditorController() {
     bpmTimeline,
     canvasBpmVisualLines,
     canvasNoteVisuals,
-    effectiveSlideChains,
+    slideChains,
     getNoteSpanLanes,
     getRenderedNotePlacement,
     getSlideAnchorLane,
@@ -5841,6 +5840,8 @@ function ChartEditorController() {
           throw new Error("移动端预览数据写入失败。");
         }
         window.location.hash = targetUrl.hash;
+        // The mobile route reads its payload from storage and never announces readiness.
+        clearReadySubscription();
         return;
       }
 
@@ -5856,8 +5857,6 @@ function ChartEditorController() {
         url: targetUrl.toString(),
       });
 
-      renderWindow.once("tauri://created", () => {
-      });
       renderWindow.once("tauri://error", (event) => {
         releasePreparation?.();
         clearReadySubscription();
@@ -5968,19 +5967,27 @@ function ChartEditorController() {
       const requestId = createSimulatorLaunchRequestId();
       activeRequestId = requestId;
       const playbackPreset = WINDOW_SIZE_PRESETS.find((item) => item.id === playbackWindowPresetId)
-        ?? WINDOW_SIZE_PRESETS[0] ?? WINDOW_SIZE_PRESETS[1];
+        ?? WINDOW_SIZE_PRESETS[0];
       const width = Number(playbackPreset?.width ?? 1366);
       const height = Number(playbackPreset?.height ?? 768);
       const targetUrl = new URL(window.location.href);
       targetUrl.hash = `simulator?request=${encodeURIComponent(requestId)}`;
       closedUnlisten = await listen<SimulatorWindowClosedPayload>(SIMULATOR_WINDOW_CLOSED_EVENT, (event) => {
         if (event.payload?.requestId !== requestId) return;
-        exit(event.payload.status === "rejected" ? "failed" : event.payload.reason === "play-again" ? "play-again" : "leave");
+        // A lost graphics context ends a live that did run: the opener stays where it was ("blocked", no
+        // resource-read notice of its own) behind this notice of the cause.
+        const contextLost = event.payload.status === "rejected"
+          && event.payload.capability === SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY;
+        exit(contextLost ? "blocked" : event.payload.status === "rejected" ? "failed"
+          : event.payload.reason === "play-again" ? "play-again" : "leave");
         abandon();
         if (event.payload.status === "rejected") {
           const capability = event.payload.capability ?? "app.simulator.action-unavailable";
           const boundary = event.payload.boundary?.trim() ?? "当前播放器动作不可用，编辑器状态未改变。";
-          if (onExit) appLog("error", "simulator.window.launch-rejected", { capability, boundary });
+          if (contextLost) {
+            appLog("error", "simulator.window.graphics-context-lost", { boundary });
+            showDialog(boundary, "error");
+          } else if (onExit) appLog("error", "simulator.window.launch-rejected", { capability, boundary });
           else showDialog(`播放器未启动：\n${boundary}`, "error");
         }
       });
@@ -6301,7 +6308,6 @@ function ChartEditorController() {
         canDeleteSelection,
         deleteSelectedNotes,
         settings,
-        applySettingsPatch,
         minimapNotes,
         minimapWidth,
         trackZoneShiftX,

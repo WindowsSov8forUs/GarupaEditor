@@ -1,3 +1,4 @@
+import { withCause } from "./downloadError";
 import { invokeTauriCommand } from "./bestdori/transport";
 import { appLog } from "../logging/applicationLogger";
 import { checkOfficialMasterShape, schemaFingerprint } from "./officialMasterShape";
@@ -106,9 +107,14 @@ function laterVersion(a: string, b: string): boolean {
 const masterVersionPattern = /^\d+(?:\.\d+){0,5}$/;
 /** Shape against the server's complete schema, then the relations between the decoded tables. */
 export function validateOfficialMaster(master: OfficialMaster, server: OfficialServer): void {
+  // One startup hands the same decoded master to this check three times: read from the cache, kept by an
+  // unchanged revalidation, and merged. A master is never modified once decoded, so one pass per server holds.
+  if (validatedMasters.get(master) === server) return;
   checkOfficialMasterShape(master, server, "SuiteMasterGetResponse");
   validateOfficialMasterRelations(master);
+  validatedMasters.set(master, server);
 }
+const validatedMasters = new WeakMap<OfficialMaster, OfficialServer>();
 /** Relations between decoded tables; used alone for a merged master, whose rows were shape-checked per server. */
 export function validateOfficialMasterRelations(master: OfficialMaster): void {
   const fail = (): never => { throw new Error("官方主表结构或关联不完整，保留旧缓存"); };
@@ -160,7 +166,8 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
   const request = async <T>(args: Record<string, string>, stage: string): Promise<T> => {
     try { return await invokeTauriCommand<T>("official_music_request", args); }
-    catch (error) { throw new Error(`${server} ${stage}失败：${String(error)}`); }
+    // The command's failure arrives as an Error now; its text is what the command used to reject with.
+    catch (error) { throw withCause(new Error(`${server} ${stage}失败：${error instanceof Error ? error.message : String(error)}`), error); }
   };
   const requestVersion = async () => {
     const version = await request<AppVersion>({ clientVersion, server }, "主表版本检查");

@@ -167,6 +167,18 @@ export function useSelectionAndEditorSync(params: any) {
     return normalizeRhythmWidth(left.width) === normalizeRhythmWidth(right.width);
   }, [notePositionKey]);
 
+  /** Whether a note overlaps any of `others`, which are indexed by position once (overlap needs the same one). */
+  const overlapWithAny = useCallback((others: readonly ChartNote[]) => {
+    const byPosition = new Map<string, ChartNote[]>();
+    for (const other of others) {
+      const key = notePositionKey(other.lane, other.beat);
+      const list = byPosition.get(key);
+      if (list) list.push(other); else byPosition.set(key, [other]);
+    }
+    return (note: ChartNote): boolean =>
+      byPosition.get(notePositionKey(note.lane, note.beat))?.some(other => shouldNotesOverlap(note, other)) ?? false;
+  }, [notePositionKey, shouldNotesOverlap]);
+
   const commitSelectedNoteTransform = useCallback(
     (
       transform: (note: ChartNote) => ChartNote | null,
@@ -194,17 +206,16 @@ export function useSelectionAndEditorSync(params: any) {
       }
 
       const transformedNotes = Array.from(transformedById.values());
+      const overlapsTransformed = overlapWithAny(transformedNotes);
       const remained = allNotes.filter(
-        (note: ChartNote) =>
-          !selectedSet.has(note.id) &&
-          !transformedNotes.some((transformed) => shouldNotesOverlap(note, transformed)),
+        (note: ChartNote) => !selectedSet.has(note.id) && !overlapsTransformed(note),
       );
 
       const nextNotes = sortNotes([...remained, ...transformedNotes]);
       setNotes(nextNotes);
       setSlideChains((previous: any[]) => dropRemovedNotesFromChains(previous, nextNotes));
     },
-    [allNotes, normalizeNote, selectedNoteIds, setNotes, setSlideChains, settings, shouldNotesOverlap, sortNotes],
+    [allNotes, normalizeNote, overlapWithAny, selectedNoteIds, setNotes, setSlideChains, settings, sortNotes],
   );
 
   const applySelectedOffset = useCallback(
@@ -276,10 +287,9 @@ export function useSelectionAndEditorSync(params: any) {
 
         const transformedNotes = Array.from(transformedById.values());
         const transformedIdSet = new Set(transformedById.keys());
+        const overlapsTransformed = overlapWithAny(transformedNotes);
         const remained = allNotes.filter(
-          (note: ChartNote) =>
-            !transformedIdSet.has(note.id) &&
-            !transformedNotes.some((transformed) => shouldNotesOverlap(note, transformed)),
+          (note: ChartNote) => !transformedIdSet.has(note.id) && !overlapsTransformed(note),
         );
 
         const nextNotes = sortNotes([...remained, ...transformedNotes]);
@@ -297,7 +307,7 @@ export function useSelectionAndEditorSync(params: any) {
       setNotes,
       setSlideChains,
       settings,
-      shouldNotesOverlap,
+      overlapWithAny,
       slideChains,
       sortNotes,
       toFinite,

@@ -1,3 +1,5 @@
+import { encodeBase64 } from "../base64";
+import { sentBytes } from "../nativeByteChannel";
 import { loggedInvoke as invoke } from "../logging/applicationLogger";
 
 export type RuntimePlatform = "desktop" | "android" | "ios";
@@ -7,7 +9,9 @@ const MOBILE_ROUTE_PAYLOAD_PREFIX = "garupa-editor:mobile-route-payload:";
 export type ShareFileParams = {
   fileName: string;
   mimeType: string;
-  base64Data: string;
+  /** The file's bytes as base64 text, or the token of a file uploaded through the byte channel. */
+  base64Data?: string;
+  uploadToken?: string;
 };
 
 export type PreparedShareFile = {
@@ -140,15 +144,20 @@ export async function saveFileToDevice(fileName: string, mimeType: string, bytes
   const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
     .GarupaFiles;
   if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000)));
-  }
-  const prepared = await shareFile({ fileName, mimeType, base64Data: btoa(binary) });
+  const sent = await sentBytes(bytes, encodeBase64);
+  const prepared = await shareFile({ fileName, mimeType, ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : { base64Data: sent.base64 }) });
+  return saveStagedFileToDevice(prepared.path, fileName, mimeType);
+}
+
+/** saveFileToDevice for a file the application has already written to its share cache at `path`. */
+export function saveStagedFileToDevice(path: string, fileName: string, mimeType: string): Promise<string | null> {
+  const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
+    .GarupaFiles;
+  if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     pendingSaves.set(id, { resolve, reject });
-    try { bridge.save(id, prepared.path, fileName, mimeType); }
+    try { bridge.save(id, path, fileName, mimeType); }
     catch (error) { pendingSaves.delete(id); reject(error); }
   });
 }

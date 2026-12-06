@@ -3,76 +3,21 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import source from "../data/originalSongDetailProfile.json";
 import { normalizeDifficultyLevel, type ChartMetadata } from "../chartCore";
-import { OriginalPrefabModel, ORIGINAL_WORDING, originalAtlasFor, type OriginalPrefab } from "./originalPrefabModel";
-import { originalSpriteDrawingRect } from "./originalSpriteGeometry";
-import { originalSurfaceRow } from "./useOriginalSurface";
+import { OriginalPrefabModel, originalAtlasFor, type OriginalPrefab } from "./originalPrefabModel";
 import { OriginalPageVisible, OriginalPrefabView, type OriginalViewBindings } from "./OriginalPrefabView";
 import { OriginalDifficultySelect, OriginalFormInput, OriginalFormStepper, OriginalFormButton } from "./OriginalFormParts";
 import { OriginalTransferDialog } from "./OriginalTransferDialog";
-import { OriginalAuthoredDialog } from "./OriginalAuthoredDialog";
 import { OriginalSprite } from "./OriginalUi";
 import { OriginalProfilePagination } from "./originalProfilePagination";
 import { DIFFICULTY_LABEL_STYLE } from "./text/difficultyLabelStyle";
-import { useHorizontalTextScroll } from "./useHorizontalTextScroll";
 import { ORIGINAL_MARQUEE, ORIGINAL_MARQUEE_MASK, useOriginalMarquee } from "./OriginalMarquee";
 
 const prefabs = source.prefabs as unknown as Record<keyof typeof source.prefabs, OriginalPrefab>;
 
-const difficultyBase = new OriginalPrefabModel(prefabs.difficultyBase, { components: {
-  // MusicInfoController.SetlLockState(false) clears the serialized caption.
-  // Locked songs replace it with the acquisition-method wording instead.
-  277: { mText: "" },
-} });
-const difficultyBodyRect = difficultyBase.rect(difficultyBase.components.get(307)!);
-const difficultyBody = difficultyBase.components.get(307)!;
-const difficultyBodyTransform = difficultyBase.transform(difficultyBody.node);
-const difficultyBodyDrawing = originalSpriteDrawingRect(difficultyBodyRect,
-  originalSurfaceRow(originalAtlasFor(difficultyBody), difficultyBody.data.mSpriteName),
-  difficultyBody.data.mType, difficultyBodyTransform.scaleX, difficultyBodyTransform.scaleY,
-  difficultyBody.data.mFlip === 1 || difficultyBody.data.mFlip === 3,
-  difficultyBody.data.mFlip === 2 || difficultyBody.data.mFlip === 3, difficultyBody.data.mDrawRegion);
-const difficultyCaptionRect = difficultyBase.rect(difficultyBase.components.get(294)!);
-const difficultyBaseRect = {
-  x: difficultyBodyRect.x, y: Math.min(difficultyBodyRect.y, difficultyCaptionRect.y),
-  width: difficultyBodyRect.width,
-  // Align the drawn bottom, excluding the atlas's transparent bottom padding.
-  height: difficultyBodyDrawing.y + difficultyBodyDrawing.height - Math.min(difficultyBodyRect.y, difficultyCaptionRect.y),
-};
-const difficultyManager = new OriginalPrefabModel(prefabs.difficultyManager);
-const difficultyHost = difficultyBase.transform(6);
-const difficultyOrigin = { x: difficultyHost.x - difficultyBaseRect.x, y: -difficultyHost.y - difficultyBaseRect.y };
-const difficultyLayout = {
-  width: difficultyBaseRect.width, height: difficultyBaseRect.height,
-  positions: difficultyManager.components.get(15)!.data.buttonPositions.map((ref: { m_PathID: number }) => {
-    const point = difficultyManager.transform(ref.m_PathID);
-    return { x: difficultyOrigin.x + point.x, y: difficultyOrigin.y - point.y };
-  }),
-};
-/** The difficulty buttons under the jacket; without `onChange` they only show the difficulty. */
-export function SongDifficultySelect({ value, level, onChange }: {
-  value: ChartMetadata["difficulty"]; level: ChartMetadata["difficultyLevel"]; onChange?(value: ChartMetadata["difficulty"]): void;
-}) {
-  const model = new OriginalPrefabModel(prefabs.difficultyBase, { components: {
-    ...difficultyBase.overrides.components,
-    257: { mText: level },
-    258: { mText: source.wording.word_musicLevel },
-  } });
-  return <UiFitSurface width={difficultyBaseRect.width} height={difficultyBaseRect.height}>
-  <div className="song-difficulty-base" style={{ width: difficultyBaseRect.width, height: difficultyBaseRect.height }}>
-    <div className="original-prefab-origin" style={{ left: -difficultyBaseRect.x, top: -difficultyBaseRect.y }}>
-      <OriginalPrefabView model={model} />
-    </div>
-    <OriginalDifficultySelect value={value} onChange={difficulty => onChange?.(difficulty)} readOnly={!onChange}
-      layout={difficultyLayout}>
-      <div className="original-prefab-origin" style={{ left: difficultyOrigin.x, top: difficultyOrigin.y }}>
-        <OriginalPrefabView model={difficultyManager} />
-      </div>
-    </OriginalDifficultySelect>
-  </div>
-  </UiFitSurface>;
-}
-
 const profileMaskModel = new OriginalPrefabModel(prefabs.profilePageMask);
+// Unmodified models the components below read their source measurements from.
+const jacketSource = new OriginalPrefabModel(prefabs.jacket);
+const mvHeaderSource = new OriginalPrefabModel(prefabs.profileMvHeader);
 const profilePanel = profileMaskModel.components.get(745)!;
 const profileMask = profilePanel.data;
 const maskWidth = profileMask.mClipRange.z, maskHeight = profileMask.mClipRange.w;
@@ -132,198 +77,8 @@ export function SongProfilePageMask({ children, rect = PROFILE_MASK_RECT }: { ch
   }}>{children}</div>;
 }
 
-/** CN profile rank button; the editor replaces account rewards with chart-level editing. */
-/** The level badge; without `onChange` it is not a button. */
-function SongProfileLevel({ level, onChange }: { level: string; onChange?(value: string): void }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(Number(normalizeDifficultyLevel(level)));
-  const apply = () => { onChange?.(normalizeDifficultyLevel(draft)); setOpen(false); };
-  const model = new OriginalPrefabModel(prefabs.profileRank, { components: {
-    775: { mText: level, mEncoding: false },
-    780: { mText: source.wording.myProfile_contentCaption_rank },
-  } });
-  return <>
-    <OriginalPrefabView model={model} bindings={onChange ? { buttons: {
-      846: { label: `谱面等级 ${level}`, action: () => { setDraft(Number(normalizeDifficultyLevel(level))); setOpen(true); } },
-    } } : { omit: new Set([846]) }} />
-    {createPortal(<OriginalTransferDialog open={open} title="谱面等级" fitContent onClose={() => setOpen(false)}>
-      <div className="transfer-body">
-        <div className="transfer-page">
-          <OriginalFormStepper title="谱面等级" value={draft} minimum={0} maximum={99} onChange={setDraft} />
-        </div>
-        <div className="transfer-actions">
-          <OriginalFormButton onClick={() => setOpen(false)}>取消</OriginalFormButton>
-          <OriginalFormButton tone="pink" onClick={apply}>确定</OriginalFormButton>
-        </div>
-      </div>
-    </OriginalTransferDialog>, document.body)}
-  </>;
-}
-
-/** PublishConfigDialog's first grid cell and SingleToggleButton, with an editor-owned field. */
-function SongProfileSettings({ isFullLength, onChange }: { isFullLength: boolean; onChange(value: boolean): void }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(isFullLength === true);
-  // The original mutates its working cache, then saves when Close is invoked.
-  const close = () => { onChange(draft); setOpen(false); };
-  const button = new OriginalPrefabModel(prefabs.profileSettingsButton, { components: {
-    686: { mText: source.wording.word_setting },
-  } });
-  const dialog = new OriginalPrefabModel(prefabs.profileSettingsDialog, { components: {
-    208: { mText: "歌曲设定" },
-    279: { mText: ORIGINAL_WORDING.dialog_button_close },
-    199: { mText: "完整版" },
-    // SingleToggleButton.changeSprite updates both content and pressed-cover sprites.
-    287: { mSpriteName: draft ? "button_pink" : "button_gray" },
-    288: { mSpriteName: draft ? "button_pink" : "button_gray" },
-    223: { mText: ORIGINAL_WORDING[draft ? "word_on" : "word_off"],
-      mColor: draft ? { r: 1, g: 1, b: 1, a: 1 } : { r: 80 / 255, g: 80 / 255, b: 80 / 255, a: 1 },
-      mEffectColor: draft ? { r: 1, g: 59 / 255, b: 114 / 255, a: 1 } : { r: 1, g: 1, b: 1, a: 1 } },
-  } });
-  return <>
-    <OriginalPrefabView model={button} bindings={{ buttons: {
-      663: { label: "歌曲设定", action: () => { setDraft(isFullLength === true); setOpen(true); } },
-    } }} />
-    {createPortal(<OriginalAuthoredDialog open={open} model={dialog} onClose={close}
-      bindings={{ buttons: {
-        254: { action: close },
-        295: { label: "完整版", role: "checkbox", selected: draft, action: () => setDraft(value => !value) },
-      } }} />, document.body)}
-  </>;
-}
-
-function SongFeatureIcon({ id, label }: { id: 55 | 90; label: string }) {
-  const prefab = prefabs.songFeatureIcons;
-  const model = new OriginalPrefabModel({ ...prefab,
-    nodes: prefab.nodes.map(node => ({ ...node, active: true })),
-    components: prefab.components.filter(component => component.id === id),
-  });
-  const rect = model.rect(model.components.get(id)!);
-  return <div role="img" aria-label={label} style={{ position: "relative", width: rect.width, height: rect.height, flexShrink: 0 }}>
-    <div className="original-prefab-origin" style={{ left: -rect.x, top: -rect.y }}>
-      <OriginalPrefabView model={model} />
-    </div>
-  </div>;
-}
-
-function SongProfileDifficulty({ difficulty, hasSpecialNotes, hasMv }: {
-  difficulty: ChartMetadata["difficulty"]; hasSpecialNotes: boolean; hasMv: boolean;
-}) {
-  const style = DIFFICULTY_LABEL_STYLE[difficulty];
-  const rgba = (value: number) => ({ r: (value >> 16 & 255) / 255, g: (value >> 8 & 255) / 255, b: (value & 255) / 255, a: 1 });
-  // Reuse DifficultyLabelObject.Setup(type, false), inside the first title image slot.
-  const model = new OriginalPrefabModel(prefabs.difficultyLabel, {
-    nodes: { 2: { x: style.offsetX } },
-    components: {
-      10: { mColor: rgba(style.background) },
-      11: { mText: difficulty, mEffectColor: rgba(style.outline), mSpacingX: style.spacing },
-    },
-  });
-  const mount = profileInformationModel.transform(98);
-  const featureMount = profileInformationModel.transform(47);
-  const degree = new OriginalPrefabModel(prefabs.profileDegreeSlot);
-  const slot = degree.rect(degree.components.get(21)!);
-  const badge = model.rect(model.components.get(10)!);
-  // Keep the authored slot; display its fitted badge at two-thirds size.
-  // Scale text and background together, centered within the unchanged slot.
-  const scale = Math.min(slot.width / badge.width, slot.height / badge.height) * (2 / 3);
-  const featureModel = new OriginalPrefabModel(prefabs.songFeatureIcons);
-  const features = ([55, 90] as const).map(id => ({ id, rect: featureModel.rect(featureModel.components.get(id)!) }));
-  const featureLeft = Math.min(...features.map(item => item.rect.x));
-  const featureTop = Math.min(...features.map(item => item.rect.y));
-  return <><div data-profile-difficulty={difficulty} style={{ position: "absolute",
-    left: mount.x + slot.x, top: -mount.y + slot.y,
-    width: slot.width, height: slot.height, zIndex: 5,
-    display: "flex", alignItems: "center", justifyContent: "center" }}>
-    <div style={{ position: "relative", width: badge.width * scale, height: badge.height * scale, flexShrink: 0 }}>
-    <div className="original-prefab-origin" style={{ left: -badge.x * scale,
-      top: -badge.y * scale,
-      transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-      <OriginalPrefabView model={model} />
-    </div>
-    </div>
-  </div>
-  <div data-profile-song-features style={{ position: "absolute",
-    left: featureMount.x + slot.x, top: -featureMount.y + slot.y,
-    width: slot.width, height: slot.height, zIndex: 5 }}>
-    {features.map(({ id, rect }) => (id === 55 ? hasMv : hasSpecialNotes) &&
-      <div key={id} style={{ position: "absolute",
-        // Mount the authored icon group at the slot origin, without centering
-        // or closing the original spacing when either icon is hidden.
-        left: rect.x - featureLeft,
-        top: rect.y - featureTop }}>
-        <SongFeatureIcon id={id} label={id === 55 ? "已载入 MV" : "包含 SPECIAL 音符"} />
-      </div>)}
-  </div></>;
-}
-
 type NoteStatisticsContent = (expanded: boolean, onChange: (expanded: boolean) => void,
   fit?: { shrink: number; bottomShift: number }) => ReactNode;
-
-export function SongProfileInformation({ title, artist, duration, bpm, count, cover, level, difficulty, hasSpecialNotes, hasMv, mv, onChangeMv, illustBackground, onChangeIllustBackground, onRemoveIllustBackground, noteStatistics, isFullLength, onFullLengthChange, onLevelChange, onTitleChange, onArtistChange }: {
-  title: string; artist: string; duration: string; bpm: string; count: number; cover: string | null; onTitleChange?(value: string): void;
-  level: string; difficulty: ChartMetadata["difficulty"]; onLevelChange?(value: string): void;
-  hasSpecialNotes: boolean; hasMv: boolean;
-  mv: string | null; onChangeMv?(): void; noteStatistics: NoteStatisticsContent;
-  illustBackground: string | null; onChangeIllustBackground?(): void; onRemoveIllustBackground?(): void;
-  onArtistChange?(value: string): void;
-  isFullLength: boolean; onFullLengthChange?(value: boolean): void;
-}) {
-  // Without the change handlers the profile only shows the song (the song information page); with them it edits it.
-  const nameHost = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  useHorizontalTextScroll(nameHost, "input");
-  const model = new OriginalPrefabModel(prefabs.profileInformation, { components: {
-    725: { mText: artist, mEncoding: false },
-    754: { mText: "艺术家", mEncoding: false },
-  } });
-  const backgroundModel = new OriginalPrefabModel({ ...prefabs.profileInformation,
-    components: prefabs.profileInformation.components.filter(component => component.id === 859),
-  }, { components: { 859: { mHeight: bottomBackground.height + (expanded ? 215 : 0) } } });
-  const nameRect = model.rect(model.components.get(662)!);
-  const artistRect = model.rect(model.components.get(676)!);
-  const thumbnailPosition = model.transform(95);
-  const thumbnail = new OriginalPrefabModel(prefabs.profileThumbnail, { nodes: {
-    9: { scaleX: source.profileThumbnailScale, scaleY: source.profileThumbnailScale },
-  } });
-  return <div className="song-profile-information" style={{ width: profileBounds.width, height: profileBounds.height }}>
-    <div className="original-prefab-origin" style={{ left: -profileBounds.x, top: -profileBounds.y, zIndex: 0 }}>
-      <OriginalPrefabView model={backgroundModel} />
-    </div>
-    <div className="original-prefab-origin" data-original-panel="829" hidden={expanded}
-      style={{ left: -profileBounds.x, top: -profileBounds.y, zIndex: 0 }}>
-      <OriginalPrefabView model={model} bindings={{ omit: new Set([657, 662, 676, 680, 681, 696, 706, 725, 859]) }} />
-      <SongProfileLevel level={level} onChange={onLevelChange} />
-      <SongProfileDifficulty difficulty={difficulty} hasSpecialNotes={hasSpecialNotes} hasMv={hasMv} />
-      {onFullLengthChange && <SongProfileSettings isFullLength={isFullLength} onChange={onFullLengthChange} />}
-      <div className="original-prefab-origin song-profile-thumbnail" style={{
-        left: thumbnailPosition.x, top: -thumbnailPosition.y, zIndex: 5,
-      }}>
-        <OriginalPrefabView model={thumbnail} bindings={{ textures: { 126: cover
-          ? <img className="original-prefab-texture song-jacket-image" src={cover} alt="歌曲封面缩略图" />
-          : <span className="song-jacket-empty" aria-label="未设置封面" /> } }} />
-      </div>
-      <div ref={nameHost} className="song-profile-name" style={{ position: "absolute", left: nameRect.x, top: nameRect.y,
-        width: nameRect.width, height: nameRect.height, zIndex: 11 }}>
-        <OriginalFormInput source={{ model, background: 662, label: 657, marker: 681, input: 696 }}
-          aria-label="歌曲名" placeholder="未命名歌曲" value={title} readOnly={!onTitleChange}
-          onChange={event => onTitleChange?.(event.currentTarget.value)}
-          onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }} />
-      </div>
-      <div className="song-profile-artist" style={{ position: "absolute", left: artistRect.x, top: artistRect.y,
-        width: artistRect.width, height: artistRect.height, zIndex: model.components.get(676)!.data.mDepth }}>
-        <OriginalFormInput source={{ model, background: 676, label: 725, marker: 706, input: 680 }}
-          aria-label="艺术家" placeholder="未设置艺术家" value={artist} readOnly={!onArtistChange}
-          onChange={event => onArtistChange?.(event.currentTarget.value)}
-          onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }} />
-      </div>
-    </div>
-    <SongProfilePages duration={duration} bpm={bpm} count={count} mv={mv} onChangeMv={onChangeMv}
-      illustBackground={illustBackground} onChangeIllustBackground={onChangeIllustBackground}
-      onRemoveIllustBackground={onRemoveIllustBackground}
-      noteStatistics={noteStatistics} expanded={expanded} onExpandedChange={setExpanded} />
-  </div>;
-}
 
 const profilePager = new OriginalPrefabModel(prefabs.profilePager);
 const profilePagination = source.profilePagination;
@@ -532,13 +287,13 @@ function SongProfilePages({ duration, bpm, count, mv, onChangeMv, illustBackgrou
 }
 
 /** Fit an intact source component into its slot, without independently resizing its widgets. */
-function SourcePiece({ model, bindings, fitSlot = false, boundsModel = model }: { model: OriginalPrefabModel; bindings?: OriginalViewBindings; fitSlot?: boolean; boundsModel?: OriginalPrefabModel }) {
+function SourcePiece({ model, bindings, fitSlot = false, boundsModel = model, overflowVisible = false }: { model: OriginalPrefabModel; bindings?: OriginalViewBindings; fitSlot?: boolean; boundsModel?: OriginalPrefabModel; overflowVisible?: boolean }) {
   const rects = [...boundsModel.components.values()].filter(c => boundsModel.isActive(c.node)
     && ["UISprite", "UILabel", "UITexture"].includes(c.kind)).map(c => model.rect(c));
   const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
   const width = Math.max(...rects.map(r => r.x + r.width)) - x;
   const height = Math.max(...rects.map(r => r.y + r.height)) - y;
-  return <UiFitSurface width={width} height={height} fillSlot={fitSlot}>
+  return <UiFitSurface width={width} height={height} fillSlot={fitSlot} overflowVisible={overflowVisible}>
     <div className="original-prefab-origin" style={{ left: -x, top: -y }}>
       <OriginalPrefabView model={model} bindings={bindings} />
     </div>
@@ -556,7 +311,7 @@ function songJacketBoundsModel(withChangeButton: boolean) {
 export function SongJacket({ source: url, charter, difficulty, isFullLength = false, onChangeCover }: {
   source: string | null; charter: string; difficulty: ChartMetadata["difficulty"]; isFullLength?: boolean; onChangeCover?(): void;
 }) {
-  const original = new OriginalPrefabModel(prefabs.jacket);
+  const original = jacketSource;
   const caption = original.components.get(264)!;
   const value = original.components.get(270)!;
   const badge = original.components.get(373)!;
@@ -679,7 +434,7 @@ export function SongJacketPicker({ source: url, difficulty, isFullLength, onPick
   /** Without it the cover is only shown (歌曲信息), "无" when there is none. */
   onPick?(): void;
 }) {
-  const original = new OriginalPrefabModel(prefabs.jacket);
+  const original = jacketSource;
   const frame = original.components.get(313)!;
   const image = original.components.get(279)!;
   // The frame's top stays 4 above the image; its bottom is as far below it.
@@ -692,11 +447,12 @@ export function SongJacketPicker({ source: url, difficulty, isFullLength, onPick
     369: { mAtlas: { m_FileID: 2, m_PathID: 1883 } },
   } });
   const imageRect = model.rect(image);
-  // Fitted by the frame alone: the FULL label coming and going does not resize the cover.
+  // Fitted by the frame alone: the FULL label coming and going does not resize the cover. The label reaches past the
+  // frame's right edge, so the surface does not clip it.
   const boundsModel = songJacketPickerBounds();
   const content = url ? <img className="song-jacket-image" src={url} alt="歌曲封面" draggable={false} />
     : <span className="song-jacket-picker-empty">{onPick ? "点击上传封面" : "无"}</span>;
-  return <SourcePiece model={model} boundsModel={boundsModel} fitSlot bindings={{ textures: { 279: onPick
+  return <SourcePiece model={model} boundsModel={boundsModel} fitSlot overflowVisible bindings={{ textures: { 279: onPick
     ? <button type="button" className="original-button original-prefab-texture song-jacket-picker"
       aria-label={url ? "更换封面" : "上传封面"} style={{ width: imageRect.width, height: imageRect.height }} onClick={onPick}>
       {content}
@@ -798,7 +554,7 @@ const TITLE_FIELD_RAISE = 6;
 export function ProfileSmallButton({ text, label, width, x, y, on = false, onClick }: {
   text: string; label: string; width: number; x: number; y: number; on?: boolean; onClick(): void;
 }) {
-  const source = new OriginalPrefabModel(prefabs.profileMvHeader);
+  const source = mvHeaderSource;
   const sprite = source.components.get(849)!, collider = source.components.get(644)!, caption = source.components.get(964)!;
   const extraHit = collider.data.m_Size.x - sprite.data.mWidth, extraLabel = caption.data.mWidth - sprite.data.mWidth;
   const spriteName = on ? "button_pink" : "button_gray";
@@ -905,7 +661,7 @@ export function SongProfileEditor({ width, title, artist, isFullLength, difficul
   editPages?: readonly SongProfileEditPage[];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const inputs = new OriginalPrefabModel(prefabs.profileInformation);
+  const inputs = profileInformationModel;
   // The name's field as the detail's name row: 44 high, 28 text.
   const nameInputs = new OriginalPrefabModel(prefabs.profileInformation, { components: {
     662: { mHeight: TITLE_ROW_HEIGHT }, 657: { mFontSize: TITLE_FONT, mHeight: TITLE_ROW_HEIGHT },

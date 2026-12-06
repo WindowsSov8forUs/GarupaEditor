@@ -1336,12 +1336,13 @@ dependencies = [
 
 [[package]]
 name = "garupa-editor"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 dependencies = [
  "aes",
  "base64 0.22.1",
  "bzip2",
  "cbc",
+ "crc32fast",
  "httpdate",
  "log",
  "reqwest 0.12.28",

@@ -7,11 +7,7 @@ import { useOriginalFontRevision } from "./useOriginalFontRevision";
 import { originalLabelBaseline, originalLabelFirstBaseline } from "./text/originalLabelMetrics";
 import formProfile from "../data/originalFormProfile.json";
 import "./OriginalFormParts.css";
-
-const caption = ORIGINAL_PREFABS.optionpagecaption!;
 const settingsLayout = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
-const captionToSubtitle = settingsLayout.transform(settingsLayout.components.get(516)!.node).y
-  - settingsLayout.transform(settingsLayout.components.get(561)!.node).y;
 const subtitleRowHeight = Math.max(44, settingsLayout.rect(settingsLayout.components.get(561)!).height);
 /** Height of the OriginalFormSubtitle row, in design px; its bar is centred in it. */
 export const ORIGINAL_FORM_SUBTITLE_HEIGHT = subtitleRowHeight;
@@ -33,10 +29,7 @@ const formPrefabs = formProfile.prefabs as unknown as Record<string, OriginalPre
 
 const stepperSource = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
 const stepperRoot = stepperSource.nodeAt("HiSpeed");
-const stepperNodes = stepperSource.prefab.nodes.filter(node => stepperSource.isWithin(node.id, stepperRoot.id))
-  .map(node => node.id === stepperRoot.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const stepperPrefab = { ...stepperSource.prefab, nodes: stepperNodes,
-  components: stepperSource.prefab.components.filter(component => stepperNodes.some(node => node.id === component.node)) };
+const stepperPrefab = stepperSource.subtree(stepperRoot.id);
 const stepperLayout = new OriginalPrefabModel(stepperPrefab);
 const stepperBody = stepperLayout.nodeAt("HiSpeed/Body");
 
@@ -304,14 +297,11 @@ export function OriginalFormInput({ multiline = false, rows = 6, className = "",
 }
 
 /** SubTitle/base is a separate source component, not an OptionPageCaption. */
+// The subtitle's subtree, cut out once: only the text and width differ between renders.
+const subtitlePrefab = settingsLayout.subtree(settingsLayout.nodeAt("HiSpeed/SubTitle").id);
 export function OriginalFormSubtitle({ text }: { text: string }) {
   const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
-  const root = source.nodeAt("HiSpeed/SubTitle");
-  const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, root.id))
-    .map(node => node.id === root.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-  const prefab = { ...source.prefab, nodes,
-    components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+  const prefab = subtitlePrefab;
   const local = new OriginalPrefabModel(prefab), background = local.components.get(561)!;
   const rect = local.rect(background), label = local.components.get(574)!;
   const inset = local.rect(label).x - rect.x;
@@ -376,9 +366,10 @@ export function OriginalCaptionField({ caption, ...props }: { caption: string } 
   </div>;
 }
 
+const noteSource = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
 export function OriginalFormNote({ text, lines }: { text: string; lines?: number }) {
   const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
+  const source = noteSource;
   const label = source.components.get(351)!, node = source.nodes.get(label.node)!;
   const height = lines === undefined ? label.data.mHeight
     : lines * (label.data.mFontSize + label.data.mSpacingY);
@@ -396,7 +387,7 @@ export function OriginalFormNote({ text, lines }: { text: string; lines?: number
  */
 export function OriginalFormMessage({ text, lines = 1 }: { text: string; lines?: number }) {
   const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.selectablecommondialog!);
+  const source = buttonSource;
   const label = source.componentAt(source.nodeAt("Window/ContentsText").id, "UILabel")!, node = source.nodes.get(label.node)!;
   const height = lines * (label.data.mFontSize + label.data.mSpacingY);
   const model = new OriginalPrefabModel({ resource: source.prefab.resource,
@@ -437,43 +428,6 @@ export function OriginalDifficultySelect({ value, onChange, layout, children, av
         </div>
       </div>;
     })}
-  </div>;
-}
-/** Editor content inside the original caption prefab; only the available width is adapted. */
-export function OriginalFormTitle({ text, followedBySubtitle = false }: { text: string; followedBySubtitle?: boolean }) {
-  const { ref, width } = useFormWidth();
-  const source = new OriginalPrefabModel(caption);
-  const sourceBackground = source.components.get(11)!;
-  const background = source.rect(sourceBackground);
-  const sourceLabel = source.components.get(9)!;
-  const sourceLabelRect = source.rect(sourceLabel);
-  const sourceStar = source.components.get(12)!;
-  const inset = sourceLabelRect.x - background.x;
-  const horizontalShift = (background.width - width) / 2;
-  const model = new OriginalPrefabModel(caption, {
-    nodes: {
-      [sourceLabel.node]: { x: source.nodes.get(sourceLabel.node)!.position.x + horizontalShift },
-      [sourceStar.node]: { x: source.nodes.get(sourceStar.node)!.position.x + horizontalShift },
-    },
-    components: {
-      9: { mText: text, mWidth: Math.max(1, width - inset * 2), mMaxLineCount: 1 },
-      11: { mWidth: Math.max(1, width / Math.abs(source.transform(sourceBackground.node).scaleX)) },
-    },
-  });
-  // The label is taller than the painted strip. Reserve its complete authored
-  // widget and effect extent so a scrolling page cannot clip the heading.
-  const bounds = [9, 11, 12].map(id => model.rect(model.components.get(id)!));
-  const effect = sourceLabel.data.mEffectStyle ? Math.abs(sourceLabel.data.mEffectDistance?.y ?? 0) : 0;
-  const top = Math.min(...bounds.map(box => box.y)) - effect;
-  const bottom = Math.max(...bounds.map(box => box.y + box.height)) + effect;
-  const painted = model.rect(model.components.get(11)!);
-  const nextRowTop = painted.y + painted.height / 2 - top + captionToSubtitle - subtitleRowHeight / 2;
-  return <div ref={ref} className="original-form-title" role="heading" aria-level={2} aria-label={text}
-    style={{ height: bottom - top, marginBottom: followedBySubtitle
-      ? `calc(${nextRowTop - (bottom - top)}px - var(--transfer-section-gap))` : undefined }}>
-    {width > 0 && <div className="original-prefab-origin" style={{ left: width / 2, top: -top }}>
-      <OriginalPrefabView model={model} />
-    </div>}
   </div>;
 }
 
@@ -529,10 +483,9 @@ export function OriginalFormButton({ tone = "gray", size = "normal", children, c
   const { model, left, top, width, height } = useMemo(() => {
     const labelId = tone === "pink" ? 42 : 38;
     const root = buttonSource.nodes.get(buttonSource.components.get(buttonId)!.node)!;
-    const nodes = buttonSource.prefab.nodes.filter(node => buttonSource.isWithin(node.id, root.id))
-      .map(node => node.id === root.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-    const model = new OriginalPrefabModel({ ...buttonSource.prefab, nodes,
-      components: buttonSource.prefab.components.filter(component => nodes.some(node => node.id === component.node))
+    const button = buttonSource.subtree(root.id);
+    const model = new OriginalPrefabModel({ ...button,
+      components: button.components
         .map(component => component.id === buttonId && size !== "normal" ? { ...component, data: { ...component.data,
           initializeTemplateWidth: size === "icon" ? 8 : 4, initializeTemplateHeight: size === "tall" ? 4 : 3 } } : component) },
       { components: { [labelId]: { mText: label, ...(size !== "normal"

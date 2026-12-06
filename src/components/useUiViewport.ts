@@ -56,9 +56,3 @@ export function useUiViewport() {
 export function useOriginalUiScale(): number {
   return useUiViewport().scale;
 }
-
-export function centeredUiSpace(bounds: Pick<DOMRect, "left" | "right">, viewportWidth: number) {
-  const center = viewportWidth / 2;
-  return { width: 2 * Math.max(0, Math.min(center - bounds.left, bounds.right - center)),
-    offset: center - (bounds.left + bounds.right) / 2 };
-}

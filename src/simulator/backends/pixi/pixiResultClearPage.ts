@@ -170,13 +170,12 @@ export class PixiResultClearPage {
     this.phase = "evaluating"; this.elapsed = 0;
     this.banner.root.visible = true;
     // SoloClearJudgement.playEffectsOnStart: Demo or MoveTime goes to playSuccess, bypassing the
-    // rank-selected base effects, like Auto.
-    const bypassRank = this.result.isAutoLive || this.omitScore;
+    // rank-selected base effects. Nothing else does: an Auto live is judged by its rank like any other.
+    const bypassRank = this.omitScore;
     const showShine = !this.failed && !bypassRank;
     this.widgets.nodes.get(gaugeRoot + "/GaugeShine")!.visible = showShine;
     this.widgets.sprites.get(gaugeRoot + "/GaugeShine")!.alpha = effects.gaugeShine.start;
     this.shineElapsed = showShine ? 0 : null;
-    // Auto's playEffectsOnStart bypasses rank effects but still plays success SE.
     return this.failed && !bypassRank ? "failed" : "success";
   }
 

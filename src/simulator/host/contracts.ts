@@ -1,5 +1,4 @@
 import type {
-  SimulatorBackends,
   SimulatorBackendTraceEvent,
 } from "../backends/contracts";
 import type { ChartConstructionResult } from "../engine/chart/types";
@@ -118,8 +117,3 @@ export interface SimulatorEngine {
   /** Completes asynchronous host resource release after synchronous disposal. */
   settleDisposal?(): Promise<SimulatorResult<void>>;
 }
-
-export type CreateSimulatorEngine = (
-  input: SimulatorEngineInput,
-  backends: SimulatorBackends,
-) => SimulatorResult<SimulatorEngine>;

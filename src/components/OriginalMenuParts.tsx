@@ -8,10 +8,8 @@ export function OriginalHeaderMenuButton({ open, onClick }: { open: boolean; onC
   const model = useMemo(() => {
     const source = new OriginalPrefabModel(ORIGINAL_PREFABS.header!);
     const root = source.nodeAt("TopRightMenu/buttonMenu");
-    const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, root.id)).map(node => node.id === root.id
-      ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-    return new OriginalPrefabModel({ ...source.prefab, nodes,
-      components: source.prefab.components.filter(item => nodes.some(node => node.id === item.node)) }, {
+    const prefab = source.subtree(root.id), nodes = prefab.nodes;
+    return new OriginalPrefabModel(prefab, {
       nodes: Object.fromEntries(nodes.filter(node => /new|alert/i.test(node.name) ||
         source.componentAt(node.id, "StarUIButton")?.id === 196 || source.componentAt(node.id, "StarUIButton")?.id === 197).map(node => [node.id, { active: false }])),
     });

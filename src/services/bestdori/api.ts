@@ -1,3 +1,6 @@
+import { sentBytes } from "../../nativeByteChannel";
+import { isPlainRecord as isRecord } from "../../isRecord";
+import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
 import { downloadBytes } from "../download";
@@ -25,7 +28,6 @@ import type { OfficialSongInfo } from "../officialMusicLibrary";
 /** Song data the resource and import helpers read: a Bestdori song, or an official library song built from the master. */
 export type SongResourceInfo = BestdoriSongInfo | OfficialSongInfo;
 import {
-  decodeBase64ToArrayBuffer,
   invokeTauriCommand,
   isTauriRuntimeEnvironment,
 } from "./transport";
@@ -299,29 +301,12 @@ function normalizeBestdoriFileBytes(value: ArrayBuffer | Uint8Array): Uint8Array
   return new Uint8Array(value);
 }
 
-function encodeBytesToBase64(bytes: Uint8Array): string {
-  if (bytes.length === 0) {
-    return "";
-  }
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.subarray(index, index + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
-}
-
 function trimNonEmptyStringOrNull(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function ensureCommunityPostPayloadField(
@@ -661,11 +646,18 @@ export async function fetchBestdoriJson<T>(endpoint: string, label = "bestdori j
   return requestBestdoriJson<T>(absoluteEndpoint, label);
 }
 
+/** An upload's file as its command takes it: through the Android byte channel where there is one, else base64. */
+async function sentFile(bytes: Uint8Array): Promise<{ uploadToken: string } | { fileBase64: string }> {
+  const sent = await sentBytes(bytes, encodeBase64);
+  return "uploadToken" in sent ? sent : { fileBase64: sent.base64 };
+}
+
 async function requestBestdoriPostJson<T>(
   endpoint: string,
   label: string,
   payload: Record<string, unknown>,
-  options?: { hostScope?: RequestHostScope },
+  /** `progress`: the response is a download the application shows progress for. */
+  options?: { hostScope?: RequestHostScope; progress?: boolean },
 ): Promise<T> {
   const normalizedEndpoint = endpoint.trim();
   if (!normalizedEndpoint) {
@@ -676,9 +668,10 @@ async function requestBestdoriPostJson<T>(
       url: normalizedEndpoint,
       payload,
       hostScope: options?.hostScope ?? "bestdori",
+      progress: options?.progress === true,
     });
   }
-  const activity = new URL(normalizedEndpoint).pathname === "/api/post/list" ? downloadActivity.begin() : undefined;
+  const activity = options?.progress ? downloadActivity.begin() : undefined;
   try {
     const response = await fetch(normalizedEndpoint, {
       method: "POST",
@@ -739,16 +732,12 @@ async function requestBestdoriPostMultipartFileJson<T>(
     return invokeTauriCommand<T>("bestdori_post_multipart_file", {
       params: {
         url: normalizedEndpoint,
-        fieldName: files[0]?.fieldName ?? params.fieldName,
-        fileName: files[0]?.fileName ?? params.fileName,
-        fileBase64: encodeBytesToBase64(files[0]?.fileBytes ?? params.fileBytes),
-        mimeType: trimNonEmptyStringOrNull(files[0]?.mimeType ?? params.mimeType) ?? null,
-        files: files.map((file) => ({
+        files: await Promise.all(files.map(async (file) => ({
           fieldName: file.fieldName,
           fileName: file.fileName,
-          fileBase64: encodeBytesToBase64(file.fileBytes),
+          ...await sentFile(file.fileBytes),
           mimeType: trimNonEmptyStringOrNull(file.mimeType) ?? null,
-        })),
+        }))),
         fields: params.fields ?? null,
         hostScope: params.hostScope ?? "bestdori",
       },
@@ -783,28 +772,55 @@ async function requestBestdoriPostMultipartFileJson<T>(
   return response.json() as Promise<T>;
 }
 
-async function requestBestdoriBinaryBase64(
+async function requestBestdoriBinary(
   endpoint: string,
   label: string,
   options?: { hostScope?: RequestHostScope },
-): Promise<string> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const normalizedEndpoint = endpoint.trim();
   if (!normalizedEndpoint) {
     throw new Error(`${label} endpoint is empty`);
   }
   if (isTauriRuntimeEnvironment()) {
-    return invokeTauriCommand<string>("bestdori_fetch_binary", {
+    const bytes = bytesFromIpc(await invokeTauriCommand<unknown>("bestdori_fetch_binary", {
       url: normalizedEndpoint,
       hostScope: options?.hostScope ?? "bestdori",
+    }));
+    if (bytes === null) throw new Error(`${label} returned malformed binary data`);
+    return bytes;
+  }
+  return new Uint8Array(await downloadBytes(normalizedEndpoint));
+}
+
+/** A package file fetched for installation: its bytes, or the token of the copy the platform staged in its store. */
+export type FetchedInstallFile =
+  | { readonly bytes: Uint8Array; readonly byteLength: number }
+  | { readonly stagedToken: string; readonly byteLength: number };
+
+/**
+ * Fetches one file of a resource package. Under Tauri the file is downloaded straight into the resource store
+ * and only a token comes back; the install that follows names it.
+ */
+export async function fetchBestdoriInstallFile(url: string, label: string): Promise<FetchedInstallFile> {
+  const normalizedEndpoint = url.trim();
+  if (!normalizedEndpoint) throw new Error(`${label} endpoint is empty`);
+  if (isTauriRuntimeEnvironment()) {
+    const staged = await invokeTauriCommand<{ token: string; byteLength: number }>("bestdori_fetch_to_resource_stage", {
+      url: normalizedEndpoint,
+      hostScope: "bestdori",
     });
+    return { stagedToken: staged.token, byteLength: staged.byteLength };
   }
-  const buffer = await downloadBytes(normalizedEndpoint);
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += 1) {
-    binary += String.fromCharCode(bytes[index]);
-  }
-  return btoa(binary);
+  const bytes = new Uint8Array(await downloadBytes(normalizedEndpoint));
+  return { bytes, byteLength: bytes.byteLength };
+}
+
+/** Drops staged copies that will not be installed after all: the rest of their package failed to download. */
+export async function discardBestdoriInstallFiles(files: readonly object[]): Promise<void> {
+  const tokens = files.flatMap(file => "stagedToken" in file && typeof file.stagedToken === "string" ? [file.stagedToken] : []);
+  if (tokens.length === 0) return;
+  // Left behind, they are removed when the resource store next starts.
+  await invokeTauriCommand<void>("resource_discard_staged_downloads", { tokens }).catch(() => {});
 }
 
 // Song previews download a chart's full audio; keep the latest few by URL so the live start
@@ -837,8 +853,9 @@ export async function fetchSongPreviewMedia(url: string, hostScope: RequestHostS
     const cancel = () => { void invokeTauriCommand("bestdori_cancel_background_fetch", { requestId }).catch(() => {}); };
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const encoded = await invokeTauriCommand<string | null>("bestdori_fetch_binary_background", { url, hostScope, requestId });
-      bytes = encoded === null ? null : new Uint8Array(decodeBase64ToArrayBuffer(encoded));
+      const received = await invokeTauriCommand<unknown>("bestdori_fetch_binary_background", { url, hostScope, requestId });
+      bytes = received === null ? null : bytesFromIpc(received);
+      if (received !== null && bytes === null) throw new Error("song preview returned malformed binary data");
     } finally { signal.removeEventListener("abort", cancel); }
   } else {
     const activity = downloadActivity.begin({ background: true });
@@ -864,9 +881,7 @@ export async function fetchBestdoriFileBlob(
 ): Promise<Blob> {
   const cached = prefetched(url);
   if (cached !== undefined) return new Blob([Uint8Array.from(cached)], { type: mimeType });
-  const base64 = await requestBestdoriBinaryBase64(url, label, { hostScope });
-  const buffer = decodeBase64ToArrayBuffer(base64);
-  return new Blob([buffer], { type: mimeType });
+  return new Blob([await requestBestdoriBinary(url, label, { hostScope })], { type: mimeType });
 }
 
 export function buildBestdoriUploadedFileUrl(fileHash: string): string {
@@ -1044,12 +1059,12 @@ export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): 
   const response = await invokeTauriCommand<NotGarupaUploadResponse>("notgarupa_upload_level", {
     params: {
       fields,
-      files: files.map(({ fieldName, file }) => ({
+      files: await Promise.all(files.map(async ({ fieldName, file }) => ({
         fieldName,
         fileName: normalizeBestdoriUploadFileName(file.fileName),
-        fileBase64: encodeBytesToBase64(file.fileBytes),
+        ...await sentFile(file.fileBytes),
         mimeType: trimNonEmptyStringOrNull(file.mimeType),
-      })),
+      }))),
     },
   });
   // Both published and pending (waiting for review) levels have their uid.
@@ -1101,7 +1116,7 @@ export async function fetchBestdoriOfficialBms(
   const bgmFile = normalizeBestdoriAssetSegment(songInfo.bgmFile, "song bgmFile", true);
   const bucket = Math.ceil(normalizedChartId / 10) * 10;
   const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/musicscore/musicscore${bucket}_rip/${encodeURIComponent(bgmFile)}_${normalizedDifficulty}.txt`;
-  const text = new TextDecoder().decode(decodeBase64ToArrayBuffer(await requestBestdoriBinaryBase64(endpoint, "bestdori official bms")));
+  const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
   if (text.trimStart().startsWith("<")) throw new Error(`Bestdori ${server} 服没有这一难度的 BMS 谱面`);
   return text;
 }
@@ -1260,7 +1275,7 @@ export async function searchBestdoriCommunityCharts(search: string, order: "TIME
   Promise<Extract<BestdoriCommunityListResponse, { result: true }>> {
   const raw = await requestBestdoriPostJson<unknown>(
     BESTDORI_ROOT + "/api/post/list", "bestdori community chart search",
-    { search, categoryName: "SELF_POST", categoryId: "chart", tags: [], order, limit: 50, offset });
+    { search, categoryName: "SELF_POST", categoryId: "chart", tags: [], order, limit: 50, offset }, { progress: true });
   const response = parseBestdoriCommunityListResponse(raw, (error, index) =>
     appLog("warn", "bestdori.community-list.invalid-post", { offset, index, path: error.path, message: error.message }));
   if (!response.result) throw new Error("Bestdori 谱面搜索失败：" + response.code);
@@ -1389,11 +1404,6 @@ function buildMovieResources(videos: Record<string, SongResourceInfoVideo>, serv
   return Object.freeze(resources);
 }
 
-export function buildBestdoriSongMvUrl(songInfo: SongResourceInfo): string | null {
-  const movies = buildBestdoriSongMovieResources(songInfo);
-  return movies.length === 0 ? null : movies[movies.length - 1]!.url;
-}
-
 export async function fetchBestdoriSongResourceUrls(
   songId: number,
   options?: { songInfo?: SongResourceInfo; server?: BestdoriSongServerName },
@@ -1507,6 +1517,5 @@ export async function fetchAyachanLevelList(page: number, id: string): Promise<{
 export async function fetchTestServerMedia(url: string): Promise<Uint8Array> {
   const cached = prefetched(resolveTestServerResourceUrl(url));
   if (cached !== undefined) return Uint8Array.from(cached);
-  const encoded = await requestBestdoriBinaryBase64(resolveTestServerResourceUrl(url), "test server media", {hostScope:"sonolus"});
-  return new Uint8Array(decodeBase64ToArrayBuffer(encoded));
+  return requestBestdoriBinary(resolveTestServerResourceUrl(url), "test server media", {hostScope:"sonolus"});
 }

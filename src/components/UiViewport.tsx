@@ -72,9 +72,12 @@ export function UiScaleOrigin({ children, centered = false }: { children: ReactN
   return <div className={`ui-scale-origin${centered ? " is-centered" : ""}`}>{children}</div>;
 }
 
-/** Component fit inside an already projected design region, not another window projection. */
-export function UiFitSurface({ width, height, fillSlot = false, children }: {
-  width: number; height: number; fillSlot?: boolean; children: ReactNode;
+/**
+ * Component fit inside an already projected design region, not another window projection. `overflowVisible` keeps
+ * parts drawn past the fitted bounds (an original sprite reaching over a frame) instead of clipping them.
+ */
+export function UiFitSurface({ width, height, fillSlot = false, overflowVisible = false, children }: {
+  width: number; height: number; fillSlot?: boolean; overflowVisible?: boolean; children: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState({ width: 0, height: 0 });
@@ -89,7 +92,7 @@ export function UiFitSurface({ width, height, fillSlot = false, children }: {
     return () => observer.disconnect();
   }, []);
   const scale = fillSlot ? Math.min(available.width / width, available.height / height) : Math.min(1, available.width / width);
-  return <div ref={host} className="ui-fit-surface" style={{ maxWidth: fillSlot ? undefined : width, height: fillSlot ? "100%" : height * scale }}>
+  return <div ref={host} className={`ui-fit-surface${overflowVisible ? " is-overflow-visible" : ""}`} style={{ maxWidth: fillSlot ? undefined : width, height: fillSlot ? "100%" : height * scale }}>
     <div style={{ position: "absolute", left: fillSlot ? (available.width - width * scale) / 2 : 0,
       top: fillSlot ? (available.height - height * scale) / 2 : 0,
       transform: `scale(${scale})`, transformOrigin: "0 0" }}>{children}</div>

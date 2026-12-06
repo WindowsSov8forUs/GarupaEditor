@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from "../../isRecord";
 import {
   ImmutableLocalRenderResourceProvider,
   type LocalRenderResource,
@@ -477,9 +478,6 @@ function pathId(value: unknown): string | null {
 
 function valueRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
-}
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function number(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : Number.NaN;

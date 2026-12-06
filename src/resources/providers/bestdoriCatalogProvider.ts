@@ -1,10 +1,11 @@
-import { DownloadFailure } from "../../services/downloadError";
+import { DownloadFailure, networkFailureKind, withCommonCause, type DownloadFailureKind } from "../../services/downloadError";
 import { appLog } from "../../logging/applicationLogger";
 import { detectUserMediaType } from "../userMediaFormat";
 import type {
   ResourceCatalogProvider,
   ResourceInstallInput,
   ResourceInstallFile,
+  StagedResourceInstallFile,
 } from "../backend";
 import {
   createResourceRef,
@@ -17,7 +18,10 @@ import {
 import { observeResourceIntegrity } from "../sha256";
 import {
   BESTDORI_ASSET_SERVERS,
+  discardBestdoriInstallFiles,
   fetchBestdoriFileBlob,
+  fetchBestdoriInstallFile,
+  hasSongPreviewMedia,
   fetchBestdoriJson,
   fetchBestdoriSongIndex,
   type BestdoriSongIndex,
@@ -79,15 +83,6 @@ export function createBestdoriNetworkMediaDescriptor(input: {
   }));
 }
 
-export function createBestdoriNetworkResourceRef(
-  server: BestdoriAssetServer,
-  family: BestdoriAssetFamily,
-  nativeId: string,
-): ResourceResult<NetworkResourceDescriptor["ref"]> {
-  const reference = createResourceRef(`bestdori/${server}/${packageLogicalPath(family, nativeId)}`);
-  return reference.status === "rejected" ? reference : resourceAccepted(reference.value);
-}
-
 export function bestdoriNoteskinSampleNativeId(nativeId: string): string {
   return nativeId === "habahiro" ? "habahiro_sample" : `${nativeId}sample`;
 }
@@ -145,7 +140,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
     previous: ResourceCatalogSnapshot | null,
   ): Promise<ResourceResult<ResourceCatalogSnapshot>> {
     try {
-      const { resources, refreshFailures } = await loadBestdoriNetworkResourceDescriptors(previous);
+      const { resources, refreshFailures, refreshFailureKinds } = await loadBestdoriNetworkResourceDescriptors(previous);
       const observedAt = new Date().toISOString();
       const encoded = new TextEncoder().encode(JSON.stringify(resources.map((resource) => ({
         id: resource.ref.id,
@@ -160,6 +155,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         freshness: Object.keys(refreshFailures).length ? "offline-cached" as const
           : notModified ? "not-modified" as const : "fresh" as const,
         refreshFailures: Object.freeze(refreshFailures),
+        refreshFailureKinds: Object.freeze(refreshFailureKinds),
         observedAt,
         etag: null,
         lastModified: null,
@@ -172,6 +168,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         "resources.bestdori.catalog-refresh-failed",
         error instanceof Error ? error.message : String(error),
         error instanceof DownloadFailure ? `更新资源目录失败：${error.userMessage}` : undefined,
+        networkFailureKind(error),
       );
     }
   }
@@ -193,6 +190,18 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
     }
     if (descriptor.source.family.startsWith("media-")) {
       try {
+        const logicalPath = basenameFromUrl(descriptor.source.assetBaseUrl, descriptor.source.nativeId);
+        // Unless a preview already holds the bytes here, the platform downloads the media into its store and
+        // imports it from there (its format found by content there too): the page never holds the file.
+        if (!hasSongPreviewMedia(descriptor.source.assetBaseUrl)) {
+          const fetched = await fetchBestdoriInstallFile(descriptor.source.assetBaseUrl, `bestdori ${descriptor.source.family}`);
+          if ("stagedToken" in fetched) {
+            return resourceAccepted(Object.freeze({
+              descriptor,
+              files: Object.freeze([{ logicalPath, mediaType: "application/octet-stream", stagedToken: fetched.stagedToken, byteLength: fetched.byteLength }]),
+            }));
+          }
+        }
         const blob = await fetchBestdoriFileBlob(
           descriptor.source.assetBaseUrl,
           "application/octet-stream",
@@ -201,7 +210,6 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (bytes.byteLength === 0) throw new Error("downloaded media is empty");
         const mediaType = detectUserMediaType(bytes) ?? "application/octet-stream";
-        const logicalPath = basenameFromUrl(descriptor.source.assetBaseUrl, descriptor.source.nativeId);
         return resourceAccepted(Object.freeze({
           descriptor,
           files: Object.freeze([{ logicalPath, mediaType, bytes }]),
@@ -212,6 +220,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
           "resources.bestdori.media-download-failed",
           error instanceof Error ? error.message : String(error),
         error instanceof DownloadFailure ? `获取媒体失败：${error.userMessage}` : undefined,
+        networkFailureKind(error),
         );
       }
     }
@@ -236,27 +245,31 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         "resources.bestdori.manifest-fetch-failed",
         error instanceof Error ? error.message : String(error),
         error instanceof DownloadFailure ? `获取资源清单失败：${error.userMessage}` : undefined,
+        networkFailureKind(error),
       );
     }
     const filenames = normalizeManifest(manifest);
     if (filenames.status === "rejected") return filenames;
     const complete = this.validatePackageFiles(descriptor, filenames.value);
     if (complete.status === "rejected") return complete;
-    const files: ResourceInstallFile[] = [];
+    const files: (ResourceInstallFile | StagedResourceInstallFile)[] = [];
     for (const logicalPath of filenames.value) {
       const url = `${source.assetBaseUrl}/${encodeLogicalPath(logicalPath)}`;
       try {
         const mediaType = mediaTypeForPath(logicalPath);
-        const blob = await fetchBestdoriFileBlob(url, mediaType, `bestdori ${logicalPath}`);
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (bytes.byteLength === 0) throw new Error("downloaded file is empty");
-        files.push(Object.freeze({ logicalPath, mediaType, bytes }));
+        const fetched = await fetchBestdoriInstallFile(url, `bestdori ${logicalPath}`);
+        files.push(Object.freeze("stagedToken" in fetched
+          ? { logicalPath, mediaType, stagedToken: fetched.stagedToken, byteLength: fetched.byteLength }
+          : { logicalPath, mediaType, bytes: fetched.bytes }));
+        if (fetched.byteLength === 0) throw new Error("downloaded file is empty");
       } catch (error) {
+        await discardBestdoriInstallFiles(files);
         return resourceRejected(
           "resource-transaction-failed",
           "resources.bestdori.package-download-failed",
           `${logicalPath}: ${error instanceof Error ? error.message : String(error)}`,
         error instanceof DownloadFailure ? `获取资源文件失败：${error.userMessage}` : undefined,
+        networkFailureKind(error),
         );
       }
     }
@@ -269,6 +282,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
 
 async function loadBestdoriNetworkResourceDescriptors(previous: ResourceCatalogSnapshot | null): Promise<{
   resources: readonly NetworkResourceDescriptor[]; refreshFailures: Record<string, string>;
+  refreshFailureKinds: Record<string, DownloadFailureKind>;
 }> {
   const [assets, names, songResult] = await Promise.all([
     Promise.allSettled(BESTDORI_ASSET_SERVERS.map((server) =>
@@ -278,6 +292,12 @@ async function loadBestdoriNetworkResourceDescriptors(previous: ResourceCatalogS
     Promise.allSettled([fetchBestdoriSongIndex().then(index => index.value)]),
   ]);
   const refreshFailures: Record<string, string> = {};
+  const refreshFailureKinds: Record<string, DownloadFailureKind> = {};
+  const failed = (key: string, reason: unknown) => {
+    refreshFailures[key] = String(reason);
+    const kind = networkFailureKind(reason);
+    if (kind !== undefined) refreshFailureKinds[key] = kind;
+  };
   const song = songResult[0]!;
   if (song.status === "rejected") appLog("warn", "resources.catalog.songs-unavailable", { error: String(song.reason) });
   const observedAt = new Date().toISOString();
@@ -286,7 +306,7 @@ async function loadBestdoriNetworkResourceDescriptors(previous: ResourceCatalogS
     const server = BESTDORI_ASSET_SERVERS[index]!;
     const result = assets[index]!;
     if (result.status === "rejected") {
-      refreshFailures[server] = String(result.reason);
+      failed(server, result.reason);
       const cached = previous?.resources.filter(resource => resource.source.server === server) ?? [];
       resources.push(...cached);
       appLog("warn", "resources.catalog.server-fallback", { server, count: cached.length, error: String(result.reason) });
@@ -308,15 +328,16 @@ async function loadBestdoriNetworkResourceDescriptors(previous: ResourceCatalogS
     if (explorerFolder(info, "thumb")?.limitedskin !== undefined) resources.push(limitedSkinThumbnailDescriptor(server, observedAt));
     if (song.status === "fulfilled") collectSongMedia(resources, server, index, song.value, info, observedAt);
     else {
-      refreshFailures[`${server}/musicjacket`] = String(song.reason);
+      failed(`${server}/musicjacket`, song.reason);
       // Keep the last verified song-derived identities without reverting this server's skin catalog.
       resources.push(...(previous?.resources.filter(resource => resource.source.server === server &&
         resource.source.family === "media-cover" && resource.logicalPlacement.canonicalPath.startsWith("musicjacket/")) ?? []));
     }
   }
   if (previous === null && assets.every(result => result.status === "rejected")) {
-    throw new Error(`No server catalog could be loaded: ${Object.entries(refreshFailures)
-      .map(([server, error]) => `${server}: ${error}`).join("; ")}`);
+    throw withCommonCause(new Error(`No server catalog could be loaded: ${Object.entries(refreshFailures)
+      .map(([server, error]) => `${server}: ${error}`).join("; ")}`),
+      assets.flatMap(result => result.status === "rejected" ? [result.reason] : []));
   }
   const deduplicated = new Map<string, NetworkResourceDescriptor>();
   const cachedById = new Map(previous?.resources.map(resource => [resource.ref.id, resource]) ?? []);
@@ -325,7 +346,7 @@ async function loadBestdoriNetworkResourceDescriptors(previous: ResourceCatalogS
     deduplicated.set(resource.ref.id, resource.title === resource.source.nativeId && cached
       ? Object.freeze({ ...resource, title: cached.title }) : resource);
   }
-  return { refreshFailures, resources: Object.freeze(Array.from(deduplicated.values()).sort((a, b) =>
+  return { refreshFailures, refreshFailureKinds, resources: Object.freeze(Array.from(deduplicated.values()).sort((a, b) =>
     a.source.server.localeCompare(b.source.server) ||
     a.source.family.localeCompare(b.source.family) ||
     a.source.nativeId.localeCompare(b.source.nativeId))) };

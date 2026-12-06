@@ -1,3 +1,4 @@
+import type { DownloadFailureKind } from "../services/downloadError";
 export type ResourceOrigin = "builtin" | "network" | "workspace" | "user";
 
 export type ResourceKind =
@@ -136,6 +137,8 @@ export interface ResourceCatalogSnapshot {
   readonly bodySha256: string | null;
   /** Refresh failures by server/path prefix; "*" denotes a provider-wide failure. */
   readonly refreshFailures?: Readonly<Record<string, string>>;
+  /** For the refresh failures that were a download's, under the same keys: what failed in it. */
+  readonly refreshFailureKinds?: Readonly<Record<string, DownloadFailureKind>>;
   readonly resources: readonly NetworkResourceDescriptor[];
 }
 
@@ -160,7 +163,17 @@ export interface ResourceConsumerLease {
   listFiles(slot: string): readonly ResourceLeaseFile[];
   readBytes(slot: string, logicalPath: string): Promise<Uint8Array>;
   openObjectUrl(slot: string, logicalPath: string): Promise<string>;
+  /**
+   * A movie file as a Blob the platform assembled outside the page's own memory, with the container the store
+   * found it to be (null: neither MP4 nor WebM). Null when the platform cannot: the caller reads its bytes.
+   */
+  readStoredMovie(slot: string, logicalPath: string): Promise<StoredMovieFile | null>;
   release(): Promise<void>;
+}
+
+export interface StoredMovieFile {
+  readonly blob: Blob;
+  readonly container: "mp4" | "webm" | null;
 }
 
 export type ResourceFailureCode =
@@ -179,6 +192,16 @@ export interface ResourceFailure {
   readonly capability: string;
   readonly boundary: string;
   readonly userMessage?: string;
+  /** Set when the failure is a download's: what failed in it. */
+  readonly network?: DownloadFailureKind;
+}
+
+/**
+ * A plain error for a rejected resource operation, worded `message` (by default the failure's boundary) and
+ * carrying the failure: what kind of failure it was (a download's, say) outlives the wording.
+ */
+export function resourceFailureAsError(failure: ResourceFailure, message: string = failure.boundary): Error {
+  return Object.assign(new Error(message), { failure });
 }
 
 export class ResourceFailureError extends Error {
@@ -193,9 +216,6 @@ export type ResourceResult<T> =
   | { readonly status: "rejected"; readonly failure: ResourceFailure };
 
 const RESOURCE_ID_PATTERN = /^(?:builtin|bestdori|official-music|workspace|user)\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/;
-const SNAPSHOT_ID_PATTERN = /^snapshot\/[A-Za-z0-9_-]+$/;
-const LEASE_ID_PATTERN = /^lease\/[A-Za-z0-9_-]+$/;
-const SHA256_PATTERN = /^[0-9A-F]{64}$/;
 
 export function parseResourceId(value: unknown): ResourceResult<ResourceId> {
   if (typeof value !== "string" || !RESOURCE_ID_PATTERN.test(value) || value.includes("//")) {
@@ -206,26 +226,6 @@ export function parseResourceId(value: unknown): ResourceResult<ResourceId> {
     );
   }
   return accepted(value as ResourceId);
-}
-
-export function parseResourceSnapshotId(value: unknown): ResourceResult<ResourceSnapshotId> {
-  return typeof value === "string" && SNAPSHOT_ID_PATTERN.test(value)
-    ? accepted(value as ResourceSnapshotId)
-    : rejected(
-        "invalid-resource-request",
-        "resources.contract.invalid-snapshot-id",
-        "Resource snapshots require one opaque main-program-owned identity.",
-      );
-}
-
-export function parseResourceLeaseId(value: unknown): ResourceResult<ResourceLeaseId> {
-  return typeof value === "string" && LEASE_ID_PATTERN.test(value)
-    ? accepted(value as ResourceLeaseId)
-    : rejected(
-        "invalid-resource-request",
-        "resources.contract.invalid-lease-id",
-        "Resource leases require one opaque main-program-owned identity.",
-      );
 }
 
 export function createResourceRef(value: unknown): ResourceResult<ResourceRef> {
@@ -269,35 +269,18 @@ export function validateResourceLogicalPlacement(value: unknown): ResourceResult
   }));
 }
 
-export function validateObservedIntegrity(value: unknown): ResourceResult<ObservedIntegrity> {
-  if (
-    value === null || typeof value !== "object" || Array.isArray(value)
-  ) {
-    return rejected(
-      "invalid-resource-request",
-      "resources.contract.invalid-integrity-shape",
-      "Observed integrity must contain only byteLength and SHA-256.",
-    );
-  }
-  const candidate = value as { byteLength?: unknown; sha256?: unknown };
-  if (
-    !Number.isSafeInteger(candidate.byteLength) || (candidate.byteLength as number) <= 0 ||
-    typeof candidate.sha256 !== "string" || !SHA256_PATTERN.test(candidate.sha256.toUpperCase())
-  ) {
-    return rejected(
-      "invalid-resource-request",
-      "resources.contract.invalid-integrity-value",
-      "Observed integrity requires one positive safe byte length and uppercase SHA-256 digest.",
-    );
-  }
-  return accepted(Object.freeze({
-    byteLength: candidate.byteLength as number,
-    sha256: (candidate.sha256 as string).toUpperCase(),
-  }));
-}
-
 export function resourceAccepted<T>(value: T): ResourceResult<T> {
   return accepted(value);
+}
+
+/** Starts the reconciliation failure that lists the workspace media whose stored file is missing or damaged. */
+const WORKSPACE_MEDIA_UNAVAILABLE_PREFIX = "workspace-media-unavailable:";
+
+/** The media a reconciliation failure reports as missing or damaged, or null for any other failure. */
+export function unavailableWorkspaceMediaIds(failure: { readonly boundary: string }): readonly string[] | null {
+  const at = failure.boundary.indexOf(WORKSPACE_MEDIA_UNAVAILABLE_PREFIX);
+  if (at < 0) return null;
+  return failure.boundary.slice(at + WORKSPACE_MEDIA_UNAVAILABLE_PREFIX.length).split(",").filter(id => id.length > 0);
 }
 
 export function resourceRejected<T>(
@@ -305,8 +288,9 @@ export function resourceRejected<T>(
   capability: string,
   boundary: string,
   userMessage?: string,
+  network?: DownloadFailureKind,
 ): ResourceResult<T> {
-  return rejected(code, capability, boundary, userMessage);
+  return rejected(code, capability, boundary, userMessage, network);
 }
 
 function accepted<T>(value: T): ResourceResult<T> {
@@ -331,9 +315,11 @@ function rejected<T>(
   capability: string,
   boundary: string,
   userMessage?: string,
+  network?: DownloadFailureKind,
 ): ResourceResult<T> {
   return Object.freeze({
     status: "rejected" as const,
-    failure: Object.freeze({ code, capability, boundary, ...(userMessage === undefined ? {} : { userMessage }) }),
+    failure: Object.freeze({ code, capability, boundary, ...(userMessage === undefined ? {} : { userMessage }),
+      ...(network === undefined ? {} : { network }) }),
   });
 }

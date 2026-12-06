@@ -47,6 +47,21 @@ export interface GarupaProductTimingGroupAxisProfile {
 
 }
 
+/**
+ * How far along its approach a note on a timing-group axis is: 0 where it enters, 1 at the judgment line, from
+ * the axis distance still to cover and the time (ms) an ordinary note takes to arrive.
+ */
+export function axisProgressAtPosition(
+  axis: GarupaProductTimingGroupAxisProfile,
+  node: { readonly timingGroup: GarupaProductTimingGroupId; readonly absolutePosition: number },
+  currentAbsolutePosition: number,
+  arrivalMilliseconds: number,
+): SimulatorResult<number> {
+  const displacement = axis.displacementAtPosition(node.timingGroup, node.absolutePosition, currentAbsolutePosition);
+  if (displacement.status !== "ok") return displacement;
+  return ok(1 - displacement.value / arrivalMilliseconds);
+}
+
 export function registerGarupaProductTimingGroupAxisProfile(
   chart: ChartConstructionResult,
   profile: GarupaProductTimingGroupAxisProfile,
@@ -97,20 +112,52 @@ export function createGarupaProductTimingGroupAxisProfile(
       ? ok(value)
       : invalidAxis("TimingGroup axis sample became non-finite.");
   };
+  // A frame asks for the displacement of every note from one current position. A note's own axis value never
+  // changes, and the current position's is the same for every note of a group: both are kept, and each
+  // displacement is still the one subtraction of the two. Only successful values are kept; a failure is worked
+  // out (and reported) again, in the original order of checks.
+  const noteAxisByGroup = new Map<GarupaProductTimingGroupId, Map<number, number>>();
+  let nowPosition: number | null = null;
+  let nowMilliseconds = 0;
+  const nowAxisByGroup = new Map<GarupaProductTimingGroupId, number>();
   const displacementAtPosition = (
     timingGroup: GarupaProductTimingGroupId,
     noteAbsolutePosition: number,
     currentAbsolutePosition: number,
   ): SimulatorResult<number> => {
-    const noteTime = positionToMilliseconds(noteAbsolutePosition);
-    if (noteTime.status !== "ok") return noteTime;
-    const nowTime = positionToMilliseconds(currentAbsolutePosition);
-    if (nowTime.status !== "ok") return nowTime;
-    const noteAxis = axisAtMilliseconds(timingGroup, noteTime.value);
-    if (noteAxis.status !== "ok") return noteAxis;
-    const nowAxis = axisAtMilliseconds(timingGroup, nowTime.value);
-    if (nowAxis.status !== "ok") return nowAxis;
-    return ok(noteAxis.value - nowAxis.value);
+    let noteAxes = noteAxisByGroup.get(timingGroup);
+    let noteAxisValue = noteAxes?.get(noteAbsolutePosition);
+    let noteMilliseconds = 0;
+    if (noteAxisValue === undefined) {
+      const noteTime = positionToMilliseconds(noteAbsolutePosition);
+      if (noteTime.status !== "ok") return noteTime;
+      noteMilliseconds = noteTime.value;
+    }
+    if (nowPosition === null || currentAbsolutePosition !== nowPosition) {
+      const nowTime = positionToMilliseconds(currentAbsolutePosition);
+      if (nowTime.status !== "ok") return nowTime;
+      nowPosition = currentAbsolutePosition;
+      nowMilliseconds = nowTime.value;
+      nowAxisByGroup.clear();
+    }
+    if (noteAxisValue === undefined) {
+      const noteAxis = axisAtMilliseconds(timingGroup, noteMilliseconds);
+      if (noteAxis.status !== "ok") return noteAxis;
+      noteAxisValue = noteAxis.value;
+      if (noteAxes === undefined) {
+        noteAxes = new Map();
+        noteAxisByGroup.set(timingGroup, noteAxes);
+      }
+      noteAxes.set(noteAbsolutePosition, noteAxisValue);
+    }
+    let nowAxisValue = nowAxisByGroup.get(timingGroup);
+    if (nowAxisValue === undefined) {
+      const nowAxis = axisAtMilliseconds(timingGroup, nowMilliseconds);
+      if (nowAxis.status !== "ok") return nowAxis;
+      nowAxisValue = nowAxis.value;
+      nowAxisByGroup.set(timingGroup, nowAxisValue);
+    }
+    return ok(noteAxisValue - nowAxisValue);
   };
   return ok(Object.freeze({
     bpmSegments,

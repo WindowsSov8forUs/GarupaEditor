@@ -3,11 +3,10 @@ import {
   isDirectionalNoteType,
   isRhythmWidthEditableType,
   limitDirectionalWidening,
-  normalizeDirectionalWidth,
-  normalizeRhythmWidth,
-  noteLaneSpanStart,
+  noteLaneBounds,
   type ChartNote,
 } from "../chartCore";
+import { hiddenWidthOnLine, slideLineEndOf, type SlideLineEnd } from "./slideLineEnds";
 
 /** The selection frame edge being dragged; its lane delta moves that edge (positive: to the right). */
 export type SelectionWidthEdge = "left" | "right";
@@ -27,17 +26,6 @@ export type SelectionWidthContext = {
 
 /** HABAHIRO caps a rhythm note's width; a Directional is capped only outside HABAHIRO and ExGarupa (directionalUnlimited). */
 const RHYTHM_WIDTH_MAX = 7;
-
-function spanLanes(note: ChartNote, habahiro: boolean): number {
-  if (isDirectionalNoteType(note.type)) return normalizeDirectionalWidth(note.width);
-  return habahiro ? normalizeRhythmWidth(note.width) : 1;
-}
-
-function laneBounds(note: ChartNote, habahiro: boolean): { start: number; end: number } {
-  const span = spanLanes(note, habahiro);
-  const start = noteLaneSpanStart(note.type, note.lane, span);
-  return { start, end: start + span - 1 };
-}
 
 /** The note with its lane span set to [start, end]: a Directional is anchored at its root end, any other note at its
  * centre. */
@@ -66,9 +54,68 @@ export function canResizeSelectionWidth({ notes, selectedNoteIds, habahiro }: Se
 }
 
 /**
+ * HABAHIRO: the Hidden nodes that go with the resized visible nodes of their Slide, placed on the resized line.
+ * They are the ones the mirror tools take along: those between two selected visible nodes, before a selected first
+ * visible node and after a selected last one. Each keeps where it sat across the straight line between the visible
+ * nodes beside it (a curve keeps its shape) and takes the line's new width there. Null when one would leave the
+ * board further than it already did.
+ */
+function hiddenNodesOnResizedLines(context: SelectionWidthContext, selected: ReadonlySet<string>,
+  byId: ReadonlyMap<string, ChartNote>, changed: ReadonlyMap<string, ChartNote>): ChartNote[] | null {
+  const { slideChains, laneMin, laneMax } = context;
+  const result: ChartNote[] = [];
+  const ratioAt = (from: SlideLineEnd, to: SlideLineEnd, beat: number) =>
+    Math.abs(to.beat - from.beat) <= 1e-9 ? 0 : Math.max(0, Math.min(1, (beat - from.beat) / (to.beat - from.beat)));
+  // `before` and `after` are the visible nodes on either side (one is absent past the Slide's first or last).
+  const place = (hidden: ChartNote, before: ChartNote | null, after: ChartNote | null): boolean => {
+    const ends = (resized: boolean) => {
+      const of = (note: ChartNote, mode: "incoming" | "outgoing") =>
+        slideLineEndOf(resized ? changed.get(note.id) ?? note : note, mode, true);
+      const from = before ? of(before, "outgoing") : of(after!, "incoming");
+      const to = after ? of(after, "incoming") : from;
+      return { from, to };
+    };
+    const old = ends(false), next = ends(true);
+    const ratio = ratioAt(old.from, old.to, hidden.beat);
+    const centreOn = (line: { from: SlideLineEnd; to: SlideLineEnd }) => line.from.lane + (line.to.lane - line.from.lane) * ratio;
+    const width = hiddenWidthOnLine(next.from, next.to, ratio);
+    const lane = Number((centreOn(next) + (hidden.lane - centreOn(old))).toFixed(6));
+    const placed: ChartNote = { ...hidden, lane, width };
+    if (placed.lane === hidden.lane && placed.width === hidden.width) return true;
+    const was = noteLaneBounds(hidden, true), now = noteLaneBounds(placed, true);
+    if (now.start < Math.min(laneMin, was.start) - 1e-6 || now.end > Math.max(laneMax, was.end) + 1e-6) return false;
+    result.push(placed);
+    return true;
+  };
+  for (const chain of slideChains) {
+    if (chain.long === true) continue;
+    const nodes = chain.noteIds.map(id => byId.get(id)).filter((note): note is ChartNote => !!note);
+    const visible = nodes.flatMap((note, index) => note.type === "hidden" ? [] : [index]);
+    if (visible.length === 0) continue;
+    const take = (from: number, to: number, before: ChartNote | null, after: ChartNote | null): boolean => {
+      for (let index = from; index < to; index += 1) {
+        const node = nodes[index]!;
+        if (node.type === "hidden" && !selected.has(node.id) && !changed.has(node.id) && !place(node, before, after)) return false;
+      }
+      return true;
+    };
+    const first = visible[0]!, last = visible[visible.length - 1]!;
+    if (selected.has(nodes[first]!.id) && !take(0, first, null, nodes[first]!)) return null;
+    if (selected.has(nodes[last]!.id) && !take(last + 1, nodes.length, nodes[last]!, null)) return null;
+    for (let pair = 0; pair + 1 < visible.length; pair += 1) {
+      const left = nodes[visible[pair]!]!, right = nodes[visible[pair + 1]!]!;
+      if (selected.has(left.id) && selected.has(right.id) && !take(visible[pair]! + 1, visible[pair + 1]!, left, right)) return null;
+    }
+  }
+  return result;
+}
+
+/**
  * The notes after moving one edge of every selected note by `delta` lanes, or null when that change is not
  * allowed for all of them: one note that cannot take it (width below 1, a HABAHIRO rhythm width above 7, a lane
  * outside the board, an overlap at its beat) stops the whole change.
+ *
+ * In HABAHIRO a Slide's Hidden nodes beside the resized visible nodes follow the line (hiddenNodesOnResizedLines).
  *
  * A Long keeps its shape: a non-Directional endpoint takes its partner along (a non-Directional partner takes the
  * same lanes; a Directional tail moves to the head's new centre lane), and a Directional tail may only change
@@ -89,7 +136,7 @@ export function planSelectionWidthChange(context: SelectionWidthContext, edge: S
   for (const id of selectedNoteIds) {
     const note = byId.get(id);
     if (!note) continue;
-    const bounds = laneBounds(note, habahiro);
+    const bounds = noteLaneBounds(note, habahiro);
     const start = edge === "left" ? bounds.start + delta : bounds.start;
     const end = edge === "right" ? bounds.end + delta : bounds.end;
     if (end < start) return null;
@@ -115,6 +162,11 @@ export function planSelectionWidthChange(context: SelectionWidthContext, edge: S
     changed.set(id, next);
   }
   if (changed.size === 0) return null;
+  if (habahiro) {
+    const followers = hiddenNodesOnResizedLines(context, selected, byId, changed);
+    if (followers === null) return null;
+    for (const hidden of followers) changed.set(hidden.id, hidden);
+  }
 
   const next = notes.map(note => changed.get(note.id) ?? note);
 
@@ -123,13 +175,13 @@ export function planSelectionWidthChange(context: SelectionWidthContext, edge: S
   const movedIds = new Set(moved.map(note => note.id));
   for (const note of moved) {
     if (note.type === "hidden") continue;
-    const bounds = laneBounds(note, habahiro);
+    const bounds = noteLaneBounds(note, habahiro);
     if (bounds.start < laneMin - 1e-6 || bounds.end > laneMax + 1e-6) return null;
     for (const other of next) {
       if (other.id === note.id || other.type === "hidden" || !approxEq(other.beat, note.beat)) continue;
       // A pair of moved notes is checked once.
       if (movedIds.has(other.id) && other.id < note.id) continue;
-      const otherBounds = laneBounds(other, habahiro);
+      const otherBounds = noteLaneBounds(other, habahiro);
       if (bounds.start <= otherBounds.end && otherBounds.start <= bounds.end) return null;
     }
   }

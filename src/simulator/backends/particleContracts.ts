@@ -558,13 +558,6 @@ export interface ParticleResourceAllowlistEntry {
   readonly height: number | null;
 }
 
-export interface ParticleCurrentResourceManifest {
-  readonly schemaVersion: 1;
-  readonly profileAssetId: "particle/profile/current-portable-v1";
-  readonly textureManifestAssetId: "particle/textures/current-portable-v1";
-  readonly resources: readonly ParticleResourceAllowlistEntry[];
-}
-
 export type ParticleTextureManifestEntry =
   | {
       readonly logicalAssetId: string;

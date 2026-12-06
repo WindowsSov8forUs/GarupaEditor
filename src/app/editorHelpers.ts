@@ -2,10 +2,6 @@ import { toFinite } from "../chartCore";
 
 export const BASE_BPM_LINE_ID = "__base_bpm_line__";
 export const DEFAULT_SPRITE_ASPECT_RATIO = 2.6;
-export const SIDEBAR_MIN_WIDTH = 404;
-export const SIDEBAR_MAX_WIDTH = 640;
-export const EDITOR_MIN_WIDTH = 640;
-export const WORKSPACE_DIVIDER_WIDTH = 12;
 
 export interface SlideChain {
   id: string;

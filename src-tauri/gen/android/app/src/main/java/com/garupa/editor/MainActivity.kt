@@ -1,25 +1,80 @@
 package com.garupa.editor
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.Executors
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
+/** Host of the garupa-snapshot protocol (resource_manager.rs SNAPSHOT_FILE_SCHEME) as Android addresses it. */
+private const val SNAPSHOT_FILE_HOST = "garupa-snapshot.localhost"
+
+/**
+ * A stream already positioned at the bytes asked for: a skip is answered as done without moving, and its size is
+ * given as unknown, since the WebView would otherwise check the range's start against the length of this part alone
+ * and refuse every range starting past it.
+ */
+private class PositionedStream(source: InputStream) : FilterInputStream(source) {
+  override fun skip(n: Long): Long = if (n > 0) n else 0
+  override fun available(): Int = 0
+}
+
+/*
+ * The WebView applies a request's Range to an intercepted response itself, skipping the range's start in the body.
+ * The snapshot protocol already answers 206 with exactly the bytes asked for, so that skip would drop the first
+ * `start` bytes of them (and with them the whole answer once start >= length). This client hands such a body over
+ * as a stream on which skipping does nothing, and otherwise forwards to wry's client.
+ *
+ * It forwards every method wry's RustWebViewClient overrides (wry 0.55.1: shouldInterceptRequest,
+ * shouldOverrideUrlLoading, onPageStarted, onPageFinished, onReceivedError). When wry is upgraded, compare that
+ * list: a method it newly overrides must be forwarded here too.
+ */
+private class SnapshotRangeClient(private val inner: WebViewClient) : WebViewClient() {
+  override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+    val response = inner.shouldInterceptRequest(view, request) ?: return null
+    if (request.url.host == SNAPSHOT_FILE_HOST && response.statusCode == 206) {
+      response.data?.let { response.data = PositionedStream(it) }
+    }
+    return response
+  }
+  override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+    inner.shouldOverrideUrlLoading(view, request)
+  override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = inner.onPageStarted(view, url, favicon)
+  override fun onPageFinished(view: WebView, url: String) = inner.onPageFinished(view, url)
+  override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+    inner.onReceivedError(view, request, error)
+}
 
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
@@ -97,7 +152,56 @@ class MainActivity : TauriActivity() {
     contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
       if (it.moveToFirst()) it.getString(0) else null
     }
+  /*
+   * The system HTTP proxy, for the native side's requests (src-tauri/src/system_proxy.rs): its HTTP client reads
+   * no system proxy on Android, so behind a VPN in "system proxy" mode its requests went nowhere while the
+   * WebView's worked. The default network's proxy is written to <app data>/cache/system-proxy.json here, at
+   * start and whenever the default network or its properties change; the native side reads it per request.
+   */
+  private val proxyCallback = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) = writeSystemProxy()
+    override fun onLost(network: Network) = writeSystemProxy()
+    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = writeSystemProxy()
+  }
+
+  private fun writeSystemProxy() {
+    try {
+      val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+      val proxy = manager.defaultProxy
+      val json = JSONObject()
+      val host = proxy?.host
+      if (proxy != null && !host.isNullOrEmpty() && proxy.port > 0) {
+        json.put("host", host).put("port", proxy.port)
+        json.put("exclusions", JSONArray(proxy.exclusionList.toList()))
+      } else if (proxy != null && proxy.pacFileUrl != null && proxy.pacFileUrl != Uri.EMPTY) {
+        json.put("pac", true)
+      }
+      val directory = File(applicationInfo.dataDir, "cache")
+      directory.mkdirs()
+      // Replaced in one step: a reader never sees half a file.
+      val temporary = File(directory, "system-proxy.json.tmp")
+      temporary.writeText(json.toString())
+      if (!temporary.renameTo(File(directory, "system-proxy.json"))) temporary.delete()
+    } catch (_: Exception) {
+      // Without the file the native side connects directly, as it did before.
+    }
+  }
+
+  override fun onDestroy() {
+    try {
+      (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(proxyCallback)
+    } catch (_: Exception) {
+    }
+    super.onDestroy()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Before the native side starts, so that its first request already finds the proxy.
+    writeSystemProxy()
+    try {
+      (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(proxyCallback)
+    } catch (_: Exception) {
+    }
     super.onCreate(savedInstanceState)
     // The whole app is full screen, as the original is: the page draws under the system bars and
     // into the display cutout, and keeps its controls clear of the cutout by the CSS safe-area
@@ -157,10 +261,63 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /*
+   * The byte channel (src/nativeByteChannel.ts). The IPC here cannot carry a binary request body, so a page sent
+   * bytes as base64 text encoded on its main thread. Instead it posts ArrayBuffers to window.GarupaBytes: each
+   * message is a file's token (36 ASCII bytes, a UUID), the offset the piece belongs at (16 ASCII digits), then
+   * the piece. Pieces are appended to <app data>/cache/uploads/<token>.bin, where the native side takes the file
+   * (lib.rs uploaded_file_path). Each piece is answered with the token, a line break and an error text, empty on
+   * success. Without the webview feature the object is absent and the page keeps to base64.
+   */
+  private val uploadWriter = Executors.newSingleThreadExecutor()
+  private fun installByteChannel(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+      !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) return
+    val directory = File(applicationInfo.dataDir, "cache/uploads")
+    // Files left by an earlier run were never taken.
+    directory.deleteRecursively()
+    directory.mkdirs()
+    val tokenPattern = Regex("[0-9a-fA-F-]{36}")
+    WebViewCompat.addWebMessageListener(webView, "GarupaBytes", setOf("*"), object : WebViewCompat.WebMessageListener {
+      override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean,
+        replyProxy: JavaScriptReplyProxy) {
+        if (!isMainFrame || message.type != WebMessageCompat.TYPE_ARRAY_BUFFER) return
+        val bytes = message.arrayBuffer
+        if (bytes.size < 52) return
+        val token = String(bytes, 0, 36, Charsets.US_ASCII)
+        if (!tokenPattern.matches(token)) return
+        val offset = String(bytes, 36, 16, Charsets.US_ASCII).toLongOrNull()
+        uploadWriter.execute {
+          val error = try {
+            if (offset == null) throw IllegalArgumentException("invalid piece offset")
+            RandomAccessFile(File(directory, "$token.bin"), "rw").use { file ->
+              // Pieces arrive in order: one that is not at the end of the file was lost or repeated.
+              if (file.length() != offset) throw IllegalStateException("piece out of order")
+              file.seek(offset)
+              file.write(bytes, 52, bytes.size - 52)
+            }
+            ""
+          } catch (failure: Exception) {
+            failure.message ?: failure.toString()
+          }
+          runOnUiThread { replyProxy.postMessage("$token\n$error") }
+        }
+      }
+    })
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
     webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
+    installByteChannel(webView)
+    // wry sets its client after this callback returns (main_pipe.rs: setWebView, then setWebViewClient), so the
+    // wrapping is posted behind it.
+    webView.post {
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return@post
+      val client = WebViewCompat.getWebViewClient(webView)
+      if (client !is SnapshotRangeClient) webView.webViewClient = SnapshotRangeClient(client)
+    }
     // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
     // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

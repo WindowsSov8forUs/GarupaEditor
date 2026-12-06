@@ -585,15 +585,21 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const frozenProfile = validateAndFreezeRenderProfile(profile);
     if (frozenProfile.status !== "ok") return frozenProfile;
     const cache = new CachingProvider(provider);
+    // Both passes below check every asset; the second takes the first's digests and metadata.
+    const checks = new PreparePassChecks(cache, preflight);
     const validator = new RecordingSimulatorRendererBackend(false);
-    const validated = await validator.prepare(
-      sessionId,
-      frozenProfile.value,
-      cache,
-      preflight,
-    );
+    let validated: SimulatorResult<void>;
+    try {
+      validated = await validator.prepare(
+        sessionId,
+        frozenProfile.value,
+        checks,
+        checks,
+      );
+    } finally {
+      validator.dispose();
+    }
     if (validated.status !== "ok") return validated;
-    validator.dispose();
 
     try {
       for (const asset of frozenProfile.value.assets) {
@@ -640,8 +646,8 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const ready = await this.recording.prepare(
       sessionId,
       frozenProfile.value,
-      cache,
-      preflight,
+      checks,
+      checks,
     );
     if (ready.status !== "ok") {
       this.resetPreparedTextures();
@@ -673,12 +679,14 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
   async prepareResultResources(report: (completed: number) => Promise<void>): Promise<SimulatorResult<void>> {
     if (this.profile === null) return reject("render.result.renderer-unavailable", "Result resources require an active renderer generation.");
     const decoding = this.startResultImageDecode();
-    // Report the images that finish while Loading is shown; earlier ones are already done.
-    let reported = this.decodedResultImages;
+    // Report the images that finish while Loading is shown; earlier ones are already done, and the work count
+    // the caller read (resultPreparationWorkCount) no longer includes them.
+    const alreadyDecoded = this.decodedResultImages;
+    let reported = alreadyDecoded;
     while (this.deferredResultImages.size > 0) {
       const decoded = await Promise.race([decoding, new Promise<null>(resolve => setTimeout(() => resolve(null), 16))]);
       if (decoded !== null && decoded.status !== "ok") return decoded;
-      while (reported < this.decodedResultImages) await report(++reported);
+      while (reported < this.decodedResultImages) await report(++reported - alreadyDecoded);
       if (decoded !== null) break;
     }
     return decoding;
@@ -735,10 +743,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     const recordingBatch = this.recording.preflight(commands);
     if (recordingBatch.status !== "ok") {
       if (this.recording.snapshot().state === "faulted") {
-        const cleanupFailures = this.resetSceneAfterTerminalMutation();
-        this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-        this.recording.resetObjectsAfterTerminalRendererMutation();
-        return this.recording.recordTerminalFault("", "");
+        return this.finishTerminalFault();
       }
       return recordingBatch;
     }
@@ -796,11 +801,8 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         }
       }
     } catch {
-      for (const node of reservedNodes.values()) {
-        node.destroy({ children: true } as DestroyOptions);
-      }
-      for (const { mesh } of reservedGeometry.values()) if (mesh !== null) destroyMesh(mesh);
-      for (const mask of reservedMasks.values()) mask.destroy();
+      // Nothing reserved here is owned by an object yet: all of it goes.
+      this.destroyUnownedReservations(reservedNodes, reservedGeometry, reservedMasks);
       this.recording.discard(recordingBatch.value);
       return reject(
         "render.pixi.preflight-object-create-threw",
@@ -825,10 +827,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.invalid-batch-capability",
         "Pixi accepts only its own one-use preflight capability.",
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation();
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault();
     }
     try {
       this.noteClipper.restore();
@@ -863,10 +862,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.scene-mutation-threw",
         `A Pixi scene exception terminates the renderer and is never converted to a no-op. ${error instanceof Error ? error.message : String(error)}`,
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation(pending);
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault(pending);
     }
     const committed = this.recording.commit(pending.recordingBatch);
     this.pending.delete(batch);
@@ -880,10 +876,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
         "render.pixi.invalid-discard-capability",
         "Pixi discards only its exact pending batch capability.",
       );
-      const cleanupFailures = this.resetSceneAfterTerminalMutation();
-      this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-      this.recording.resetObjectsAfterTerminalRendererMutation();
-      return this.recording.recordTerminalFault("", "");
+      return this.finishTerminalFault();
     }
     this.pending.delete(batch);
     this.destroyUnownedReservations(
@@ -915,10 +908,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
       "render.pixi.context-lost",
       "WebGL/WebGPU context loss is terminal for the current renderer session and never auto-reloads resources.",
     );
-    const cleanupFailures = this.resetSceneAfterTerminalMutation();
-    this.recording.recordSecondaryCleanupFailures(cleanupFailures);
-    this.recording.resetObjectsAfterTerminalRendererMutation();
-    return this.recording.recordTerminalFault("", "");
+    return this.finishTerminalFault();
   }
 
   resourceSnapshot(): readonly {
@@ -1388,6 +1378,10 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     }
     this.spriteTextures.clear();
     this.spriteReferenceCounts.clear();
+    for (const texture of this.suddenFieldTextures.values()) {
+      release("sudden-field-texture", () => texture.destroy(false));
+    }
+    this.suddenFieldTextures.clear();
     for (const [logicalAssetId, texture] of this.baseTextures) {
       release(`base-texture:${logicalAssetId}`, () => texture.destroy(true));
     }
@@ -2153,6 +2147,17 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
     return calculateGameplayWorldZ(centerZ, chain);
   }
 
+  /**
+   * What follows a recorded terminal fault: the scene and the recording's objects are torn down, the teardown's
+   * own failures are added to the fault, and the fault is returned (the first recorded one stands).
+   */
+  private finishTerminalFault(pending?: PendingPixiBatch): SimulatorResult<never> {
+    const cleanupFailures = this.resetSceneAfterTerminalMutation(pending);
+    this.recording.recordSecondaryCleanupFailures(cleanupFailures);
+    this.recording.resetObjectsAfterTerminalRendererMutation();
+    return this.recording.recordTerminalFault("", "");
+  }
+
   private destroyUnownedReservations(
     reservedNodes: ReadonlyMap<number, Container>,
     reservedGeometry: ReadonlyMap<number, PixiGeometryReservation>,
@@ -2599,7 +2604,8 @@ class PixiInGameControlOverlayOwner implements PixiInGameControlOverlay {
       if (key === "resume-countdown" && countdownVisible) this.updateCountdownGraph(graph, snapshot);
       const dialogProfile = key === "pause-menu" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.retryable :
         key === "retry-confirm" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.selectable :
-        key === "abort-confirm" ? CURRENT_PAUSE_SERIALIZED_GRAPHS.annotated : null;
+        key === "abort-confirm" ? (snapshot.mode.sessionMode === "rehearsal"
+          ? CURRENT_PAUSE_SERIALIZED_GRAPHS.selectable : CURRENT_PAUSE_SERIALIZED_GRAPHS.annotated) : null;
       if (dialogProfile !== null) for (const button of dialogProfile.buttons) {
         const cover = graph.getChildByLabel(`${dialogProfile.identity}:${button.identity}-pressed`, true);
         if (cover !== null) cover.visible = key === graphKey && snapshot.pressedButtons.includes(button.identity);
@@ -2933,6 +2939,46 @@ class CachingProvider implements SimulatorResourceProvider {
   get(logicalAssetId: string): Uint8Array | undefined {
     const value = this.bytes.get(logicalAssetId);
     return value === undefined ? undefined : Uint8Array.from(value);
+  }
+}
+
+/**
+ * The provider and preflight of one prepare, whose two passes (the validator's, then the recording backend's)
+ * each read an asset and then check those bytes. The cache hands both passes the same bytes for an asset, so
+ * what the first pass found for it (its digest, its decoded metadata) is the answer for the second: it is not
+ * hashed and parsed again. A check is attributed to the asset read last, which is the order a pass works in.
+ */
+class PreparePassChecks implements SimulatorResourceProvider, RenderResourcePreflightAdapter {
+  private current: string | null = null;
+  private readonly digests = new Map<string, { byteLength: number; result: SimulatorResult<string> }>();
+  private readonly metadata = new Map<string, { byteLength: number; result: Awaited<ReturnType<RenderResourcePreflightAdapter["inspect"]>> }>();
+
+  constructor(
+    private readonly cache: CachingProvider,
+    private readonly preflight: RenderResourcePreflightAdapter,
+  ) {}
+
+  read(logicalAssetId: string): Promise<SimulatorResult<Uint8Array>> {
+    this.current = logicalAssetId;
+    return this.cache.read(logicalAssetId);
+  }
+
+  async sha256(bytes: Uint8Array): Promise<SimulatorResult<string>> {
+    const asset = this.current;
+    const known = asset === null ? undefined : this.digests.get(asset);
+    if (known !== undefined && known.byteLength === bytes.byteLength) return known.result;
+    const result = await this.preflight.sha256(bytes);
+    if (asset !== null && result.status === "ok") this.digests.set(asset, { byteLength: bytes.byteLength, result });
+    return result;
+  }
+
+  async inspect(bytes: Uint8Array, mime: Parameters<RenderResourcePreflightAdapter["inspect"]>[1]) {
+    const key = this.current === null ? null : `${this.current}\u0000${mime}`;
+    const known = key === null ? undefined : this.metadata.get(key);
+    if (known !== undefined && known.byteLength === bytes.byteLength) return known.result;
+    const result = await this.preflight.inspect(bytes, mime);
+    if (key !== null && result.status === "ok") this.metadata.set(key, { byteLength: bytes.byteLength, result });
+    return result;
   }
 }
 
@@ -4360,7 +4406,6 @@ function ensureScoreHighRankSprites(
   }
   visual.animationLayer.visible = true;
   if (visual.scoreHighRankSprites.length > 0) return;
-  visual.animationLayer.visible = true;
   visual.scoreHighRankGeneration += 1;
   const componentOwners = new Map<string, Container>();
   for (const node of animation.nodes) {
@@ -4658,7 +4703,9 @@ function stopEvidenceAnimation(object: PixiObjectRecord, role: EvidenceAnimation
     return;
   }
   if (role === "result") {
-    if (object.hudVisual?.kind !== "result") throw new Error("GameJudge stop requires the persistent other child.");
+    // Before the session's first judgment there is no judgment text yet (a Rehearsal MoveTime stops it regardless).
+    if (object.hudVisual === null) return;
+    if (object.hudVisual.kind !== "result") throw new Error("GameJudge stop requires the persistent other child.");
     object.hudVisual.content.scale.set(1);
     object.hudVisual.content.alpha = 1;
     return;

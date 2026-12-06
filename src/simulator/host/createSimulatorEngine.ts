@@ -88,6 +88,7 @@ import {
 
 class SimulatorEngineHost implements SimulatorEngine {
   private naturalCompletionClearStatus: 1 | 2 | 3 | null = null;
+  private rehearsalTimeOver = false;
   private naturalCompletionTimeline: GameClearTimeline | null = null;
 
   constructor(
@@ -492,6 +493,11 @@ class SimulatorEngineHost implements SimulatorEngine {
     return this.naturalCompletionClearStatus;
   }
 
+  /** InGameMoveTimeController.IsTimeOver, as the session that owns InGameSec last computed it. */
+  setRehearsalTimeOver(timeOver: boolean): void {
+    this.rehearsalTimeOver = timeOver;
+  }
+
   publishMoveTimeAudio(targetSeconds: number): SimulatorResult<void> {
     if (this.audioProducer === null) return ok(undefined);
     const publish = this.backends.audio.publishMoveTimeOutput;
@@ -777,15 +783,22 @@ class SimulatorEngineHost implements SimulatorEngine {
     }
     const ended = this.audioProducer?.pollBgmNaturalEnd() ?? ok(false);
     if (ended.status !== "ok") return ended;
+    const scoreLife = this.inGameManager.scoreLifeStateManager;
+    const mode = this.inGameManager.noteManager.inGameCalculatedData.mode;
+    // InGameManager.isGameClear (0x333D390): false while the BGM plays; then, in a live, whether the five
+    // judgement counts add up to maxNoteCount, and in a rehearsal (a MoveTime controller exists) IsTimeOver.
+    // So a chart shorter than its BGM clears when the BGM ends, and one longer than it plays on past the
+    // end of the BGM (the clock is frame-driven) until its last note is judged.
+    const cleared = ended.value && (mode.isEnablePractice
+      ? this.rehearsalTimeOver
+      : scoreLife === null || scoreLife.isEveryNoteJudged());
     // Original transitionGameEndState chooses clear before Life-zero, after
     // all judgement/Record/HUD reflection for the current gameplay update.
-    if (!ended.value) {
-      return manager.singleGameOver &&
-        this.inGameManager.noteManager.inGameCalculatedData.mode.sessionMode === "live"
+    if (!cleared) {
+      return manager.singleGameOver && mode.sessionMode === "live"
         ? this.commitGameOver()
         : ok(undefined);
     }
-    const scoreLife = this.inGameManager.scoreLifeStateManager;
     if (scoreLife === null) {
       return integrityFailure(
         "audio.natural-completion.without-score-owner",
@@ -949,6 +962,14 @@ export function publishFreshEngineVisual(engine: SimulatorEngine): SimulatorResu
         "Retry fresh generation publication requires the registered production mount wrapper after the old generation is disposed.",
       )
     : wrapper.publishVisual();
+}
+
+/**
+ * InGameMoveTimeController.updateTimeLabel (0x3301A10): IsTimeOver = trunc(InGameSec) >= bgmTotalSeconds, the
+ * BGM length in whole seconds. The session owns InGameSec, so it tells the engine, which ends a rehearsal on it.
+ */
+export function publishRehearsalTimeOver(engine: SimulatorEngine, timeOver: boolean): void {
+  resolveMoveTimeHost(engine)?.setRehearsalTimeOver(timeOver);
 }
 
 /** LoadMusic: reloads the BGM at the MoveTime target, paused until the countdown resumes. */

@@ -100,17 +100,6 @@ export interface ChartMediaResources {
   readonly illustBackground: ResourceRef | null;
 }
 
-export interface SkinResourceSelection {
-  readonly rhythm: ResourceRef | null;
-  readonly directional: ResourceRef | null;
-  readonly rhythmSe: ResourceRef | null;
-  readonly directionalSe: ResourceRef | null;
-  readonly field: ResourceRef | null;
-  readonly background: ResourceRef | null;
-  readonly judge: ResourceRef | null;
-  readonly commonSe: ResourceRef | null;
-}
-
 export function createEmptyApplicationResourceSelection(): ApplicationResourceSelection {
   return Object.freeze(Object.fromEntries(
     APPLICATION_RESOURCE_SLOTS.map((slot) => [slot, null]),
@@ -128,30 +117,4 @@ export function replaceApplicationResourceSelection(
       : current[slot];
   }
   return Object.freeze(next) as ApplicationResourceSelection;
-}
-
-export function chartMediaResourcesFromSelection(
-  selection: ApplicationResourceSelection,
-): ChartMediaResources {
-  return Object.freeze({
-    bgm: selection["chart-media.bgm"],
-    cover: selection["chart-media.cover"],
-    mv: selection["chart-media.mv"],
-    illustBackground: selection["chart-media.illust-background"],
-  });
-}
-
-export function skinResourcesFromSelection(
-  selection: ApplicationResourceSelection,
-): SkinResourceSelection {
-  return Object.freeze({
-    rhythm: selection["skin.rhythm"],
-    directional: selection["skin.directional"],
-    rhythmSe: selection["skin.rhythm-se"],
-    directionalSe: selection["skin.directional-se"],
-    field: selection["skin.field"],
-    background: selection["skin.background"],
-    judge: selection["skin.judge"],
-    commonSe: selection["skin.common-se"],
-  });
 }

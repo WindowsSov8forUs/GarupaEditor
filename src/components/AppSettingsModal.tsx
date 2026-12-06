@@ -14,7 +14,7 @@ type AppSettingsModalProps = EditorSettingsModalProps & {
   onNewProject?: () => void;
   optionsOpen?: boolean; onOptionsClose?: () => void;
   onSimulator: () => void; onSkinLibrary: () => void; onAccount: () => void;
-  onSettingsError?: (message: string) => void;
+  onSettingsError?: (message: string, unreachable?: boolean) => void;
 };
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.menulistdialog!);
 /**

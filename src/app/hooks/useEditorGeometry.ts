@@ -1,10 +1,10 @@
 import { editorNoteHeight, editorDirectionalSegmentWidth, editorHiddenButtonHeight, editorNoteTokenWidth } from "../editorNoteMetrics";
 import { useCallback, useEffect, useMemo, useRef, type UIEvent } from "react";
 import { editorBeforeFrame } from "./useEditorMainLoop";
-import { noteLaneSpanStart, toolPreviewNoteType, type ChartNote, type NoteType } from "../../chartCore";
+import { noteLaneSpanStart, noteSpanLanes, toolPreviewNoteType, type ChartNote, type NoteType } from "../../chartCore";
 import { buildSelectionMoveOffsetMap } from "../slideHiddenMoveOffsets";
+import { ZERO_BEAT_RENDER_OFFSET_PX } from "../editorDisplayAxis";
 
-const ZERO_BEAT_RENDER_OFFSET_PX = 4;
 
 /** Distance (window px) from the viewport bottom up to the playback anchor: judge limit, raised by the playback position. */
 /**
@@ -116,10 +116,7 @@ export function useEditorGeometry(params: any) {
 
   const timeToInteractionBeat = useCallback(
     (timeSec: number): number => {
-      const rawCandidates =
-        typeof secondsToBeatCandidates === "function"
-          ? secondsToBeatCandidates(timeSec, bpmTimeline)
-          : [secondsToBeat(timeSec, bpmTimeline)];
+      const rawCandidates = secondsToBeatCandidates(timeSec, bpmTimeline);
       let hasCandidate = false;
       let maxBeat = 0;
       for (const rawBeat of rawCandidates ?? []) {
@@ -309,15 +306,8 @@ export function useEditorGeometry(params: any) {
     syncSvPreviewTimeFromViewport(anchorTimeSecRef.current, true);
   }, [boardHeight, displayAxis, playbackLinePositionPercent, syncSvPreviewTimeFromViewport, viewBottomTimeSecRef, yToTime]);
 
-  const getNoteSpanLanes = useCallback((note: Pick<ChartNote, "type" | "lane" | "width">): number => {
-    if (isDirectionalNoteType(note.type)) {
-      return normalizeDirectionalWidth(note.width);
-    }
-    if (isHabahiroEnabled) {
-      return normalizeRhythmWidth(note.width);
-    }
-    return 1;
-  }, [isDirectionalNoteType, isHabahiroEnabled, normalizeDirectionalWidth, normalizeRhythmWidth]);
+  const getNoteSpanLanes = useCallback((note: Pick<ChartNote, "type" | "lane" | "width">): number =>
+    noteSpanLanes(note, isHabahiroEnabled), [isHabahiroEnabled]);
 
   const getLaneSpanBounds = useCallback((
     type: NoteType,

@@ -1038,7 +1038,6 @@ export class NoteManager {
   }
 
   dispose(): SimulatorResult<void> {
-    this.pendingTapLaneEffects.length = 0;
     for (const pool of this.notePoolsValue.values()) {
       for (const note of pool.objects) {
         const reset = note.resetForDispose();
@@ -1061,15 +1060,25 @@ export class NoteManager {
   }
 
   private clearRuntimeForDispose(): void {
-    this.connectionPoolCursors.sync = 0;
-    this.connectionPoolCursors.directional = 0;
-    this.activeBySource.clear();
+    this.clearActiveNotes();
     this.pendingHoldSounds.length = 0;
     for (const bpm of this.bpmPoolValue) {
       bpm.resetForDispose();
     }
-    this.activeNotesValue.length = 0;
     this.activeBpmChangesValue.length = 0;
+    this.bpmPoolCursorValue = 0;
+    this.outerFrameIndexValue = 0;
+    this.slideNoteManager.dispose();
+  }
+
+  /** Everything the active notes own, and the input events queued for the frame that no longer plays them. */
+  private clearActiveNotes(): void {
+    this.pendingTapLaneEffects.length = 0;
+    this.pendingEmptyTaps.length = 0;
+    this.connectionPoolCursors.sync = 0;
+    this.connectionPoolCursors.directional = 0;
+    this.activeBySource.clear();
+    this.activeNotesValue.length = 0;
     this.activeOrdinarySyncLines.fill(null);
     this.pendingSyncTailNotes.length = 0;
     this.pendingDirectionalSyncTailNotes.length = 0;
@@ -1080,9 +1089,6 @@ export class NoteManager {
     this.completedSlidePresentationRoots.clear();
     this.ordinaryLongRenderStates.clear();
     this.ordinarySlideRenderStates.clear();
-    this.bpmPoolCursorValue = 0;
-    this.outerFrameIndexValue = 0;
-    this.slideNoteManager.dispose();
   }
 
   private trackGroupOwner(owner: MultipleDirectionalGroupOwner): MultipleDirectionalGroupOwner {
@@ -1141,21 +1147,7 @@ export class NoteManager {
     }
     // MoveTime already turned every lane effect off; Hold ends from the returned notes still
     // release their sound owners on the next replay step.
-    this.pendingTapLaneEffects.length = 0;
-    this.connectionPoolCursors.sync = 0;
-    this.connectionPoolCursors.directional = 0;
-    this.activeBySource.clear();
-    this.activeNotesValue.length = 0;
-    this.activeOrdinarySyncLines.fill(null);
-    this.pendingSyncTailNotes.length = 0;
-    this.pendingDirectionalSyncTailNotes.length = 0;
-    this.syncConnectionSequence = 0;
-    this.suppressedOrdinarySyncLinePairCountValue = 0;
-    this.activeMultipleDirectionalLines.fill(null);
-    this.directionalVisualTailOwners.clear();
-    this.completedSlidePresentationRoots.clear();
-    this.ordinaryLongRenderStates.clear();
-    this.ordinarySlideRenderStates.clear();
+    this.clearActiveNotes();
     return ok(undefined);
   }
 
@@ -1586,11 +1578,7 @@ export class NoteManager {
   }
 
   private ordinarySyncLinePoolIndicesForNote(note: NoteBase): readonly number[] {
-    return Object.freeze(this.activeOrdinarySyncLines.flatMap((line) =>
-      line !== null && (line.targetA === note || line.targetB === note)
-        ? [line.poolIndex]
-        : []
-    ));
+    return connectionLinePoolIndicesForNote(this.activeOrdinarySyncLines, note);
   }
 
   private releaseOrdinarySyncLinesForNote(note: NoteBase): void {
@@ -1598,12 +1586,7 @@ export class NoteManager {
       const candidateIndex = candidates.indexOf(note);
       if (candidateIndex >= 0) candidates.splice(candidateIndex, 1);
     }
-    for (let index = 0; index < this.activeOrdinarySyncLines.length; index += 1) {
-      const line = this.activeOrdinarySyncLines[index];
-      if (line !== null && (line.targetA === note || line.targetB === note)) {
-        this.activeOrdinarySyncLines[index] = null;
-      }
-    }
+    releaseConnectionLinesForNote(this.activeOrdinarySyncLines, note);
   }
 
   /** NoteFlickBase.ExecTouchBegan hides the touched member's body and arrow; the
@@ -1635,20 +1618,11 @@ export class NoteManager {
   }
 
   private multipleDirectionalLinePoolIndicesForNote(note: NoteBase): readonly number[] {
-    return Object.freeze(this.activeMultipleDirectionalLines.flatMap((line) =>
-      line !== null && (line.targetA === note || line.targetB === note)
-        ? [line.poolIndex]
-        : []
-    ));
+    return connectionLinePoolIndicesForNote(this.activeMultipleDirectionalLines, note);
   }
 
   private releaseMultipleDirectionalLinesForNote(note: NoteBase): void {
-    for (let index = 0; index < this.activeMultipleDirectionalLines.length; index += 1) {
-      const line = this.activeMultipleDirectionalLines[index];
-      if (line !== null && (line.targetA === note || line.targetB === note)) {
-        this.activeMultipleDirectionalLines[index] = null;
-      }
-    }
+    releaseConnectionLinesForNote(this.activeMultipleDirectionalLines, note);
   }
 
   private ordinarySyncLineOwnerState(
@@ -2497,4 +2471,23 @@ function slideGestureSpan(source: NoteInformation) {
   const incoming = source.laneSpan?.start ?? source.buttonType;
   const exit = incoming + source.slideExitOffset;
   return { start: Math.min(incoming, exit), end: Math.max(incoming, exit), width: slideGestureWidth(source) };
+}
+
+type PooledConnectionLine = { readonly poolIndex: number; readonly targetA: NoteBase; readonly targetB: NoteBase };
+
+/** The pool slots of the active connection lines that end at `note`. */
+function connectionLinePoolIndicesForNote(lines: readonly (PooledConnectionLine | null)[], note: NoteBase): readonly number[] {
+  return Object.freeze(lines.flatMap((line) =>
+    line !== null && (line.targetA === note || line.targetB === note)
+      ? [line.poolIndex]
+      : []
+  ));
+}
+
+/** Frees, in place, the slots of the active connection lines that end at `note`. */
+function releaseConnectionLinesForNote(lines: (PooledConnectionLine | null)[], note: NoteBase): void {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line !== null && line !== undefined && (line.targetA === note || line.targetB === note)) lines[index] = null;
+  }
 }

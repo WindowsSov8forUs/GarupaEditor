@@ -23,6 +23,8 @@ export function mergeOfficialMusic(sources: OfficialMasterSources, now: number) 
   const songServers: Record<string, MasterServer> = {}, difficultyServers: Record<string, MasterServer> = {};
   const largeKeys = new Map<string, number>(), mediumKeys = new Map<string, number>(), infoKeys = new Map<string, number>();
   const targets = new Set<number>();
+  // Both maps start empty and get one entry per id handed out, so a count names the next id.
+  let categorySetCount = 0, video3dCount = 0;
   for (const { server, master: source } of ordered) {
     validateOfficialMaster(source, server);
     const largeIds = new Map<number, number>(), mediumIds = new Map<number, number>(), infoIds = new Map<number, number>();
@@ -56,7 +58,7 @@ export function mergeOfficialMusic(sources: OfficialMasterSources, now: number) 
       songServers[id] = server;
       let categorySetId: number | undefined;
       if (song.categorySetId) {
-        categorySetId = Object.keys(master.masterMusicCategorySetMap.entries).length + 1;
+        categorySetId = ++categorySetCount;
         master.masterMusicCategorySetMap.entries[String(categorySetId)] = { id: categorySetId,
           musicCategoryInfoIdList: source.masterMusicCategorySetMap.entries[String(song.categorySetId)]!.musicCategoryInfoIdList.map(value => infoIds.get(value)!) };
       }
@@ -66,7 +68,7 @@ export function mergeOfficialMusic(sources: OfficialMasterSources, now: number) 
       master.masterMusicVideoListMap.entries[id] = structuredClone(source.masterMusicVideoListMap.entries[id] ?? { entries: [] });
       const entries: number[] = [];
       for (const videoId of source.masterMusicVideo3dIdListMap.entries[id]?.entries ?? []) {
-        const next = Object.keys(master.masterMusicVideo3dMap.entries).length + 1;
+        const next = ++video3dCount;
         master.masterMusicVideo3dMap.entries[String(next)] = { ...source.masterMusicVideo3dMap.entries[String(videoId)]!, musicVideo3dId: next };
         entries.push(next);
       }

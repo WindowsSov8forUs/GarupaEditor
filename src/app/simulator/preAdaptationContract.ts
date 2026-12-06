@@ -1,9 +1,6 @@
 import { createOriginalLiveSettings, createSimulatorModeIdentity, resolveOriginalSkinRecipe } from "../../simulator/public/settings";
 import type { SimulatorLaunchConfig, SimulatorOriginalSkinSettings } from "../../simulator/public/contracts";
 
-export const SIMULATOR_ALL_PERFECT_DISPLAY_DEFAULT_PRODUCT_SEMANTICS_ID =
-  "app.simulator.all-perfect-status-display-default-on-v1";
-
 export const SIMULATOR_PRE_ADAPTATION_DEFAULTS = Object.freeze({
   sessionMode: "live" as const,
   inputMode: "auto" as const,

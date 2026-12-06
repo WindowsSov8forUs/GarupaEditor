@@ -1,4 +1,4 @@
-import { sha256UpperHex } from "../backends/resources/sha256";
+import { sha256UpperHexAsync } from "../backends/resources/sha256";
 import type { SimulatorPresentationPackage } from "../public/contracts";
 import type { SimulatorAssemblyResult } from "./result";
 import {
@@ -47,15 +47,15 @@ export interface PreparedSessionPresentation {
 export async function deriveSessionPresentation(
   presentation: SimulatorPresentationPackage,
 ): Promise<SimulatorAssemblyResult<PreparedSessionPresentation>> {
-  const jacket = deriveImage("jacket", null, presentation.jacketPng, STARTUP_JACKET_SIZE.width, STARTUP_JACKET_SIZE.height);
+  const jacket = await deriveImage("jacket", null, presentation.jacketPng, STARTUP_JACKET_SIZE.width, STARTUP_JACKET_SIZE.height);
   if (jacket.status === "rejected") return jacket;
-  const backdrop = deriveImage("stage-backdrop", null, presentation.stage.backdropPng, null, null);
+  const backdrop = await deriveImage("stage-backdrop", null, presentation.stage.backdropPng, null, null);
   if (backdrop.status === "rejected") return backdrop;
   const illustBackground = presentation.stage.illustBackgroundPng == null ? null
-    : deriveImage("illust-background", null, presentation.stage.illustBackgroundPng, null, null);
+    : await deriveImage("illust-background", null, presentation.stage.illustBackgroundPng, null, null);
   if (illustBackground?.status === "rejected") return illustBackground;
   const displayImage = presentation.displayImagePng == null ? null
-    : deriveImage("display-image", null, presentation.displayImagePng, null, null);
+    : await deriveImage("display-image", null, presentation.displayImagePng, null, null);
   if (displayImage?.status === "rejected") return displayImage;
   const sdCharacters = Object.freeze([]) as readonly [];
   return accepted(Object.freeze({
@@ -70,12 +70,12 @@ export async function deriveSessionPresentation(
   }));
 }
 
-export function replacePreparedSessionStageBackdrop(
+export async function replacePreparedSessionStageBackdrop(
   presentation: PreparedSessionPresentation,
   selected: SkinBackgroundImage | null,
-): SimulatorAssemblyResult<PreparedSessionPresentation> {
+): Promise<SimulatorAssemblyResult<PreparedSessionPresentation>> {
   if (selected === null) return accepted(presentation);
-  const backdrop = deriveImage(
+  const backdrop = await deriveImage(
     "stage-backdrop",
     null,
     selected.bytes,
@@ -85,7 +85,7 @@ export function replacePreparedSessionStageBackdrop(
   if (backdrop.status === "rejected") return backdrop;
   const stageEffect: PreparedStageEffectWidget[] = [];
   for (const [slot, widget] of selected.stageEffect.entries()) {
-    const image = deriveImage("stage-effect", slot, widget.bytes, widget.pixelWidth, widget.pixelHeight);
+    const image = await deriveImage("stage-effect", slot, widget.bytes, widget.pixelWidth, widget.pixelHeight);
     if (image.status === "rejected") return image;
     stageEffect.push(Object.freeze({
       image: image.value,
@@ -99,17 +99,17 @@ export function replacePreparedSessionStageBackdrop(
   return accepted(Object.freeze({ ...presentation, stageBackdrop: backdrop.value, stageEffect: Object.freeze(stageEffect) }));
 }
 
-function deriveImage(
+async function deriveImage(
   role: PreparedPresentationImage["role"],
   slot: number | null,
   source: Uint8Array,
   width: number | null,
   height: number | null,
-): SimulatorAssemblyResult<PreparedPresentationImage> {
+): Promise<SimulatorAssemblyResult<PreparedPresentationImage>> {
   const structure = inspectStrictRgbaPng(source, width, height);
   if (structure.status === "rejected") return structure;
   const bytes = Uint8Array.from(source);
-  const sha256 = sha256UpperHex(bytes);
+  const sha256 = await sha256UpperHexAsync(bytes);
   const suffix = slot === null ? role : `${role}/${slot}`;
   return accepted(Object.freeze({
     role,

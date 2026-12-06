@@ -5,14 +5,8 @@ export function useEditorSelectionActions(params: any) {
   const {
     metadata,
     setMetadata,
-    setSettings,
-    setNotes,
     setBpmEvents,
-    normalizeSettings,
-    normalizeNote,
-    normalizeBpmEvent,
     isLastBeatOrderedBpmNegative,
-    sortNotes,
     sortBpmEvents,
     BASE_BPM_LINE_ID,
     bpmEvents,
@@ -64,27 +58,6 @@ export function useEditorSelectionActions(params: any) {
     /** Directionals widen without limit (HABAHIRO or ExGarupa); otherwise up to DIRECTIONAL_WIDTH_LIMIT. */
     directionalUnlimited,
   } = params;
-
-  const applySettingsPatch = (patch: any) => {
-    setSettings((current: any) => {
-      const next = normalizeSettings({ ...current, ...patch });
-      setNotes((previous: any[]) =>
-        sortNotes(
-          previous
-            .map((note) => normalizeNote(note, next))
-            .filter((note): note is NonNullable<typeof note> => note !== null),
-        ),
-      );
-      setBpmEvents((previous: any[]) =>
-        sortBpmEvents(
-          previous
-            .map((event) => normalizeBpmEvent(event, next.timeSignatureDenominator, metadata.bpm))
-            .filter((event): event is NonNullable<typeof event> => event !== null),
-        ),
-      );
-      return next;
-    });
-  };
 
   /** Writes `patch` (beat, bpm) to one BPM event; BASE_BPM_LINE_ID is the Beat 0 base BPM, whose beat is fixed. */
   const updateBpmEvent = (selectionId: string, patch: any) => {
@@ -383,7 +356,6 @@ export function useEditorSelectionActions(params: any) {
   }, [clearSelection, deleteNotes, selectedNoteIds, selectedSegmentKeys]);
 
   return {
-    applySettingsPatch,
     stepActiveLane,
     stepActiveWidth,
     setActiveDirectionalType,

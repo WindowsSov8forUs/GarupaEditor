@@ -1,3 +1,4 @@
+import { isNetworkUnreachable } from "../services/downloadError";
 import { fetchAyachanLevelList, type SonolusLevelItem } from "../services/bestdori/api";
 import type { AyachanSelectionEntry } from "./musicSelectionData";
 
@@ -20,6 +21,8 @@ export function ayachanMusicEntry(item: SonolusLevelItem): AyachanSelectionEntry
 }
 export interface AyachanSearchState {
   entries: readonly AyachanSelectionEntry[]; page: number; hasMore: boolean; loading: boolean; error: string;
+  /** Whether `error` is the network or the server not being reached. */
+  unreachable?: boolean;
 }
 export class AyachanMusicSearch {
   state: AyachanSearchState = { entries: [], page: 0, hasMore: true, loading: false, error: "" };
@@ -27,7 +30,10 @@ export class AyachanMusicSearch {
   private cached: AyachanSelectionEntry[] = [];
   private filter = DEFAULT_AYACHAN_FILTER;
   constructor(private readonly notify: (state: AyachanSearchState) => void, private readonly fetchPage = fetchAyachanLevelList) {}
-  private publish(change: Partial<AyachanSearchState>) { this.state = { ...this.state, ...change }; this.notify(this.state); }
+  private publish(change: Partial<AyachanSearchState>) {
+    // A new error text replaces the old one's cause with it.
+    this.state = { ...this.state, ..."error" in change ? { unreachable: false } : {}, ...change }; this.notify(this.state);
+  }
   private visible() { return this.cached.filter(entry => Number(entry.level) >= this.filter.minimum && Number(entry.level) <= this.filter.maximum); }
   reset(filter: AyachanMusicFilter) {
     this.generation++; this.filter = { ...normalizeAyachanFilter(filter) }; this.cached = [];
@@ -55,7 +61,7 @@ export class AyachanMusicSearch {
       }
       this.publish({ entries: this.visible(), page: page + 1,
         hasMore: !id && response.items.length > 0 && page + 1 < response.pageCount });
-    } catch (error) { if (generation === this.generation) this.publish({ error: String(error) }); }
+    } catch (error) { if (generation === this.generation) this.publish({ error: String(error), unreachable: isNetworkUnreachable(error) }); }
     finally { if (generation === this.generation) this.publish({ loading: false }); }
   }
 }

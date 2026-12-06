@@ -39,25 +39,6 @@ export interface OriginalLiveSettings {
   readonly allPerfectStatusDisplayMode: boolean;
 }
 
-export interface OriginalLiveSettingsInput {
-  readonly highFrequencyMode: boolean;
-  readonly judgementAdjustValue: number;
-  readonly judgementAdjustValueB: number;
-  readonly mvDarkness: number;
-  readonly longNoteLineBrightness: number;
-  readonly lightModeBrightness: number;
-  readonly suddenRate: number;
-  readonly suddenLane: boolean;
-  readonly hideFastSlow: boolean;
-  readonly lightGraphicsMode: boolean;
-  readonly hideCombo: boolean;
-  readonly displayComboPosition: number;
-  readonly syncLine: boolean;
-  readonly noteColor: boolean;
-  readonly visibleTapLaneEffect: boolean;
-  readonly allPerfectStatusDisplayMode: boolean;
-}
-
 export type OriginalLiveSettingsSnapshot = OriginalLiveSettings;
 
 export function createOriginalLiveSettings(

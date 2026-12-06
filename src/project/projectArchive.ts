@@ -21,6 +21,24 @@ export async function exportProjectArchive(manager: ApplicationResourceManager, 
   } finally { await lease?.release(); }
 }
 
+/**
+ * The archive written by the application itself from the resource store: the manifest is the text exportProjectArchive
+ * stores, and the media never enters the page. Resolves with the path written, or null when the user cancels.
+ */
+export async function exportProjectArchiveNatively(manager: ApplicationResourceManager, project: ChartProject,
+  fileName: string, invoke: (command: string, args: Record<string, unknown>) => Promise<string | null>): Promise<string | null> {
+  // The lease checks each media file against the project and keeps it from being collected meanwhile.
+  const lease = await leaseProjectMedia(manager, project);
+  try {
+    const media = new Map<string, { resourceId: string; sha256: string; byteLength: number }>();
+    for (const role of PROJECT_MEDIA_ROLES) {
+      const item = project.media[role]; if (!item || media.has(item.integrity.sha256)) continue;
+      media.set(item.integrity.sha256, { resourceId: item.ref.id, sha256: item.integrity.sha256, byteLength: item.integrity.byteLength });
+    }
+    return await invoke("export_chart_project", { fileName, manifestJson: canonicalJson(project), media: [...media.values()] });
+  } finally { await lease?.release(); }
+}
+
 export async function readProjectArchive(bytes: Uint8Array): Promise<{ project: ChartProject; media: Record<string, Uint8Array> }> {
   let manifestCount = 0;
   const manifest = unzipSync(bytes, { filter: file => {

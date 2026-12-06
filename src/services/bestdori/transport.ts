@@ -1,5 +1,5 @@
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
-import { DownloadFailure } from "../downloadError";
+import { DownloadFailure, downloadFailureKind, type DownloadFailureKind } from "../downloadError";
 
 export function isTauriRuntimeEnvironment(): boolean {
   if (typeof window === "undefined") {
@@ -19,7 +19,8 @@ export function isTauriRuntimeEnvironment(): boolean {
 }
 
 /** Network commands that can report their transfer as background (progress only, never the download screen). */
-const BACKGROUND_CAPABLE = new Set(["bestdori_fetch_json", "bestdori_fetch_json_conditional", "bestdori_fetch_binary", "official_music_request"]);
+const BACKGROUND_CAPABLE = new Set(["bestdori_fetch_json", "bestdori_fetch_json_conditional", "bestdori_fetch_binary",
+  "bestdori_fetch_to_resource_stage", "official_music_request"]);
 let backgroundDepth = 0;
 /**
  * Runs work whose transfers are background revalidation: while it runs, the network commands above are sent as
@@ -31,16 +32,32 @@ export async function inBackgroundNetwork<T>(action: () => Promise<T>): Promise<
   finally { backgroundDepth -= 1; }
 }
 
+/** Commands that reject with their message and, for a failed request, what failed in it. */
+const PLAIN_TEXT_FAILURES = new Set(["bestdori_post_json", "bestdori_post_multipart_file"]);
+/**
+ * The failure of such a command. These commands used to reject with their message as plain text, and callers
+ * print the rejection as it is: printed, this is still that text.
+ */
+class PlainCommandFailure extends DownloadFailure {
+  constructor(message: string, kind: DownloadFailureKind | null) { super(message, message, kind); }
+  override toString(): string { return this.message; }
+}
+
 export async function invokeTauriCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const effective = backgroundDepth > 0 && BACKGROUND_CAPABLE.has(command) ? { ...args, background: true } : args;
   try {
     return await invoke<T>(command, effective);
   } catch (error) {
     if ((command === "bestdori_fetch_json" || command === "bestdori_fetch_json_conditional"
-      || command === "bestdori_fetch_binary" || command === "bestdori_fetch_binary_background")
+      || command === "bestdori_fetch_binary" || command === "bestdori_fetch_binary_background"
+      || command === "bestdori_fetch_to_resource_stage" || command === "official_music_request"
+      || PLAIN_TEXT_FAILURES.has(command))
       && error !== null && typeof error === "object" && "message" in error && typeof error.message === "string") {
+      if (PLAIN_TEXT_FAILURES.has(command)) {
+        throw new PlainCommandFailure(error.message, downloadFailureKind("kind" in error ? error.kind : null));
+      }
       if ("userMessage" in error && typeof error.userMessage === "string") {
-        throw new DownloadFailure(error.message, error.userMessage);
+        throw new DownloadFailure(error.message, error.userMessage, downloadFailureKind("kind" in error ? error.kind : null));
       }
       throw new Error(error.message);
     }
@@ -48,12 +65,3 @@ export async function invokeTauriCommand<T>(command: string, args?: Record<strin
   }
 }
 
-export function decodeBase64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return buffer;
-}

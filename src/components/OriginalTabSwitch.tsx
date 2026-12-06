@@ -1,21 +1,16 @@
 import { useMemo } from "react";
 import { OriginalPrefabView, type OriginalButtonBinding } from "./OriginalPrefabView";
-import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData, type OriginalPrefab } from "./originalPrefabModel";
+import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData } from "./originalPrefabModel";
 
 // The settings window's tab strip (RhythmGameSettingDialog Pages/SwitchTab): its bar (TabBase) and LockableTabButtons,
 // taken out as a prefab of its own so it can sit anywhere at any width.
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const rootNode = source.nodeAt("Pages/SwitchTab");
-const nodes = source.prefab.nodes.filter(node => source.isWithin(node.id, rootNode.id))
-  .map(node => node.id === rootNode.id ? { ...node, parent: null, position: { x: 0, y: 0, z: 0 } } : node);
-const prefab: OriginalPrefab = { resource: source.prefab.resource, nodes,
-  components: source.prefab.components.filter(component => nodes.some(node => node.id === component.node)) };
+const prefab = source.subtree(rootNode.id);
 const layout = new OriginalPrefabModel(prefab);
 const base = layout.componentAt(layout.nodeAt("SwitchTab/TabBase").id, "UISprite")!;
 const sourceTabs = [...layout.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
-/** The bar's authored height, in design px. */
-export const ORIGINAL_TAB_SWITCH_HEIGHT = base.data.mHeight as number;
 /** The authored gap between neighbouring tabs (their spacing less their width), in design px. */
 const TAB_GAP = layout.transform(sourceTabs[1]!.node).x - layout.transform(sourceTabs[0]!.node).x
   - (layout.components.get(originalRef(sourceTabs[0]!.data.tabSprite))!.data.mWidth as number);

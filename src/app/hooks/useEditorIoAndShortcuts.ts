@@ -1,3 +1,4 @@
+import { isRecord } from "../../isRecord";
 import { availableOfficialMedia } from "../../services/officialMusicSources";
 import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
 import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
@@ -9,8 +10,8 @@ import { userFacingErrorMessage } from "../../services/downloadError";
 import { ResourceFailureError } from "../../resources/contracts";
 import { appLog, startOperation } from "../../logging/applicationLogger";
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   GLOBAL_TIMING_GROUP_ID,
   type ChartBpmEvent,
@@ -117,36 +118,13 @@ const COMMUNITY_POST_DIFF_TO_METADATA_DIFFICULTY: Readonly<Record<number, ChartM
   3: "EXPERT",
   4: "SPECIAL",
 };
-const DOWNLOAD_PROGRESS_EVENT_NAME = "download-progress";
 type DownloadProgressPresentation = "panel" | { progress(ratio: number): void };
-
-type DownloadProgressPayload = {
-  operationId?: string;
-  scopeId?: string;
-  scopeLabel?: string;
-  status?: string;
-  message?: string;
-  fileName?: string | null;
-  fileIndex?: number | null;
-  fileTotal?: number | null;
-  fileRatio?: number | null;
-  scopeRatio?: number;
-};
-
-type DownloadScopeProgressState = {
-  fileTotal: number;
-  scopeRatio: number;
-};
 
 /** The network indicator while an operation runs; blocking also locks input. */
 type DownloadProgressUiState = {
   visible: boolean;
   blocking: boolean;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 function requireSkinPackageRef(
   server: BestdoriAssetServer,
@@ -379,18 +357,25 @@ export function useEditorIoAndShortcuts(params: any) {
     };
   };
 
-  // A chart that cannot be projected stays editable; export and upload explain why and stop.
-  const projection = useMemo((): { json: GarupaChartJson; error: string | null } => {
-    try { return { json: projectGarupaChart(project), error: null }; } catch (error) {
-      if (error instanceof ChartProjectionError) return { json: [], error: error.message };
-      throw error;
+  // A chart that cannot be projected stays editable; export and upload explain why and stop. Projected when one
+  // of them asks, once per chart: projecting on every edit cost a full pass over the chart that nothing read.
+  const projectionCache = useRef<{ chart: unknown; metadata: unknown; json: GarupaChartJson; error: string | null } | null>(null);
+  const currentProjection = (): { json: GarupaChartJson; error: string | null } => {
+    const cached = projectionCache.current;
+    if (cached && cached.chart === project.chart && cached.metadata === project.metadata) return cached;
+    let json: GarupaChartJson = [], error: string | null = null;
+    try { json = projectGarupaChart(project); } catch (failure) {
+      if (!(failure instanceof ChartProjectionError)) throw failure;
+      error = failure.message;
     }
-  }, [project.chart, project.metadata]);
-  const garupaChartJson = projection.json;
-  const garupaChartJsonText = useMemo(() => projection.error === null ? JSON.stringify(projection.json) : "", [projection]);
+    const next = { chart: project.chart, metadata: project.metadata, json, error };
+    projectionCache.current = next;
+    return next;
+  };
   const rejectUnprojectableChart = (): boolean => {
-    if (projection.error === null) return false;
-    showDialog(projection.error, "error");
+    const { error } = currentProjection();
+    if (error === null) return false;
+    showDialog(error, "error");
     return true;
   };
   const [isImportJsonModalOpen, setIsImportJsonModalOpen] = useState(false);
@@ -414,7 +399,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const currentDownloadOperationIdRef = useRef<string | null>(null);
   const externalDownloadProgressIdRef = useRef<string | null>(null);
   const externalDownloadProgressRef = useRef<((ratio: number) => void) | null>(null);
-  const downloadScopeMapRef = useRef<Map<string, DownloadScopeProgressState>>(new Map());
   const downloadProgressHideTimerRef = useRef<number | null>(null);
 
   const clearDownloadProgressHideTimer = () => {
@@ -443,7 +427,6 @@ export function useEditorIoAndShortcuts(params: any) {
   const startDownloadProgress = (operationId: string, presentation: DownloadProgressPresentation = "panel") => {
     clearDownloadProgressHideTimer();
     currentDownloadOperationIdRef.current = operationId;
-    downloadScopeMapRef.current = new Map();
     externalDownloadProgressIdRef.current = presentation !== "panel" ? operationId : null;
     externalDownloadProgressRef.current = presentation !== "panel" ? presentation.progress : null;
     if (presentation !== "panel") { hideDownloadProgress(); presentation.progress(0); return; }
@@ -459,84 +442,9 @@ export function useEditorIoAndShortcuts(params: any) {
     hideDownloadProgress(delayMs);
   };
 
-  useEffect(() => {
-    if (!isTauriRuntimeEnvironment()) {
-      return;
-    }
-
-    let unlisten: UnlistenFn | null = null;
-    let disposed = false;
-
-    const attach = async () => {
-      try {
-        unlisten = await listen<DownloadProgressPayload>(DOWNLOAD_PROGRESS_EVENT_NAME, (event) => {
-          const payload = event.payload;
-          if (!payload || typeof payload.operationId !== "string" || payload.operationId.length === 0) {
-            return;
-          }
-
-          // Late completion events must not reopen the panel after page navigation.
-          const currentOperationId = currentDownloadOperationIdRef.current;
-          if (!currentOperationId && payload.operationId === externalDownloadProgressIdRef.current) return;
-          if (currentOperationId && payload.operationId !== currentOperationId) {
-            return;
-          }
-
-          if (!currentOperationId) {
-            currentDownloadOperationIdRef.current = payload.operationId;
-          }
-
-          const scopeId =
-            typeof payload.scopeId === "string" && payload.scopeId.length > 0
-              ? payload.scopeId
-              : "default";
-          const fileTotal =
-            typeof payload.fileTotal === "number" && Number.isFinite(payload.fileTotal) && payload.fileTotal > 0
-              ? Math.round(payload.fileTotal)
-              : (downloadScopeMapRef.current.get(scopeId)?.fileTotal ?? 1);
-          const scopeRatio =
-            typeof payload.scopeRatio === "number" && Number.isFinite(payload.scopeRatio)
-              ? Math.max(0, Math.min(1, payload.scopeRatio))
-              : (downloadScopeMapRef.current.get(scopeId)?.scopeRatio ?? 0);
-
-          downloadScopeMapRef.current.set(scopeId, {
-            fileTotal,
-            scopeRatio,
-          });
-
-          const scopeStates = Array.from(downloadScopeMapRef.current.values());
-          const weightedTotal = scopeStates.reduce(
-            (sum, scope) => sum + Math.max(1, scope.fileTotal),
-            0,
-          );
-          const weightedProgress = scopeStates.reduce(
-            (sum, scope) => sum + scope.scopeRatio * Math.max(1, scope.fileTotal),
-            0,
-          );
-          const overallRatio = weightedTotal > 0 ? weightedProgress / weightedTotal : 0;
-          if (currentOperationId && externalDownloadProgressIdRef.current === currentOperationId) {
-            externalDownloadProgressRef.current?.(overallRatio); return;
-          }
-          setDownloadProgress((previous) => ({ visible: true, blocking: previous.blocking }));
-        });
-      } catch {
-        // ignore listener failures in non-tauri or restricted runtime
-      }
-    };
-
-    void attach();
-
-    return () => {
-      disposed = true;
-      clearDownloadProgressHideTimer();
-      if (unlisten) {
-        void unlisten();
-      }
-      if (disposed) {
-        currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
-      }
-    };
+  useEffect(() => () => {
+    clearDownloadProgressHideTimer();
+    currentDownloadOperationIdRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -729,7 +637,7 @@ export function useEditorIoAndShortcuts(params: any) {
     if (isExportJsonSaving || rejectUnprojectableChart()) return;
     const fileName = `${sanitizeFileName(metadata.title).replace(/\.json$/i, "")}.bestdori.json`;
     try {
-      const jsonText = JSON.stringify(convertGarupaChartJsonToBestdoriV2(garupaChartJson));
+      const jsonText = JSON.stringify(convertGarupaChartJsonToBestdoriV2(currentProjection().json));
       if (!isTauriRuntimeEnvironment()) {
         const url = URL.createObjectURL(new Blob([jsonText], { type: "application/json;charset=utf-8" }));
         const link = document.createElement("a");
@@ -762,7 +670,8 @@ export function useEditorIoAndShortcuts(params: any) {
   };
 
   const openImportJsonModal = () => {
-    setImportJsonText(formatChartCode(garupaChartJsonText));
+    const projection = currentProjection();
+    setImportJsonText(formatChartCode(projection.error === null ? JSON.stringify(projection.json) : ""));
     setImportJsonModalLevel("chart");
     setImportCommunityPostId("");
     setImportJsonSelectedPath("");
@@ -1331,7 +1240,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1471,7 +1379,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1516,7 +1423,7 @@ export function useEditorIoAndShortcuts(params: any) {
       showDialog(`测试服谱面加载失败：${message}`, "error"); return false;
     } finally {
       if (currentDownloadOperationIdRef.current === operationId) {
-        currentDownloadOperationIdRef.current = null; downloadScopeMapRef.current = new Map();
+        currentDownloadOperationIdRef.current = null;
       }
     }
   };
@@ -1546,7 +1453,7 @@ export function useEditorIoAndShortcuts(params: any) {
       }
       const parsedTags = uploadCommunityPostTags.length > 0 ? uploadCommunityPostTags : undefined;
       const result = await publishBestdoriCommunityChartFlow({
-        garupaChartJson,
+        garupaChartJson: currentProjection().json,
         metadata,
         audioFileBytes,
         audioFileName: resolveTrimmedString(audioFileName) || "song.mp3",
@@ -1574,7 +1481,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1610,7 +1516,7 @@ export function useEditorIoAndShortcuts(params: any) {
         ? Math.trunc(difficultyValue)
         : 1;
       const result = await uploadNotGarupaLevelFlow({
-        garupaChartJson,
+        garupaChartJson: currentProjection().json,
         metadata,
         audioFileBytes,
         audioFileName: resolveTrimmedString(audioFileName) || "song.mp3",
@@ -1640,7 +1546,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1668,7 +1573,7 @@ export function useEditorIoAndShortcuts(params: any) {
         ? Math.trunc(difficultyValue)
         : undefined;
       const result = await uploadSonolusLevelFlow({
-        garupaChartJson,
+        garupaChartJson: currentProjection().json,
         metadata,
         audioFileBytes,
         audioFileName: resolveTrimmedString(audioFileName) || "song.mp3",
@@ -1694,7 +1599,6 @@ export function useEditorIoAndShortcuts(params: any) {
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -1995,7 +1899,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
   const applyBestdoriSkinSelection = async (
     selection: SkinSelection,
-    persist: boolean,
   ) => {
     const initialNormalized = normalizeSkinSelection(selection);
     const finishSkin = startOperation("editor.skin.apply", { selection: initialNormalized });
@@ -2112,8 +2015,6 @@ export function useEditorIoAndShortcuts(params: any) {
       setUnloadedSavedSkinSelection(fellBackToDefault ? initialNormalized : null);
       await previousApplied?.dispose();
 
-      void persist;
-
       finishSkin(undefined, fellBackToDefault ? { fallbackToDefault: true } : undefined);
       completeDownloadProgress();
       if (fellBackToDefault) {
@@ -2132,7 +2033,6 @@ export function useEditorIoAndShortcuts(params: any) {
       if (skinApplySeqRef.current === sequence) {
         setIsSkinApplying(false);
         currentDownloadOperationIdRef.current = null;
-        downloadScopeMapRef.current = new Map();
       }
     }
   };
@@ -2144,7 +2044,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
 
   return {
-    garupaChartJson,
     isImportJsonModalOpen,
     importJsonModalLevel,
     importJsonText,

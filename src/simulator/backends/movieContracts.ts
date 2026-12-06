@@ -38,8 +38,9 @@ export interface MoviePreparedResource {
 
 export interface MovieResourcePreflightAdapter {
   sha256(bytes: Uint8Array): Promise<MovieOperationResult<string>>;
+  /** `source` is the movie's bytes, or a Blob of them whose data the browser holds. */
   prepare(
-    bytes: Uint8Array,
+    source: Uint8Array | Blob,
     container: MovieContainer,
   ): Promise<MovieOperationResult<MoviePreparedResource>>;
 }
@@ -66,7 +67,8 @@ export interface MovieResourceProfile {
 
 export interface PreparedSessionMovieResource {
   readonly profile: MovieResourceProfile;
-  readonly bytes: Uint8Array;
+  /** The simulator's own copy of the movie; null for a file of the host's resource store, never read as bytes. */
+  readonly bytes: Uint8Array | null;
   readonly prepared: MoviePreparedResource;
 }
 

@@ -1,3 +1,5 @@
+import { isNetworkUnreachable } from "../services/downloadError";
+import { resourceFailureAsError } from "../resources/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import profile from "../data/originalSpecialSkinProfile.json";
 import { OriginalAuthoredDialog } from "./OriginalAuthoredDialog";
@@ -33,7 +35,7 @@ function missingThumbnailFiles(lease: ResourceConsumerLease): string[] {
     .map(row => row.thumbnailFileName);
 }
 
-function useThumbnails(enabled: boolean, onError?: (message: string) => void) {
+function useThumbnails(enabled: boolean, onError?: (message: string, unreachable?: boolean) => void) {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
   const [urls, setUrls] = useState<Readonly<Record<string, string>>>({});
   useEffect(() => {
@@ -44,24 +46,24 @@ function useThumbnails(enabled: boolean, onError?: (message: string) => void) {
       const refs: Record<string, ResourceRef> = {};
       for (const server of ["jp", "cn"] as const) {
         const ref = createResourceRef(`bestdori/${server}/${profile.consumers.limitedThumbnail.bundle}`);
-        if (ref.status === "rejected") throw new Error(ref.failure.boundary);
+        if (ref.status === "rejected") throw resourceFailureAsError(ref.failure);
         refs[server] = ref.value;
       }
       const catalogReady = await manager.prepareCatalogForRefs("bestdori", Object.values(refs));
-      if (catalogReady.status === "rejected") throw new Error(catalogReady.failure.boundary);
+      if (catalogReady.status === "rejected") throw resourceFailureAsError(catalogReady.failure);
       if (!active) return;
       const cachedCatalog = await manager.loadCachedCatalog("bestdori");
       const observedAt = cachedCatalog.status === "accepted" ? cachedCatalog.value?.observedAt ?? null : null;
       for (const server of ["jp", "cn"] as const) {
         const registered = manager.registerNetworkResource(limitedSkinThumbnailDescriptor(server, observedAt));
-        if (registered.status === "rejected") throw new Error(registered.failure.boundary);
+        if (registered.status === "rejected") throw resourceFailureAsError(registered.failure);
       }
       const acquire = async () => {
         const snapshot = await manager.createSnapshotFromRefs(refs);
-        if (snapshot.status === "rejected") throw new Error(snapshot.failure.boundary);
+        if (snapshot.status === "rejected") throw resourceFailureAsError(snapshot.failure);
         if (!active) return undefined;
         const acquired = await manager.acquireSnapshot(snapshot.value.snapshotId);
-        if (acquired.status === "rejected") throw new Error(acquired.failure.boundary);
+        if (acquired.status === "rejected") throw resourceFailureAsError(acquired.failure);
         return acquired.value;
       };
       let current = await acquire();
@@ -70,7 +72,7 @@ function useThumbnails(enabled: boolean, onError?: (message: string) => void) {
       if (missingThumbnailFiles(current).length) {
         for (const server of ["jp", "cn"] as const) {
           const refreshed = await manager.ensureAvailable(refs[server], { refresh: true });
-          if (refreshed.status === "rejected") throw new Error(refreshed.failure.boundary);
+          if (refreshed.status === "rejected") throw resourceFailureAsError(refreshed.failure);
         }
         await current.release();
         current = await acquire();
@@ -88,7 +90,7 @@ function useThumbnails(enabled: boolean, onError?: (message: string) => void) {
         // Each thumbnail is shown as soon as it is open, not after the whole package.
         if (active) setUrls(previous => ({ ...previous, [`${server}/${row.thumbnailFileName}`]: url }));
       }
-    })().catch(cause => { if (active) report.current?.(String(cause)); release(); })
+    })().catch(cause => { if (active) report.current?.(String(cause), isNetworkUnreachable(cause)); release(); })
       .finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
   }, [manager, enabled]);
@@ -136,7 +138,7 @@ export function OriginalSpecialSkinSelectDialog({ kind, initial, equipped, open,
   kind: "limited" | "collabo";
   open: boolean; onClosed: () => void;
   initial: OriginalSkinSpecialSelection; equipped: OriginalSkinSpecialSelection; busy: boolean;
-  onApply: (value: SelectedSpecialSkin) => void; onClose: () => void; onError?: (message: string) => void;
+  onApply: (value: SelectedSpecialSkin) => void; onClose: () => void; onError?: (message: string, unreachable?: boolean) => void;
 }) {
   const choices = useMemo(() => selectableSpecialSkins().filter(row => row.kind === kind), [kind]);
   const [choice, setChoice] = useState(() => initial.kind === "none"
@@ -147,7 +149,7 @@ export function OriginalSpecialSkinSelectDialog({ kind, initial, equipped, open,
     nodes: { [list.nodeAt("List/EmptyMessage").id]: { active: false } },
     components: { 53: { mText: "设置期间限定演出皮肤" },
       52: { mText: specialSkinWording("dialog_button_ok") } },
-  }), [kind]);
+  }), []);
   const selected = choices.find(row => `${row.kind}:${row.selectionId}` === choice);
   const confirm = () => {
     if (!selected || busy) return;
