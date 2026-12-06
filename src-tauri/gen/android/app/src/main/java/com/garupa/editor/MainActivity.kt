@@ -1,7 +1,11 @@
 package com.garupa.editor
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Build
@@ -29,6 +33,7 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.Executors
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
@@ -147,7 +152,56 @@ class MainActivity : TauriActivity() {
     contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
       if (it.moveToFirst()) it.getString(0) else null
     }
+  /*
+   * The system HTTP proxy, for the native side's requests (src-tauri/src/system_proxy.rs): its HTTP client reads
+   * no system proxy on Android, so behind a VPN in "system proxy" mode its requests went nowhere while the
+   * WebView's worked. The default network's proxy is written to <app data>/cache/system-proxy.json here, at
+   * start and whenever the default network or its properties change; the native side reads it per request.
+   */
+  private val proxyCallback = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) = writeSystemProxy()
+    override fun onLost(network: Network) = writeSystemProxy()
+    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = writeSystemProxy()
+  }
+
+  private fun writeSystemProxy() {
+    try {
+      val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+      val proxy = manager.defaultProxy
+      val json = JSONObject()
+      val host = proxy?.host
+      if (proxy != null && !host.isNullOrEmpty() && proxy.port > 0) {
+        json.put("host", host).put("port", proxy.port)
+        json.put("exclusions", JSONArray(proxy.exclusionList.toList()))
+      } else if (proxy != null && proxy.pacFileUrl != null && proxy.pacFileUrl != Uri.EMPTY) {
+        json.put("pac", true)
+      }
+      val directory = File(applicationInfo.dataDir, "cache")
+      directory.mkdirs()
+      // Replaced in one step: a reader never sees half a file.
+      val temporary = File(directory, "system-proxy.json.tmp")
+      temporary.writeText(json.toString())
+      if (!temporary.renameTo(File(directory, "system-proxy.json"))) temporary.delete()
+    } catch (_: Exception) {
+      // Without the file the native side connects directly, as it did before.
+    }
+  }
+
+  override fun onDestroy() {
+    try {
+      (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(proxyCallback)
+    } catch (_: Exception) {
+    }
+    super.onDestroy()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Before the native side starts, so that its first request already finds the proxy.
+    writeSystemProxy()
+    try {
+      (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(proxyCallback)
+    } catch (_: Exception) {
+    }
     super.onCreate(savedInstanceState)
     // The whole app is full screen, as the original is: the page draws under the system bars and
     // into the display cutout, and keeps its controls clear of the cutout by the CSS safe-area

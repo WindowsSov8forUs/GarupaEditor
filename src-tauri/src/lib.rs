@@ -14,6 +14,7 @@ mod download;
 mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
+mod system_proxy;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
 use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
@@ -713,7 +714,7 @@ where
 
 fn build_bestdori_http_client() -> Result<reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder()
+    CLIENT.get_or_init(|| system_proxy::apply(reqwest::Client::builder())
         .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
         .http1_only()
         .connect_timeout(Duration::from_secs(15))
@@ -1549,6 +1550,7 @@ pub fn run() {
             }
             application_log::initialize(&app_handle);
             download::initialize(app_handle.clone());
+            if let Ok(directory) = resolve_app_storage_root(&app_handle) { system_proxy::initialize(&directory); }
             let state = app_handle.state::<BestdoriAuthState>();
             if let Err(error) = restore_bestdori_auth_state(&app_handle, state.inner()) {
                 application_log::record("warn", "auth.restore.failed", serde_json::json!({"error": error}));

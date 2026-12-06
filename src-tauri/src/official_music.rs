@@ -44,7 +44,7 @@ pub async fn official_music_request(client_version: String, data_version: Option
     let mut url = reqwest::Url::parse(base).and_then(|base| base.join(if master { "suite/master" } else { "application" })).map_err(|e| e.to_string())?;
     url.query_pairs_mut().append_pair("appVersion", &client_version);
     if let Some(value) = data_version { url.query_pairs_mut().append_pair("dataVersion", &value); }
-    let client = reqwest::Client::builder().default_headers(headers)
+    let client = crate::system_proxy::apply(reqwest::Client::builder()).default_headers(headers)
         // Idle, not total: a master downloads for minutes on a slow link while data keeps arriving.
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
         .build().map_err(|e| e.to_string())?;
@@ -65,7 +65,7 @@ pub async fn official_store_version(server: String) -> Result<String, String> {
         "en" => ("com.bushiroad.en.bangdreamgbp", "us"),
         _ => return Err("不支持的官方服务器".to_string()),
     };
-    let client = reqwest::Client::builder()
+    let client = crate::system_proxy::apply(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
         .build().map_err(|e| e.to_string())?;
     let url = format!("https://itunes.apple.com/lookup?bundleId={bundle_id}&country={country}");
