@@ -1639,7 +1639,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         style={{ position: "relative", gap: SONG_INFORMATION_CONTENT_BOUNDS.columnGap * uiViewport.scale }}>
         <EditorOptionsButton onClick={() => setEditorOptionsOpen(true)} scale={uiViewport.scale}
           top={uiViewport.safeInsets.top - workspaceTop} right={uiViewport.safeInsets.right - viewportRight}
-          leading={<EditorPlaybackClock getSeconds={vm.getPlaybackClockSec} maxSeconds={vm.audioDurationSec} />}
+          leading={<EditorPlaybackClock getSeconds={vm.getPlaybackClockSec} maxSeconds={vm.playbackClockTotalSec} />}
           leadingBottom={ORIGINAL_HEADER_TITLE_BOTTOM} />
         <EditorBpmDialog open={bpmEditOpen} title="BPM 编辑" value={bpmEditTarget?.bpm ?? 0}
           onClose={() => setBpmEditOpen(false)}

@@ -6245,6 +6245,7 @@ function ChartEditorController() {
         copyCurrentSelectionByShortcut,
         togglePlaybackFromCurrentPosition,
         getPlaybackClockSec,
+        playbackClockTotalSec: playbackCeilingSec,
         activeBpmValue: toolBpmValue,
         updateActiveBpm,
         setBpmEventValue,
