@@ -120,7 +120,6 @@ export class PixiResultScene {
   private readonly header = new Container({ label: "ResultHeader", sortableChildren: true });
   private readonly rank: PixiResultRank;
   private entryElapsed = 0;
-  private readonly isAutoLive: boolean;
   private readonly isPractice: boolean;
   private readonly rewardButtons: PixiResultNavigationButtons;
   private readonly practiceReplay: PixiResultNavigationButtons | null;
@@ -136,7 +135,6 @@ export class PixiResultScene {
     stageLight: Texture, particleTexture: (name: string) => Texture, private readonly displayTexture: Texture | null = null) {
     const scale = layout.ui.screenToSafeChildScale;
     const resources = { font, texture, border };
-    this.isAutoLive = result.isAutoLive;
     this.isPractice = result.isEnablePractice;
     const unrecord = result.isAutoLive || result.isEnablePractice;
     const details = unrecord ? navigation.unrecordNodes : profile.nodes;
@@ -336,8 +334,9 @@ export class PixiResultScene {
     if (this.rewardVisible) return this.rewardButtons.advance(delta, input);
     if (this.clearPage !== null) {
       const action = this.clearPage.advance(delta, input);
-      // The Practice result prefab and its banner carry no SCORE RANK badge.
-      if ((action === "success" || action === "failed") && !this.isAutoLive && !this.isPractice) this.rank.play();
+      // ClearJudgementBase.playEffectsOnStart plays the SCORE RANK badge after the rank's effects, Auto included.
+      // The Practice result prefab and its banner carry no badge.
+      if ((action === "success" || action === "failed") && !this.isPractice) this.rank.play();
       if (action !== "show-detail") return action;
       this.clearPage.dispose(); this.clearPage = null;
       if (!this.isPractice) this.rank.play(true);
