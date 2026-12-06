@@ -36,9 +36,10 @@ const binaryRequestBody = typeof navigator === "undefined" || !/Android/i.test(n
 
 /**
  * A snapshot file at least this long is read on Android through the snapshot file scheme, in pieces: the IPC
- * there delivers a file as base64 text, which the page decodes on its main thread. In practice this is the MV.
+ * there delivers a file as base64 text, which the page decodes on its main thread. Not only the MV: on the Android
+ * test device, also taking the UI and result files this way loaded a live about 1.8 s sooner than with 8 MiB.
  */
-const STREAMED_READ_MINIMUM = 8 * 1024 * 1024;
+const STREAMED_READ_MINIMUM = 512 * 1024;
 const STREAMED_READ_PIECE = 8 * 1024 * 1024;
 const STREAMED_READ_CONCURRENCY = 3;
 /** The scheme the native side serves open snapshots' files under (SNAPSHOT_FILE_SCHEME in resource_manager.rs). */
