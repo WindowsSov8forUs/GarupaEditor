@@ -20,11 +20,15 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.Executors
 import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
@@ -203,10 +207,56 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /*
+   * The byte channel (src/nativeByteChannel.ts). The IPC here cannot carry a binary request body, so a page sent
+   * bytes as base64 text encoded on its main thread. Instead it posts ArrayBuffers to window.GarupaBytes: each
+   * message is a file's token (36 ASCII bytes, a UUID), the offset the piece belongs at (16 ASCII digits), then
+   * the piece. Pieces are appended to <app data>/cache/uploads/<token>.bin, where the native side takes the file
+   * (lib.rs uploaded_file_path). Each piece is answered with the token, a line break and an error text, empty on
+   * success. Without the webview feature the object is absent and the page keeps to base64.
+   */
+  private val uploadWriter = Executors.newSingleThreadExecutor()
+  private fun installByteChannel(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+      !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) return
+    val directory = File(applicationInfo.dataDir, "cache/uploads")
+    // Files left by an earlier run were never taken.
+    directory.deleteRecursively()
+    directory.mkdirs()
+    val tokenPattern = Regex("[0-9a-fA-F-]{36}")
+    WebViewCompat.addWebMessageListener(webView, "GarupaBytes", setOf("*"), object : WebViewCompat.WebMessageListener {
+      override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean,
+        replyProxy: JavaScriptReplyProxy) {
+        if (!isMainFrame || message.type != WebMessageCompat.TYPE_ARRAY_BUFFER) return
+        val bytes = message.arrayBuffer
+        if (bytes.size < 52) return
+        val token = String(bytes, 0, 36, Charsets.US_ASCII)
+        if (!tokenPattern.matches(token)) return
+        val offset = String(bytes, 36, 16, Charsets.US_ASCII).toLongOrNull()
+        uploadWriter.execute {
+          val error = try {
+            if (offset == null) throw IllegalArgumentException("invalid piece offset")
+            RandomAccessFile(File(directory, "$token.bin"), "rw").use { file ->
+              // Pieces arrive in order: one that is not at the end of the file was lost or repeated.
+              if (file.length() != offset) throw IllegalStateException("piece out of order")
+              file.seek(offset)
+              file.write(bytes, 52, bytes.size - 52)
+            }
+            ""
+          } catch (failure: Exception) {
+            failure.message ?: failure.toString()
+          }
+          runOnUiThread { replyProxy.postMessage("$token\n$error") }
+        }
+      }
+    })
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
     webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
+    installByteChannel(webView)
     // wry sets its client after this callback returns (main_pipe.rs: setWebView, then setWebViewClient), so the
     // wrapping is posted behind it.
     webView.post {
