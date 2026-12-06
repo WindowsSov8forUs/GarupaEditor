@@ -7,8 +7,13 @@ import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -16,10 +21,51 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
 import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
+/** Host of the garupa-snapshot protocol (resource_manager.rs SNAPSHOT_FILE_SCHEME) as Android addresses it. */
+private const val SNAPSHOT_FILE_HOST = "garupa-snapshot.localhost"
+
+/**
+ * A stream already positioned at the bytes asked for: a skip is answered as done without moving, and its size is
+ * given as unknown, since the WebView would otherwise check the range's start against the length of this part alone
+ * and refuse every range starting past it.
+ */
+private class PositionedStream(source: InputStream) : FilterInputStream(source) {
+  override fun skip(n: Long): Long = if (n > 0) n else 0
+  override fun available(): Int = 0
+}
+
+/*
+ * The WebView applies a request's Range to an intercepted response itself, skipping the range's start in the body.
+ * The snapshot protocol already answers 206 with exactly the bytes asked for, so that skip would drop the first
+ * `start` bytes of them (and with them the whole answer once start >= length). This client hands such a body over
+ * as a stream on which skipping does nothing, and otherwise forwards to wry's client.
+ *
+ * It forwards every method wry's RustWebViewClient overrides (wry 0.55.1: shouldInterceptRequest,
+ * shouldOverrideUrlLoading, onPageStarted, onPageFinished, onReceivedError). When wry is upgraded, compare that
+ * list: a method it newly overrides must be forwarded here too.
+ */
+private class SnapshotRangeClient(private val inner: WebViewClient) : WebViewClient() {
+  override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+    val response = inner.shouldInterceptRequest(view, request) ?: return null
+    if (request.url.host == SNAPSHOT_FILE_HOST && response.statusCode == 206) {
+      response.data?.let { response.data = PositionedStream(it) }
+    }
+    return response
+  }
+  override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+    inner.shouldOverrideUrlLoading(view, request)
+  override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = inner.onPageStarted(view, url, favicon)
+  override fun onPageFinished(view: WebView, url: String) = inner.onPageFinished(view, url)
+  override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+    inner.onReceivedError(view, request, error)
+}
 
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
@@ -161,6 +207,13 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     this.webView = webView
     webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
+    // wry sets its client after this callback returns (main_pipe.rs: setWebView, then setWebViewClient), so the
+    // wrapping is posted behind it.
+    webView.post {
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return@post
+      val client = WebViewCompat.getWebViewClient(webView)
+      if (client !is SnapshotRangeClient) webView.webViewClient = SnapshotRangeClient(client)
+    }
     // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
     // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

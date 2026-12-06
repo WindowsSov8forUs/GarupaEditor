@@ -1395,6 +1395,8 @@ pub fn snapshot_file_protocol(
         // Every answer may be read by the page: its own origin differs from this scheme's.
         let mut response = tauri::http::Response::builder().status(status)
             .header("Access-Control-Allow-Origin", "*")
+            // Without this a page of another origin cannot read which part of the file an answer holds.
+            .header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
             .header("Cache-Control", "no-store");
         for (name, value) in headers { response = response.header(name, value); }
         responder.respond(response.body(body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
