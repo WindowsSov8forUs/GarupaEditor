@@ -1345,34 +1345,38 @@ fn load_editor_settings_cache(app: tauri::AppHandle) -> Result<Option<String>, S
     load_json_text_with_backup(&settings_path, &settings_backup_path)
 }
 
+/// 导出工程文件: writes the project archive from `manifest_json` and the media the resource store holds, so no
+/// media passes through the webview. On desktop the user picks the file, and the saved path (or null when
+/// cancelled) is returned; on mobile the archive goes to the share cache and its path is returned for the system
+/// "save as".
 #[tauri::command]
-async fn save_chart_project_via_dialog(request: tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
-    let bytes = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
-        _ => return Err("project export requires binary data".to_string()),
-    };
-    #[cfg(mobile)]
-    { let _ = bytes; Err("desktop file dialog is not available on mobile".to_string()) }
-    #[cfg(not(mobile))]
-    tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write;
-        if !bytes.starts_with(b"PK\x03\x04") { return Err("project archive is not a ZIP file".to_string()); }
-        let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor Project", &["gcp"])
-            .set_file_name("chart.gcp").save_file() else { return Ok(None); };
-        let path = ensure_extension(path, "gcp");
+async fn export_chart_project(
+    app: tauri::AppHandle,
+    file_name: String,
+    manifest_json: String,
+    media: Vec<resource_manager::ProjectArchiveMedia>,
+) -> Result<Option<String>, String> {
+    let file_name = ensure_extension(PathBuf::from(sanitize_share_file_name(&file_name, "chart")), "gcp")
+        .to_string_lossy().to_string();
+    resource_manager::blocking(move || {
+        #[cfg(not(mobile))]
+        let path = {
+            let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor Project", &["gcp"])
+                .set_file_name(&file_name).save_file() else { return Ok(None); };
+            ensure_extension(path, "gcp")
+        };
+        #[cfg(mobile)]
+        let path = resolve_share_cache_root(&app)?.join(&file_name);
         ensure_parent_directory(&path)?;
+        // Written beside the target and renamed over it: a failed export leaves an existing file as it was.
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
         let temp = path.with_extension(format!("gcp.{stamp}.tmp"));
-        let result = (|| -> Result<(), String> {
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
-            file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
-            drop(file);
-            fs::rename(&temp, &path).map_err(|e| e.to_string())
-        })();
+        let result = resource_manager::write_project_archive(&app, &temp, &manifest_json, &media)
+            .and_then(|()| fs::rename(&temp, &path).map_err(|error| format!("publish project archive failed: {error}")));
         if result.is_err() { let _ = fs::remove_file(&temp); }
         result?;
         Ok(Some(path.to_string_lossy().to_string()))
-    }).await.map_err(|e| e.to_string())?
+    }).await
 }
 
 #[tauri::command]
@@ -1517,7 +1521,7 @@ pub fn run() {
             save_editor_settings_cache,
             load_editor_settings_cache,
             save_chart_json_via_dialog,
-            save_chart_project_via_dialog,
+            export_chart_project,
             save_chart_png_via_dialog,
             share_file,
             resource_initialize,

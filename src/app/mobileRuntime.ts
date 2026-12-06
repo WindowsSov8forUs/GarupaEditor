@@ -142,10 +142,18 @@ export async function saveFileToDevice(fileName: string, mimeType: string, bytes
     .GarupaFiles;
   if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
   const prepared = await shareFile({ fileName, mimeType, base64Data: encodeBase64(bytes) });
+  return saveStagedFileToDevice(prepared.path, fileName, mimeType);
+}
+
+/** saveFileToDevice for a file the application has already written to its share cache at `path`. */
+export function saveStagedFileToDevice(path: string, fileName: string, mimeType: string): Promise<string | null> {
+  const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
+    .GarupaFiles;
+  if (!bridge || typeof bridge.save !== "function") throw new Error("当前设备无法保存文件。");
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     pendingSaves.set(id, { resolve, reject });
-    try { bridge.save(id, prepared.path, fileName, mimeType); }
+    try { bridge.save(id, path, fileName, mimeType); }
     catch (error) { pendingSaves.delete(id); reject(error); }
   });
 }

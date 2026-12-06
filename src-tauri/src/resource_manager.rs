@@ -190,6 +190,162 @@ fn discard_staged_downloads(root: &Path, state: &ApplicationResourceState, token
 }
 
 /// A new place in the transactions directory for a download to be written to: its token and file path.
+/// One media file of a project archive: the resource that holds it and what the project says its content is.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectArchiveMedia {
+    resource_id: String,
+    sha256: String,
+    byte_length: u64,
+}
+
+/// Writes a project archive (.gcp) to `target`: `manifest` as project.json, then each media file as
+/// media/<sha256>, copied from the resource store without passing through the webview. Every media file is
+/// hashed as it is copied and must be the content the project names.
+pub(crate) fn write_project_archive(
+    app: &tauri::AppHandle,
+    target: &Path,
+    manifest: &str,
+    media: &[ProjectArchiveMedia],
+) -> Result<(), String> {
+    let root = resource_root(app)?;
+    let workspace = workspace_media_root(app)?;
+    let mut sources = Vec::new();
+    for item in media {
+        let resource_id = normalize_resource_id(&item.resource_id)?;
+        let record = read_any_record(&root, &workspace, &resource_id)?;
+        let [file] = record.files.as_slice() else {
+            return Err("project media must be one file".to_string());
+        };
+        if !file.integrity.sha256.eq_ignore_ascii_case(&item.sha256) || file.integrity.byte_length != item.byte_length {
+            return Err("project media differs from the saved project".to_string());
+        }
+        if !item.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("project media digest is invalid".to_string());
+        }
+        sources.push((format!("media/{}", item.sha256), root.join("blobs").join(&file.blob), item));
+    }
+    let mut output = fs::File::create(target).map_err(|error| format!("create project archive failed: {error}"))?;
+    let mut archive = StoredZipWriter::new(&mut output);
+    archive.entry("project.json", &mut manifest.as_bytes(), |_| Ok(()))?;
+    for (name, blob, item) in &sources {
+        let mut source = fs::File::open(blob).map_err(|error| format!("read project media failed: {error}"))?;
+        let mut hasher = Sha256::new();
+        let written = archive.entry(name, &mut source, |chunk| { hasher.update(chunk); Ok(()) })?;
+        if written != item.byte_length || !format!("{:X}", hasher.finalize()).eq_ignore_ascii_case(&item.sha256) {
+            return Err("project media content does not match its digest".to_string());
+        }
+    }
+    archive.finish()?;
+    output.sync_all().map_err(|error| format!("flush project archive failed: {error}"))
+}
+
+/// A ZIP of stored (uncompressed) entries, as the editor's own export writes: media is already compressed. Entries
+/// carry a fixed date (2000-01-01), so the same project exports to the same bytes.
+struct StoredZipWriter<'a, W: Write + std::io::Seek> {
+    output: &'a mut W,
+    /// (name, crc32, size, offset of the local header)
+    entries: Vec<(String, u32, u32, u32)>,
+}
+
+const ZIP_DOS_DATE: u16 = ((2000 - 1980) << 9) | (1 << 5) | 1;
+
+impl<'a, W: Write + std::io::Seek> StoredZipWriter<'a, W> {
+    fn new(output: &'a mut W) -> Self { Self { output, entries: Vec::new() } }
+
+    fn local_header(name: &str, crc: u32, size: u32) -> Vec<u8> {
+        let mut header = Vec::with_capacity(30 + name.len());
+        header.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        header.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        header.extend_from_slice(&0u16.to_le_bytes()); // flags
+        header.extend_from_slice(&0u16.to_le_bytes()); // stored
+        header.extend_from_slice(&0u16.to_le_bytes()); // time
+        header.extend_from_slice(&ZIP_DOS_DATE.to_le_bytes());
+        header.extend_from_slice(&crc.to_le_bytes());
+        header.extend_from_slice(&size.to_le_bytes());
+        header.extend_from_slice(&size.to_le_bytes());
+        header.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        header.extend_from_slice(&0u16.to_le_bytes()); // extra
+        header.extend_from_slice(name.as_bytes());
+        header
+    }
+
+    /// Copies `source` in as one entry; `observe` sees each chunk. Returns the entry's size.
+    fn entry(
+        &mut self,
+        name: &str,
+        source: &mut impl std::io::Read,
+        mut observe: impl FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<u64, String> {
+        let fail = |error: std::io::Error| format!("write project archive failed: {error}");
+        if !name.is_ascii() || name.len() > u16::MAX as usize {
+            return Err("project archive entry name is invalid".to_string());
+        }
+        let offset = self.output.stream_position().map_err(fail)?;
+        // The checksum and size are known only after the copy: the header is written again in place then.
+        self.output.write_all(&Self::local_header(name, 0, 0)).map_err(fail)?;
+        let mut crc = crc32fast::Hasher::new();
+        let mut size = 0u64;
+        let mut buffer = vec![0u8; 1 << 20];
+        loop {
+            let read = source.read(&mut buffer).map_err(|error| format!("read project media failed: {error}"))?;
+            if read == 0 { break; }
+            crc.update(&buffer[..read]);
+            observe(&buffer[..read])?;
+            self.output.write_all(&buffer[..read]).map_err(fail)?;
+            size += read as u64;
+        }
+        let end = self.output.stream_position().map_err(fail)?;
+        // The format the editor reads has 32-bit sizes and offsets.
+        let (Ok(size32), Ok(offset32), true) = (u32::try_from(size), u32::try_from(offset), end <= u32::MAX as u64) else {
+            return Err("project archive exceeds 4 GiB".to_string());
+        };
+        let crc = crc.finalize();
+        self.output.seek(std::io::SeekFrom::Start(offset)).map_err(fail)?;
+        self.output.write_all(&Self::local_header(name, crc, size32)).map_err(fail)?;
+        self.output.seek(std::io::SeekFrom::Start(end)).map_err(fail)?;
+        self.entries.push((name.to_string(), crc, size32, offset32));
+        Ok(size)
+    }
+
+    fn finish(self) -> Result<(), String> {
+        let fail = |error: std::io::Error| format!("write project archive failed: {error}");
+        let start = self.output.stream_position().map_err(fail)?;
+        let mut directory = Vec::new();
+        for (name, crc, size, offset) in &self.entries {
+            directory.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            directory.extend_from_slice(&20u16.to_le_bytes()); // version made by
+            directory.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            directory.extend_from_slice(&0u16.to_le_bytes()); // flags
+            directory.extend_from_slice(&0u16.to_le_bytes()); // stored
+            directory.extend_from_slice(&0u16.to_le_bytes()); // time
+            directory.extend_from_slice(&ZIP_DOS_DATE.to_le_bytes());
+            directory.extend_from_slice(&crc.to_le_bytes());
+            directory.extend_from_slice(&size.to_le_bytes());
+            directory.extend_from_slice(&size.to_le_bytes());
+            directory.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            directory.extend_from_slice(&[0u8; 12]); // extra, comment, disk, internal and external attributes
+            directory.extend_from_slice(&offset.to_le_bytes());
+            directory.extend_from_slice(name.as_bytes());
+        }
+        let (Ok(start32), Ok(length32)) = (u32::try_from(start), u32::try_from(directory.len())) else {
+            return Err("project archive exceeds 4 GiB".to_string());
+        };
+        if start + directory.len() as u64 + 22 > u32::MAX as u64 {
+            return Err("project archive exceeds 4 GiB".to_string());
+        }
+        let count = self.entries.len() as u16;
+        directory.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        directory.extend_from_slice(&[0u8; 4]); // disk numbers
+        directory.extend_from_slice(&count.to_le_bytes());
+        directory.extend_from_slice(&count.to_le_bytes());
+        directory.extend_from_slice(&length32.to_le_bytes());
+        directory.extend_from_slice(&start32.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes()); // comment
+        self.output.write_all(&directory).map_err(fail)
+    }
+}
+
 pub(crate) fn begin_staged_download(app: &tauri::AppHandle) -> Result<(String, PathBuf), String> {
     let state = app.state::<ApplicationResourceState>();
     let root = resource_root(app)?;
@@ -3432,6 +3588,32 @@ mod storage_safety_tests {
         assert_eq!(inspect(&webm(b"A_OPUS", &[0x1f, 0x43, 0xb6, 0x75])), None);
         assert_eq!(inspect(b"ID3\x04 an mp3 renamed to mp4 ....."), None);
         assert_eq!(inspect(b"short"), None);
+    }
+
+    #[test]
+    fn stored_zip_lists_each_entry_with_its_checksum_and_place() {
+        let mut output = std::io::Cursor::new(Vec::new());
+        let mut archive = StoredZipWriter::new(&mut output);
+        let media: Vec<u8> = (0..3_000_000u32).map(|value| (value % 251) as u8).collect();
+        assert_eq!(archive.entry("project.json", &mut &b"{\"a\":1}"[..], |_| Ok(())).unwrap(), 7);
+        assert_eq!(archive.entry("media/ABC", &mut media.as_slice(), |_| Ok(())).unwrap(), media.len() as u64);
+        archive.finish().unwrap();
+        let bytes = output.into_inner();
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        // End record: two entries, and where the directory starts.
+        let end = bytes.len() - 22;
+        assert_eq!(u32_at(end), 0x0605_4b50);
+        assert_eq!(u16::from_le_bytes(bytes[end + 10..end + 12].try_into().unwrap()), 2);
+        let second = u32_at(end + 16) as usize + 46 + "project.json".len();
+        assert_eq!(u32_at(second), 0x0201_4b50);
+        assert_eq!(u32_at(second + 16), crc32fast::hash(&media));
+        assert_eq!(u32_at(second + 24) as usize, media.len());
+        let local = u32_at(second + 42) as usize;
+        assert_eq!(u32_at(local), 0x0403_4b50);
+        assert_eq!(u32_at(local + 14), crc32fast::hash(&media));
+        let data = local + 30 + "media/ABC".len();
+        assert_eq!(&bytes[data..data + media.len()], media.as_slice());
+        assert_eq!(&bytes[30 + "project.json".len()..][..7], b"{\"a\":1}");
     }
 
     #[test]
