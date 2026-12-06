@@ -135,6 +135,11 @@ export class ScoreLifeStateManager {
     return this.record.getClearStatus(this.scoringPlan.totalScoringUnitCount);
   }
 
+  /** Whether every note of the chart has a judgement (InGameRecord's five counts == maxNoteCount). */
+  isEveryNoteJudged(): boolean {
+    return this.record.judgedCount === this.scoringPlan.totalScoringUnitCount;
+  }
+
   getNaturalCompletionPresentation(): NaturalCompletionPresentation {
     return resolveNaturalCompletionPresentation(this.mode, this.getClearStatus());
   }

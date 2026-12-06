@@ -51,6 +51,11 @@ export class InGameRecord {
   get singleGameOver(): boolean { return this.singleGameOverValue; }
   get moveTimeCount(): number { return this.moveTimeCountValue; }
 
+  /** perfect + great + good + bad + miss: what InGameManager.isGameClear compares with maxNoteCount. */
+  get judgedCount(): number {
+    return this.resultCountsValue.reduce((sum, count) => sum + count, 0);
+  }
+
   getClearStatus(totalScoringUnitCount: number): 1 | 2 | 3 {
     // InGameManager.getClearStatus: a Rehearsal that used MoveTime is a plain Clear.
     if (this.moveTimeCountValue !== 0) return 1;

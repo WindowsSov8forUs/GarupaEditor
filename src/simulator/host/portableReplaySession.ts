@@ -31,6 +31,7 @@ import {
   returnToMoveTimeSnapshot,
   type MoveTimeEngineSnapshot,
   publishMoveTimeTimeline,
+  publishRehearsalTimeOver,
   resumeMoveTimeInPlace,
   publishFreshEngineVisual,
   publishMoveTimeAudio,
@@ -183,6 +184,7 @@ class PortableReplaySimulatorEngineHost implements PortableReplaySimulatorEngine
       before.value.currentGameState === GameState.MoveTimeFinished) {
       return this.active.step(deltaTimeSeconds);
     }
+    this.publishTimeOver();
     const stepped = this.active.step(deltaTimeSeconds, inputFrame);
     if (stepped.status !== "ok") return stepped;
     if (!before.value.paused) {
@@ -479,6 +481,12 @@ class PortableReplaySimulatorEngineHost implements PortableReplaySimulatorEngine
       timelineRevision: nextRevision,
       moveTimeCount: nextMoveCount,
     }));
+  }
+
+  /** IsTimeOver for the clock as it stands: trunc(InGameSec) >= trunc(BGM milliseconds / 1000). */
+  private publishTimeOver(): void {
+    publishRehearsalTimeOver(this.active,
+      Math.trunc(this.timelineSecondsValue) >= Math.trunc(this.factory.bgmDurationSeconds));
   }
 
   /** SnapshotProcess at the end of each logical update: a new integer second (or the first
