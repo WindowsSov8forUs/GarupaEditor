@@ -322,6 +322,7 @@ export async function registerSimulatorBuiltinResources(
           mediaType: definedFile.mediaType,
           integrity: Object.freeze({ byteLength: manifest.byteLength, sha256: manifest.sha256 }),
           loadBytes: () => fetchBuiltinBytes(definedFile.url),
+          sourceUrl: definedFile.url,
         });
       }),
     });

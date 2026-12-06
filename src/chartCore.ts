@@ -1096,8 +1096,12 @@ export function formatDuration(sec: number): string {
   return `${minute}:${second}`;
 }
 
+/**
+ * A title as the stem of a default file name: characters a file name cannot hold become "_", and trailing dots
+ * and spaces go ("A." would otherwise be saved as "A..json"). An empty result is "chart".
+ */
 export function sanitizeFileName(input: string): string {
-  const safe = input.trim().replace(/[\\/:*?"<>|]/g, "_");
+  const safe = input.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().replace(/[. ]+$/, "");
   return safe.length > 0 ? safe : "chart";
 }
 

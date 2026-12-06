@@ -40,6 +40,17 @@ export interface BuiltinResourceInstallInput {
   readonly files: readonly ResourceInstallFile[];
 }
 
+/** A builtin resource whose files the backend reads from the application's own payload at `assetPath`. */
+export interface BuiltinAssetInstallInput {
+  readonly descriptor: BuiltinResourceDescriptor;
+  readonly files: readonly {
+    readonly logicalPath: string;
+    readonly mediaType: string;
+    readonly integrity: { readonly byteLength: number; readonly sha256: string };
+    readonly assetPath: string;
+  }[];
+}
+
 export interface UserMediaImportInput {
   readonly purpose: UserMediaPurpose;
   readonly fileName: string;
@@ -77,8 +88,15 @@ export interface ApplicationResourceBackend {
   listRecords(): Promise<ResourceResult<readonly StoredResourceRecord[]>>;
   readRecord(ref: ResourceRef): Promise<ResourceResult<StoredResourceRecord>>;
   installBuiltinResource(input: BuiltinResourceInstallInput): Promise<ResourceResult<StoredResourceRecord>>;
+  /** Installs from the application payload without the page reading it; rejected where that payload is not there. */
+  installBuiltinResourceFromAssets?(input: BuiltinAssetInstallInput): Promise<ResourceResult<StoredResourceRecord>>;
   installNetworkResource(input: ResourceInstallInput): Promise<ResourceResult<StoredResourceRecord>>;
   importWorkspaceMedia(input: WorkspaceMediaImportInput): Promise<ResourceResult<StoredResourceRecord>>;
+  /** Imports a download the platform staged in its store; the backend finds its format and checks it for `purpose`. */
+  importStagedWorkspaceMedia?(input: {
+    readonly purpose: UserMediaPurpose; readonly fileName: string; readonly stagedToken: string;
+    readonly provenance: WorkspaceMediaImportInput["provenance"];
+  }): Promise<ResourceResult<StoredResourceRecord>>;
   reconcileWorkspaceMedia(refs: readonly ResourceRef[]): Promise<ResourceResult<void>>;
   finalizeLegacyMediaMigration(
     migratedActiveRefs: readonly ResourceRef[],

@@ -49,6 +49,8 @@ export interface BuiltinResourceRegistrationFile {
   readonly integrity?: ObservedIntegrity;
   readonly bytes?: Uint8Array;
   readonly loadBytes?: () => Promise<Uint8Array>;
+  /** The address the application build serves this file at, where it has one. */
+  readonly sourceUrl?: string;
 }
 
 export interface BuiltinResourceRegistration {
@@ -252,6 +254,22 @@ export class ApplicationResourceManager {
   }
 
   private async installBuiltin(builtin: RegisteredBuiltinResource): Promise<ResourceResult<ResourceDescriptor>> {
+    // Where the backend can read the application's own payload, it installs the files from there, checked
+    // against the integrity registered for them; the page neither fetches nor sends them. A backend that
+    // cannot (a development server serves the payload, not the application) leaves it to the path below.
+    const assets = builtin.descriptor.files.map(record => {
+      const owner = builtin.filesByPath.get(record.logicalPath);
+      const assetPath = owner?.sourceUrl == null ? null : applicationAssetPath(owner.sourceUrl);
+      return assetPath === null ? null
+        : Object.freeze({ logicalPath: record.logicalPath, mediaType: record.mediaType, integrity: record.integrity, assetPath });
+    });
+    if (this.backend.installBuiltinResourceFromAssets !== undefined && assets.every(file => file !== null)) {
+      const committed = await this.backend.installBuiltinResourceFromAssets({ descriptor: builtin.descriptor, files: assets });
+      if (committed.status === "accepted") {
+        this.installed.set(builtin.descriptor.ref.id, committed.value);
+        return resourceAccepted(builtin.descriptor);
+      }
+    }
     const files: ResourceInstallFile[] = [];
     for (const record of builtin.descriptor.files) {
       const owner = builtin.filesByPath.get(record.logicalPath);
@@ -549,14 +567,21 @@ export class ApplicationResourceManager {
       return invalid("resources.manager.workspace-network-media-file-count");
     }
     const file = installed.value.files[0]!;
-    // Media comes back as bytes: the workspace import validates them here before storing them.
-    if (!("bytes" in file)) return invalid("resources.manager.workspace-network-media-staged");
+    const provenance = Object.freeze({ kind: "network" as const, sourceRef: descriptor.ref });
+    // Media the platform downloaded into its store is imported from there, where its content is checked.
+    if (!("bytes" in file)) {
+      if (this.backend.importStagedWorkspaceMedia === undefined) return invalid("resources.manager.workspace-network-media-staged");
+      const imported = await this.backend.importStagedWorkspaceMedia({
+        purpose, fileName: file.logicalPath, stagedToken: file.stagedToken, provenance });
+      return imported.status === "rejected" ? imported : resourceAccepted(imported.value.descriptor);
+    }
+    // Media that comes back as bytes: the workspace import validates them here before storing them.
     return this.importWorkspaceMedia({
       purpose,
       fileName: file.logicalPath,
       mediaType: file.mediaType,
       bytes: file.bytes,
-      provenance: Object.freeze({ kind: "network" as const, sourceRef: descriptor.ref }),
+      provenance,
     });
   }
 
@@ -935,6 +960,15 @@ function sameResourceFiles(left: readonly ResourceFileRecord[], right: readonly 
   });
 }
 
+/** The path of an address inside the application's own payload, or null for any other address. */
+function applicationAssetPath(url: string): string | null {
+  if (typeof location === "undefined") return null;
+  try {
+    const parsed = new URL(url, location.href);
+    return parsed.origin === location.origin && parsed.pathname.length > 1 ? parsed.pathname : null;
+  } catch { return null; }
+}
+
 async function prepareFiles(
   files: readonly BuiltinResourceRegistrationFile[],
 ): Promise<ResourceResult<{
@@ -972,6 +1006,7 @@ async function prepareFiles(
       record,
       file.bytes === undefined ? null : Uint8Array.from(file.bytes),
       file.loadBytes ?? null,
+      file.sourceUrl ?? null,
     ));
   }
   return records.length === 0
@@ -984,9 +1019,10 @@ class ManagedBuiltinFile {
   private pending: Promise<ResourceResult<Uint8Array>> | null = null;
 
   constructor(
-    _record: ResourceFileRecord,
+    readonly record: ResourceFileRecord,
     initialBytes: Uint8Array | null,
     private readonly loadBytes: (() => Promise<Uint8Array>) | null,
+    readonly sourceUrl: string | null,
   ) {
     this.bytes = initialBytes;
   }

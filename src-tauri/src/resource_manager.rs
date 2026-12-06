@@ -688,6 +688,50 @@ fn resource_install_builtin_package_blocking(
     Ok(record.dto())
 }
 
+/// One file of a builtin resource, read from the application's own payload.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltinAssetFileInput {
+    logical_path: String,
+    media_type: String,
+    asset_path: String,
+    byte_length: u64,
+    sha256: String,
+}
+
+/// Installs a builtin resource from the payload the application was built with, each file checked against the
+/// length and digest the page registered for it. Fails, installing nothing, when a file is not in the payload
+/// (a development build serves it from a development server instead) or differs.
+#[tauri::command]
+pub async fn resource_install_builtin_assets(
+    app: tauri::AppHandle,
+    descriptor: Value,
+    files: Vec<BuiltinAssetFileInput>,
+) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        if descriptor.get("origin").and_then(Value::as_str) != Some("builtin") {
+            return Err("builtin install descriptor origin must be builtin".to_string());
+        }
+        let resolver = app.asset_resolver();
+        let mut install = Vec::with_capacity(files.len());
+        for file in files {
+            let asset = resolver.get(file.asset_path.clone())
+                .ok_or_else(|| format!("builtin asset is not in the application payload: {}", file.asset_path))?;
+            let observed = observe_bytes(&asset.bytes);
+            if observed.byte_length != file.byte_length || !observed.sha256.eq_ignore_ascii_case(&file.sha256) {
+                return Err(format!("builtin asset differs from its manifest: {}", file.asset_path));
+            }
+            install.push(InstallFile { logical_path: file.logical_path, media_type: file.media_type,
+                content: InstallContent::Bytes(asset.bytes) });
+        }
+        let state = app.state::<ApplicationResourceState>();
+        let _runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+        let record = commit_resource(&resource_root(&app)?, descriptor, install, &next_identity(state.inner(), "builtin"))?;
+        state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
+        Ok(record.dto())
+    }).await
+}
+
 #[tauri::command]
 pub async fn resource_install_network_package(app: tauri::AppHandle, input: ResourceInstallNetworkInput) -> Result<StoredResourceRecordDto, String> {
     blocking(move || {
@@ -745,12 +789,12 @@ fn install_network_package(
 }
 
 #[tauri::command]
-pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput) -> Result<StoredResourceRecordDto, String> {
+pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput, upload_token: Option<String>) -> Result<StoredResourceRecordDto, String> {
     blocking(move || {
         if file.logical_path != "display.png" || file.media_type != "image/png" {
             return Err("display image must be a decoded PNG".to_string());
         }
-        let bytes = base64::engine::general_purpose::STANDARD.decode(file.base64_data.as_deref().unwrap_or_default())
+        let bytes = crate::sent_bytes(&app, file.base64_data.as_deref(), upload_token.as_deref())
             .map_err(|error| format!("decode display image failed: {error}"))?;
         let state = app.state::<ApplicationResourceState>();
         resource_install_display_image_blocking(app.clone(), bytes, state)
@@ -976,6 +1020,146 @@ fn resource_commit_workspace_media_import_blocking(
     }
     state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
     Ok(record.dto())
+}
+
+/// The media type of a media file by its content, as the page's detectUserMediaType finds it
+/// (src/resources/userMediaFormat.ts): the same formats in the same order, or None for any other content.
+fn detect_media_type(path: &Path) -> Result<Option<&'static str>, String> {
+    use std::io::Read;
+    let fail = |error: std::io::Error| format!("read media file failed: {error}");
+    let mut file = fs::File::open(path).map_err(fail)?;
+    let length = file.metadata().map_err(fail)?.len();
+    let mut head = [0u8; 12];
+    let mut read = 0;
+    while read < head.len() {
+        let count = file.read(&mut head[read..]).map_err(fail)?;
+        if count == 0 { break; }
+        read += count;
+    }
+    let head = &head[..read];
+    let at = |offset: usize, text: &[u8]| head.len() >= offset + text.len() && &head[offset..offset + text.len()] == text;
+    let byte = |index: usize| head.get(index).copied();
+    Ok(if at(0, &[137, 80, 78, 71, 13, 10, 26, 10]) { Some("image/png") }
+    else if byte(0) == Some(0xff) && byte(1) == Some(0xd8) { Some("image/jpeg") }
+    else if at(0, b"RIFF") && at(8, b"WEBP") { Some("image/webp") }
+    else if at(0, b"GIF8") { Some("image/gif") }
+    else if at(0, b"ID3") || (byte(0) == Some(0xff) && byte(1).is_some_and(|value| value & 0xe0 == 0xe0)) { Some("audio/mpeg") }
+    else if at(0, b"RIFF") && at(8, b"WAVE") { Some("audio/wav") }
+    else if at(0, b"OggS") { Some("audio/ogg") }
+    else if head.len() >= 12 && at(4, b"ftyp") {
+        // An MP4 container is audio only when every track's handler is sound.
+        if mp4_is_audio_only(&mut file, length)? { Some("audio/mp4") } else { Some("video/mp4") }
+    }
+    else if at(0, &[0x1a, 0x45, 0xdf, 0xa3]) { Some("video/webm") }
+    else { None })
+}
+
+/// The payload ranges of the child boxes named `kind` within one range of an ISO BMFF file.
+fn mp4_boxes(file: &mut fs::File, start: u64, end: u64, kind: &[u8; 4]) -> Result<Vec<(u64, u64)>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let fail = |error: std::io::Error| format!("read media file failed: {error}");
+    let mut found = Vec::new();
+    let mut offset = start;
+    while offset + 8 <= end {
+        let mut header = [0u8; 16];
+        file.seek(SeekFrom::Start(offset)).map_err(fail)?;
+        file.read_exact(&mut header[..8]).map_err(fail)?;
+        let mut size = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
+        let mut header_length = 8;
+        if size == 1 {
+            if offset + 16 > end { break; }
+            file.read_exact(&mut header[8..]).map_err(fail)?;
+            let large = u64::from_be_bytes(header[8..].try_into().unwrap());
+            if large > end - offset { break; }
+            size = large;
+            header_length = 16;
+        } else if size == 0 {
+            size = end - offset;
+        }
+        if size < header_length || offset + size > end { break; }
+        if &header[4..8] == kind { found.push((offset + header_length, offset + size)); }
+        offset += size;
+    }
+    Ok(found)
+}
+
+fn mp4_is_audio_only(file: &mut fs::File, length: u64) -> Result<bool, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let fail = |error: std::io::Error| format!("read media file failed: {error}");
+    let Some(&(moov_start, moov_end)) = mp4_boxes(file, 0, length, b"moov")?.first() else { return Ok(false) };
+    let tracks = mp4_boxes(file, moov_start, moov_end, b"trak")?;
+    if tracks.is_empty() { return Ok(false); }
+    for (start, end) in tracks {
+        let Some(&(mdia_start, mdia_end)) = mp4_boxes(file, start, end, b"mdia")?.first() else { return Ok(false) };
+        let Some(&(hdlr_start, hdlr_end)) = mp4_boxes(file, mdia_start, mdia_end, b"hdlr")?.first() else { return Ok(false) };
+        // hdlr payload: version and flags (4), pre_defined (4), handler_type (4).
+        if hdlr_start + 12 > hdlr_end { return Ok(false); }
+        let mut handler = [0u8; 4];
+        file.seek(SeekFrom::Start(hdlr_start + 8)).map_err(fail)?;
+        file.read_exact(&mut handler).map_err(fail)?;
+        if &handler != b"soun" { return Ok(false); }
+    }
+    Ok(true)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedWorkspaceMediaInput {
+    purpose: String,
+    file_name: String,
+    provenance: Value,
+    staged_token: String,
+}
+
+/// Imports a download staged in the store (bestdori_fetch_to_resource_stage) as workspace media, its bytes
+/// never entering the page. The checks the page makes on media it holds are made here on the file: it must be
+/// of a format the purpose takes, found by its content.
+#[tauri::command]
+pub async fn resource_import_staged_workspace_media(app: tauri::AppHandle, input: StagedWorkspaceMediaInput) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        let root = resource_root(&app)?;
+        let tokens = [input.staged_token.clone()];
+        let imported = (|| {
+            let purpose = normalize_user_media_purpose(&input.purpose)?;
+            let file_name = normalize_file_name(&input.file_name)?;
+            let provenance = normalize_workspace_provenance(&input.provenance)?;
+            let staged = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?
+                .staged_downloads.remove(&input.staged_token)
+                .ok_or_else(|| "staged download is unavailable".to_string())?;
+            if staged.integrity.byte_length == 0 {
+                return Err("workspace media is empty".to_string());
+            }
+            let media_type = detect_media_type(&staged.path)?;
+            let class = match purpose.as_str() { "bgm" => "audio/", "mv" => "video/", _ => "image/" };
+            let Some(media_type) = media_type.filter(|value| value.starts_with(class)) else {
+                return Err(format!("Media validation failed: purpose={purpose}, detected={}, bytes={}.",
+                    media_type.unwrap_or("unknown"), staged.integrity.byte_length));
+            };
+            let _runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+            let resource_id = format!("workspace/current/chart-media/{purpose}/{}", staged.integrity.sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&resource_id, &purpose, &file_name, provenance)?;
+            let record = commit_workspace_resource(&root, &workspace_media_root(&app)?, descriptor,
+                StagedWorkspaceMedia { path: staged.path, media_type: media_type.to_string(), integrity: staged.integrity },
+                &next_identity(state.inner(), "workspace-staged"))?;
+            state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
+            Ok(record.dto())
+        })();
+        // Whatever is left of the download (its directory, or the whole file after a failure) goes.
+        discard_staged_downloads(&root, state.inner(), &tokens);
+        imported
+    }).await
+}
+
+/// Takes a file the page uploaded through the Android byte channel as the whole content of an import, in place
+/// of chunks appended to it.
+#[tauri::command]
+pub async fn resource_adopt_workspace_media_upload(app: tauri::AppHandle, transaction_id: String, upload_token: String) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        let path = pending_workspace_import_path(&state, &transaction_id)?;
+        crate::move_uploaded_file(&app, &upload_token, &path)
+    }).await
 }
 
 #[tauri::command]
@@ -2361,10 +2545,9 @@ fn resource_read_skin_thumbnail_blocking(
 }
 
 #[tauri::command]
-pub async fn resource_write_skin_thumbnail(app: tauri::AppHandle, key: String, base64_data: String) -> Result<(), String> {
+pub async fn resource_write_skin_thumbnail(app: tauri::AppHandle, key: String, base64_data: Option<String>, upload_token: Option<String>) -> Result<(), String> {
     blocking(move || {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(base64_data)
+        let bytes = crate::sent_bytes(&app, base64_data.as_deref(), upload_token.as_deref())
             .map_err(|error| format!("decode skin thumbnail failed: {error}"))?;
         let state = app.state::<ApplicationResourceState>();
         resource_write_skin_thumbnail_blocking(app.clone(), state, key, bytes)
@@ -3616,6 +3799,44 @@ mod storage_safety_tests {
         let data = local + 30 + "media/ABC".len();
         assert_eq!(&bytes[data..data + media.len()], media.as_slice());
         assert_eq!(&bytes[30 + "project.json".len()..][..7], b"{\"a\":1}");
+    }
+
+    #[test]
+    fn media_type_is_found_by_content_as_the_page_finds_it() {
+        let root = scratch("media-type");
+        let detect = |bytes: &[u8]| {
+            let path = root.join("file");
+            fs::write(&path, bytes).unwrap();
+            detect_media_type(&path).unwrap()
+        };
+        let boxed = |kind: &[u8; 4], payload: &[u8]| {
+            let mut bytes = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(kind); bytes.extend_from_slice(payload); bytes
+        };
+        let track = |handler: &[u8; 4]| {
+            let mut hdlr = vec![0u8; 8]; hdlr.extend_from_slice(handler); hdlr.extend_from_slice(&[0u8; 12]);
+            boxed(b"trak", &boxed(b"mdia", &boxed(b"hdlr", &hdlr)))
+        };
+        let mp4 = |tracks: &[Vec<u8>]| {
+            let mut bytes = boxed(b"ftyp", b"isom\0\0\0\0");
+            bytes.extend(boxed(b"mdat", &[7u8; 40]));
+            bytes.extend(boxed(b"moov", &tracks.concat()));
+            bytes
+        };
+        assert_eq!(detect(&[137, 80, 78, 71, 13, 10, 26, 10, 0]), Some("image/png"));
+        assert_eq!(detect(&[0xff, 0xd8, 0xff]), Some("image/jpeg"));
+        assert_eq!(detect(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(detect(b"RIFF\0\0\0\0WAVEfmt "), Some("audio/wav"));
+        assert_eq!(detect(b"ID3\x04"), Some("audio/mpeg"));
+        assert_eq!(detect(&[0xff, 0xfb, 0x90]), Some("audio/mpeg"));
+        assert_eq!(detect(b"OggS\0"), Some("audio/ogg"));
+        assert_eq!(detect(&[0x1a, 0x45, 0xdf, 0xa3]), Some("video/webm"));
+        assert_eq!(detect(&mp4(&[track(b"soun")])), Some("audio/mp4"));
+        assert_eq!(detect(&mp4(&[track(b"vide"), track(b"soun")])), Some("video/mp4"));
+        assert_eq!(detect(&mp4(&[])), Some("video/mp4"));
+        assert_eq!(detect(b"plain text"), None);
+        assert_eq!(detect(b""), None);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

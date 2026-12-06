@@ -1,3 +1,4 @@
+import { sentBytes } from "../../nativeByteChannel";
 import { isPlainRecord as isRecord } from "../../isRecord";
 import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
@@ -645,6 +646,12 @@ export async function fetchBestdoriJson<T>(endpoint: string, label = "bestdori j
   return requestBestdoriJson<T>(absoluteEndpoint, label);
 }
 
+/** An upload's file as its command takes it: through the Android byte channel where there is one, else base64. */
+async function sentFile(bytes: Uint8Array): Promise<{ uploadToken: string } | { fileBase64: string }> {
+  const sent = await sentBytes(bytes, encodeBase64);
+  return "uploadToken" in sent ? sent : { fileBase64: sent.base64 };
+}
+
 async function requestBestdoriPostJson<T>(
   endpoint: string,
   label: string,
@@ -725,12 +732,12 @@ async function requestBestdoriPostMultipartFileJson<T>(
     return invokeTauriCommand<T>("bestdori_post_multipart_file", {
       params: {
         url: normalizedEndpoint,
-        files: files.map((file) => ({
+        files: await Promise.all(files.map(async (file) => ({
           fieldName: file.fieldName,
           fileName: file.fileName,
-          fileBase64: encodeBase64(file.fileBytes),
+          ...await sentFile(file.fileBytes),
           mimeType: trimNonEmptyStringOrNull(file.mimeType) ?? null,
-        })),
+        }))),
         fields: params.fields ?? null,
         hostScope: params.hostScope ?? "bestdori",
       },
@@ -1052,12 +1059,12 @@ export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): 
   const response = await invokeTauriCommand<NotGarupaUploadResponse>("notgarupa_upload_level", {
     params: {
       fields,
-      files: files.map(({ fieldName, file }) => ({
+      files: await Promise.all(files.map(async ({ fieldName, file }) => ({
         fieldName,
         fileName: normalizeBestdoriUploadFileName(file.fileName),
-        fileBase64: encodeBase64(file.fileBytes),
+        ...await sentFile(file.fileBytes),
         mimeType: trimNonEmptyStringOrNull(file.mimeType),
-      })),
+      }))),
     },
   });
   // Both published and pending (waiting for review) levels have their uid.

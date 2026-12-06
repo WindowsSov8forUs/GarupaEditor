@@ -348,6 +348,7 @@ export async function registerApplicationBuiltinResources(
         mediaType: definition.mediaType,
         integrity: manifestIntegrity(manifest),
         loadBytes: () => fetchBuiltinBytes(definition.url),
+        sourceUrl: definition.url,
       })],
     });
     if (registered.status === "rejected") return registered;

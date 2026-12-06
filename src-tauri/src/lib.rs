@@ -17,7 +17,7 @@ mod resource_manager;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
 use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
-    resource_abort_workspace_media_import, resource_append_workspace_media_bytes,
+    resource_abort_workspace_media_import, resource_adopt_workspace_media_upload, resource_install_builtin_assets, resource_import_staged_workspace_media, resource_append_workspace_media_bytes,
     resource_append_workspace_media_chunk,
     resource_begin_workspace_media_import, resource_collect_garbage,
     resource_commit_catalog_snapshot, resource_commit_workspace_media_import,
@@ -158,7 +158,8 @@ struct BestdoriAuthCache {
 struct ShareFileParams {
     file_name: String,
     mime_type: String,
-    base64_data: String,
+    base64_data: Option<String>,
+    upload_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -171,6 +172,51 @@ struct PreparedShareFile {
 
 fn encode_base64(bytes: impl AsRef<[u8]>) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// Where the Android byte channel (MainActivity's GarupaBytes listener) writes what a page sends it:
+/// <app data>/cache/uploads/<token>.bin, the token a UUID the page chose.
+fn uploaded_file_path(app: &tauri::AppHandle, token: &str) -> Result<PathBuf, String> {
+    if token.len() != 36 || !token.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
+        return Err("uploaded file token is invalid".to_string());
+    }
+    let path = resolve_app_storage_root(app)?.join("cache").join("uploads").join(format!("{token}.bin"));
+    if !path.is_file() {
+        return Err("uploaded file is unavailable".to_string());
+    }
+    Ok(path)
+}
+
+/// The bytes a page sent with a command: base64 text in the command itself, or a file it uploaded through the
+/// byte channel first, which is consumed here.
+pub(crate) fn sent_bytes(app: &tauri::AppHandle, base64: Option<&str>, upload_token: Option<&str>) -> Result<Vec<u8>, String> {
+    match (base64, upload_token) {
+        (Some(text), None) => decode_base64(text),
+        (None, Some(token)) => {
+            let path = uploaded_file_path(app, token)?;
+            let bytes = fs::read(&path).map_err(|error| format!("read uploaded file failed: {error}"));
+            let _ = fs::remove_file(&path);
+            bytes
+        }
+        _ => Err("a sent file needs either its bytes or an uploaded file".to_string()),
+    }
+}
+
+/// Moves an uploaded file to `target` (replacing it): a rename where both are on one volume, else a copy.
+pub(crate) fn move_uploaded_file(app: &tauri::AppHandle, token: &str, target: &Path) -> Result<(), String> {
+    let path = uploaded_file_path(app, token)?;
+    let moved = fs::rename(&path, target).or_else(|_| fs::copy(&path, target).map(|_| ()))
+        .map_err(|error| format!("take uploaded file failed: {error}"));
+    let _ = fs::remove_file(&path);
+    moved
+}
+
+/// Removes uploaded files no command took: the operation they were sent for failed first.
+#[tauri::command]
+fn discard_uploaded_files(app: tauri::AppHandle, tokens: Vec<String>) {
+    for token in tokens {
+        if let Ok(path) = uploaded_file_path(&app, &token) { let _ = fs::remove_file(path); }
+    }
 }
 
 fn decode_base64(value: &str) -> Result<Vec<u8>, String> {
@@ -533,7 +579,8 @@ struct BestdoriPostMultipartFileParams {
 struct BestdoriPostMultipartFileItem {
     field_name: String,
     file_name: String,
-    file_base64: String,
+    file_base64: Option<String>,
+    upload_token: Option<String>,
     mime_type: Option<String>,
 }
 
@@ -825,6 +872,7 @@ async fn bestdori_post_json(
 
 #[tauri::command]
 async fn bestdori_post_multipart_file(
+    app: tauri::AppHandle,
     auth_state: tauri::State<'_, BestdoriAuthState>,
     params: BestdoriPostMultipartFileParams,
 ) -> Result<serde_json::Value, download::CommandError> {
@@ -848,7 +896,7 @@ async fn bestdori_post_multipart_file(
     for file in files {
         let field_name = normalize_login_value(&file.field_name, "field_name")?;
         let file_name = normalize_login_value(&file.file_name, "file_name")?;
-        let file_bytes = decode_base64(&file.file_base64)?;
+        let file_bytes = sent_bytes(&app, file.file_base64.as_deref(), file.upload_token.as_deref())?;
         if file_bytes.is_empty() {
             return Err("multipart file content cannot be empty".to_string().into());
         }
@@ -1463,14 +1511,22 @@ fn share_file(app: tauri::AppHandle, params: ShareFileParams) -> Result<Prepared
     let file_name = sanitize_share_file_name(&params.file_name, "shared-file.bin");
     let mime_type = normalize_mime_type(Some(params.mime_type))
         .unwrap_or_else(|| "application/octet-stream".to_string());
-    let bytes = decode_base64(&params.base64_data)?;
-    if bytes.is_empty() {
-        return Err("shared file data is empty".to_string());
-    }
     let root = resolve_share_cache_root(&app)?;
     let path = root.join(&file_name);
     ensure_parent_directory(&path)?;
-    fs::write(&path, bytes).map_err(|error| format!("write shared file failed: {error}"))?;
+    if let (None, Some(token)) = (&params.base64_data, &params.upload_token) {
+        move_uploaded_file(&app, token, &path)?;
+        if fs::metadata(&path).map(|metadata| metadata.len()).unwrap_or(0) == 0 {
+            let _ = fs::remove_file(&path);
+            return Err("shared file data is empty".to_string());
+        }
+    } else {
+        let bytes = sent_bytes(&app, params.base64_data.as_deref(), params.upload_token.as_deref())?;
+        if bytes.is_empty() {
+            return Err("shared file data is empty".to_string());
+        }
+        fs::write(&path, bytes).map_err(|error| format!("write shared file failed: {error}"))?;
+    }
     Ok(PreparedShareFile {
         path: path.to_string_lossy().to_string(),
         file_name,
@@ -1524,6 +1580,7 @@ pub fn run() {
             export_chart_project,
             save_chart_png_via_dialog,
             share_file,
+            discard_uploaded_files,
             resource_initialize,
             resource_read_skin_thumbnail,
             resource_write_skin_thumbnail,
@@ -1533,6 +1590,8 @@ pub fn run() {
             resource_load_catalog_snapshot,
             resource_commit_catalog_snapshot,
             resource_install_builtin_package,
+            resource_install_builtin_assets,
+            resource_import_staged_workspace_media,
             resource_install_network_package,
             resource_install_display_image,
             resource_install_display_image_bytes,
@@ -1544,6 +1603,7 @@ pub fn run() {
             resource_reconcile_workspace_media,
             resource_finalize_legacy_media_migration,
             resource_abort_workspace_media_import,
+            resource_adopt_workspace_media_upload,
             resource_create_snapshot,
             resource_open_snapshot,
             resource_read_snapshot_file,

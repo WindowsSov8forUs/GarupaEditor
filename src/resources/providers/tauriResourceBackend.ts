@@ -1,8 +1,10 @@
 import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { convertFileSrc, invoke as invokeRaw } from "@tauri-apps/api/core";
 import { appLog, loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { discardUploadedFiles, nativeByteChannelAvailable, sentBytes, uploadBytesNatively } from "../../nativeByteChannel";
 import type {
   ApplicationResourceBackend,
+  BuiltinAssetInstallInput,
   BuiltinResourceInstallInput,
   LegacyMediaRecoveryStatus,
   OpenedResourceSnapshot,
@@ -133,9 +135,11 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     if (binaryRequestBody && input.logicalPath === "display.png" && input.mediaType === "image/png") {
       return rawResult("resource_install_display_image_bytes", input.bytes, {});
     }
-    return invokeResult("resource_install_display_image", { file: {
-      logicalPath: input.logicalPath, mediaType: input.mediaType, base64Data: encodeBase64(input.bytes),
-    } });
+    const sent = await sentBytes(input.bytes, encodeBase64);
+    return invokeResult("resource_install_display_image", {
+      file: { logicalPath: input.logicalPath, mediaType: input.mediaType, ...("base64" in sent ? { base64Data: sent.base64 } : {}) },
+      ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : {}),
+    });
   }
   async readSkinThumbnail(key: string): Promise<ResourceResult<Uint8Array | null>> {
     const result = await invokeResult<unknown>("resource_read_skin_thumbnail", { key });
@@ -146,9 +150,12 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
   }
   async writeSkinThumbnail(key: string, bytes: Uint8Array): Promise<ResourceResult<void>> {
     // A header carries ASCII only; the key is JSON text that may hold any character.
-    return binaryRequestBody
-      ? rawResult("resource_write_skin_thumbnail_bytes", bytes, { "x-thumbnail-key": encodeBase64(new TextEncoder().encode(key)) })
-      : invokeResult("resource_write_skin_thumbnail", { key, base64Data: encodeBase64(bytes) });
+    if (binaryRequestBody) {
+      return rawResult("resource_write_skin_thumbnail_bytes", bytes, { "x-thumbnail-key": encodeBase64(new TextEncoder().encode(key)) });
+    }
+    const sent = await sentBytes(bytes, encodeBase64);
+    return invokeResult("resource_write_skin_thumbnail",
+      "uploadToken" in sent ? { key, uploadToken: sent.uploadToken } : { key, base64Data: sent.base64 });
   }
   async initialize(): Promise<ResourceResult<readonly StoredResourceRecord[]>> {
     return invokeResult("resource_initialize");
@@ -172,6 +179,16 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
           base64Data: encodeBase64(file.bytes),
         })),
       },
+    });
+  }
+
+  async installBuiltinResourceFromAssets(input: BuiltinAssetInstallInput): Promise<ResourceResult<StoredResourceRecord>> {
+    return invokeResult("resource_install_builtin_assets", {
+      descriptor: input.descriptor,
+      files: input.files.map(file => ({
+        logicalPath: file.logicalPath, mediaType: file.mediaType, assetPath: file.assetPath,
+        byteLength: file.integrity.byteLength, sha256: file.integrity.sha256,
+      })),
     });
   }
 
@@ -200,6 +217,23 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     if (begun.status === "rejected") return begun;
     const transactionId = begun.value;
     try {
+      // Android, where the webview has the byte channel: the whole file goes through it and becomes the import's
+      // content. A failure there leaves the import empty, and the chunks below still deliver the file.
+      if (!binaryRequestBody && nativeByteChannelAvailable()) {
+        const start = performance.now();
+        try {
+          const uploadToken = await uploadBytesNatively(input.bytes);
+          const adopted = await invokeResult<void>("resource_adopt_workspace_media_upload", { transactionId, uploadToken });
+          if (adopted.status === "accepted") {
+            appLog("info", "resources.workspace-import.byte-channel", { byteLength: input.bytes.byteLength, durationMs: Math.round(performance.now() - start) });
+            return await invokeResult("resource_commit_workspace_media_import", { transactionId });
+          }
+          await discardUploadedFiles([uploadToken]);
+          throw new Error(adopted.failure.boundary);
+        } catch (error) {
+          appLog("warn", "resources.workspace-import.byte-channel-failed", { byteLength: input.bytes.byteLength, error });
+        }
+      }
       // Base64 text goes in small chunks; a binary body can be large.
       const binaryBody = binaryRequestBody;
       const chunkSize = binaryBody ? 8 * 1024 * 1024 : 512 * 1024;
@@ -214,6 +248,10 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     } finally {
       await invokeResult<void>("resource_abort_workspace_media_import", { transactionId });
     }
+  }
+
+  async importStagedWorkspaceMedia(input: NonNullable<Parameters<NonNullable<ApplicationResourceBackend["importStagedWorkspaceMedia"]>>[0]>): Promise<ResourceResult<StoredResourceRecord>> {
+    return invokeResult("resource_import_staged_workspace_media", { input });
   }
 
   async reconcileWorkspaceMedia(refs: readonly ResourceRef[]): Promise<ResourceResult<void>> {

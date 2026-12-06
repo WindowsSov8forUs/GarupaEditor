@@ -21,6 +21,7 @@ import {
   discardBestdoriInstallFiles,
   fetchBestdoriFileBlob,
   fetchBestdoriInstallFile,
+  hasSongPreviewMedia,
   fetchBestdoriJson,
   fetchBestdoriSongIndex,
   type BestdoriSongIndex,
@@ -189,6 +190,18 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
     }
     if (descriptor.source.family.startsWith("media-")) {
       try {
+        const logicalPath = basenameFromUrl(descriptor.source.assetBaseUrl, descriptor.source.nativeId);
+        // Unless a preview already holds the bytes here, the platform downloads the media into its store and
+        // imports it from there (its format found by content there too): the page never holds the file.
+        if (!hasSongPreviewMedia(descriptor.source.assetBaseUrl)) {
+          const fetched = await fetchBestdoriInstallFile(descriptor.source.assetBaseUrl, `bestdori ${descriptor.source.family}`);
+          if ("stagedToken" in fetched) {
+            return resourceAccepted(Object.freeze({
+              descriptor,
+              files: Object.freeze([{ logicalPath, mediaType: "application/octet-stream", stagedToken: fetched.stagedToken, byteLength: fetched.byteLength }]),
+            }));
+          }
+        }
         const blob = await fetchBestdoriFileBlob(
           descriptor.source.assetBaseUrl,
           "application/octet-stream",
@@ -197,7 +210,6 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (bytes.byteLength === 0) throw new Error("downloaded media is empty");
         const mediaType = detectUserMediaType(bytes) ?? "application/octet-stream";
-        const logicalPath = basenameFromUrl(descriptor.source.assetBaseUrl, descriptor.source.nativeId);
         return resourceAccepted(Object.freeze({
           descriptor,
           files: Object.freeze([{ logicalPath, mediaType, bytes }]),

@@ -7,6 +7,7 @@ import { userFacingErrorMessage } from "../../services/downloadError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { captureChartProject } from "../../project/projectResources";
 import type { ChartProject, ChartProjectDraft } from "../../project/chartProject";
+import { sanitizeFileName } from "../../chartCore";
 
 export function useChartProjectFiles(manager: ApplicationResourceManager, draft: ChartProjectDraft,
   restore: (project: ChartProject) => void, showDialog: (message: string, tone?: "info" | "error") => void) {
@@ -27,8 +28,7 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
   const save = () => run("save", async () => {
     const project = await captureChartProject(manager, draft);
     const { exportProjectArchive, exportProjectArchiveNatively } = await import("../../project/projectArchive");
-    // A title's trailing dots and spaces are dropped: "A." would otherwise be saved as "A..gcp".
-    const fileName = `${project.metadata.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/[. ]+$/, "") || "chart"}.gcp`;
+    const fileName = `${sanitizeFileName(project.metadata.title)}.gcp`;
     if (isTauriRuntimeEnvironment()) {
       // The application writes the archive from its resource store; media bytes never enter the page.
       const path = await exportProjectArchiveNatively(manager, project, fileName, (command, args) => invoke<string | null>(command, args));
