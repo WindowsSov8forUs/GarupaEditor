@@ -1,6 +1,6 @@
 [package]
 name = "garupa-editor"
-version = "0.4.0-rc.3"
+version = "0.4.0-rc.4"
 description = "GarupaEditor"
 authors = ["GarupaEditor contributors"]
 license = "Apache-2.0"
