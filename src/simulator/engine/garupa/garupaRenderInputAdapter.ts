@@ -444,7 +444,11 @@ export class GarupaRenderInputAdapter {
       let uniformScale: RenderFloat32 | null = null;
       // Slide transforms come from the shared lifecycle below. Only its signed
       // curve is needed here; projecting again would immediately be overwritten.
-      if (node.chainIdentity === null && Number.isFinite(curve)) {
+      // A single the second pass places itself (it advances every one with no shared owner, and every one that
+      // already has a state) gets its position and scale there: what would be worked out here is never read.
+      const placedBelow = node.chainIdentity === null &&
+        (this.sharedOwner(node.runtimeRoot!) === null || this.singleStates.has(node.identity));
+      if (node.chainIdentity === null && !placedBelow && Number.isFinite(curve)) {
         const projected = this.scene.projectLaneAtCurve(
           projectedNodeLane(node),
           curve,
