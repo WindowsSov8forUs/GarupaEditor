@@ -6170,7 +6170,6 @@ function ChartEditorController() {
         }),
         chartMediaError: chartMediaLease.error,
         coverImageSrc,
-        audioDurationSec,
         visibleNoteCount,
         isCoverLoadFailed,
         setIsCoverLoadFailed,

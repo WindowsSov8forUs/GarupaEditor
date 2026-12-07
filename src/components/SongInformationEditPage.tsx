@@ -66,11 +66,12 @@ function useFileUrl(file: File | null | undefined): string | null {
  * profile (name, 完整版, artist, difficulty and level; the statistics and MV pages under it), on the right the cover
  * (pressed to choose another) and 取消 / 确定. 确定 saves the draft (onConfirm), 取消 drops it.
  */
-export function SongInformationEditPage({ mode, audioDurationSec, noteCount, notes, slideChains, metadata, mediaSources,
+export function SongInformationEditPage({ mode, durationSec, noteCount, notes, slideChains, metadata, mediaSources,
   optionSettings, habahiro, onError, onNotice, onConfirm, onLeave, onCancel, onEdit }: {
   /** 歌曲信息 (read only, with the statistics pages; 编辑 / 返回), 编辑信息 or 创建工程 (a draft; 取消 / 确定). */
   mode: SongInformationPageMode;
-  audioDurationSec: number;
+  /** 时长: how long the chart plays (the BGM or, past it, the last note). */
+  durationSec: number;
   noteCount: number;
   notes: readonly ChartNote[];
   slideChains: readonly SlideChain[];
@@ -289,7 +290,7 @@ export function SongInformationEditPage({ mode, audioDurationSec, noteCount, not
           difficulty={draft.difficulty} level={draft.difficultyLevel}
           onTitleChange={title => patch({ title })} onArtistChange={artist => patch({ artist })}
           onFullLengthChange={isFullLength => patch({ isFullLength })} onEditDifficulty={() => setDifficultyOpen(true)}
-          duration={formatDuration(audioDurationSec)} bpm={draft.bpm.toFixed(2)} count={noteCount}
+          duration={formatDuration(durationSec)} bpm={draft.bpm.toFixed(2)} count={noteCount}
           mv={shownMv} onChangeMv={() => mvInput.current?.click()}
           illustBackground={shownBackground} onChangeIllustBackground={() => backgroundInput.current?.click()}
           onRemoveIllustBackground={shownBackground ? () => setIllustBackground(null) : undefined}

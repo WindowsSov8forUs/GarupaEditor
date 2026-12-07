@@ -284,7 +284,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     openSkinSettings,
     metadata,
     chartMediaSources,
-    audioDurationSec,
     visibleNoteCount,
     isSkinReady,
     isToolArmed,
@@ -1615,7 +1614,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onSearchCharts={() => setPageStack(stack => pushPage(stack, "search"))} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
-        audioDurationSec={audioDurationSec}
+        durationSec={vm.playbackClockTotalSec}
         noteCount={visibleNoteCount}
         notes={notes}
         slideChains={vm.slideChains}
