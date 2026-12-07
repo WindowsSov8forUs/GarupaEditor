@@ -28,6 +28,7 @@ import { useApplicationResourceManager } from "../../resources/applicationResour
 import { createResourceRef, unavailableWorkspaceMediaIds, type ResourceRef } from "../../resources/contracts";
 import type { ChartMediaResources } from "../../resources/selections";
 import { resolveSimulatorAllPerfectStatusDisplayMode } from "../simulator/preAdaptationContract";
+import { restoreSimulatorMenuSettings } from "../simulator/menuSettings";
 
 const SETTINGS_SCHEMA_VERSION = 2;
 const MEDIA_NAMES = [["cover", "封面"], ["bgm", "音频"], ["mv", "MV"], ["illustBackground", "自定义背景"]] as const;
@@ -229,17 +230,32 @@ export function useEditorSessionCache(params: any) {
         let ignoredEventZeroCount = 0;
         let restoredAppOptionSettings = normalizeEditorOptionSettings({});
 
+        // Settings that cannot be read take their defaults and are named in one notice; they never stop the
+        // chart from being restored.
+        let settingsNotice: string | null = null;
+        let parsedSettings: unknown = null;
         if (typeof loadedSettingsJson === "string" && loadedSettingsJson.trim().length > 0) {
-          const parsedUnknown = JSON.parse(loadedSettingsJson) as unknown;
-          if (!isRecord(parsedUnknown)) {
-            throw new Error("settings cache JSON root must be an object");
+          try {
+            parsedSettings = JSON.parse(loadedSettingsJson) as unknown;
+          } catch (error) {
+            appLog("error", "settings.cache-unreadable", { error });
           }
-          const snapshot = parsedUnknown as Partial<SettingsSnapshotV1>;
-          restoredAppOptionSettings = normalizeEditorOptionSettings(
-            isRecord(snapshot.appOptionSettings)
-              ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
-              : {},
-          );
+          if (!isRecord(parsedSettings)) {
+            if (parsedSettings !== null) appLog("error", "settings.cache-unreadable", { reason: "root is not an object" });
+            settingsNotice = "设置数据已损坏，已恢复为默认设置。";
+          }
+        }
+        if (isRecord(parsedSettings)) {
+          const snapshot = parsedSettings as Partial<SettingsSnapshotV1>;
+          const appOptions = isRecord(snapshot.appOptionSettings)
+            ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
+            : {};
+          const simulator = restoreSimulatorMenuSettings(appOptions.simulatorSettings);
+          if (simulator.reset.length > 0) {
+            appLog("warn", "settings.simulator-reset", { reset: simulator.reset, value: appOptions.simulatorSettings });
+            settingsNotice = `部分游玩设置（${simulator.reset.join("、")}）数据异常，已恢复为默认值。`;
+          }
+          restoredAppOptionSettings = normalizeEditorOptionSettings({ ...appOptions, simulatorSettings: simulator.settings });
           const nextAppOptionSettings = restoredAppOptionSettings;
           setAppOptionSettings(nextAppOptionSettings);
 
@@ -572,11 +588,15 @@ export function useEditorSessionCache(params: any) {
             showDialog(`已恢复上次的编辑内容，并自动清理了异常 BPM（${ignoredMessages.join("、")}）。`);
           }
         }
+        if (settingsNotice !== null) showDialog(settingsNotice);
       } catch (error) {
         const reason = userFacingReason(error);
         if (reason === null) appLog("error", "session.restore-failed", { error });
         blockedRestoreProjectIdRef.current = project.projectId;
-        if (!cancelled) setStartupRestoreError(reason === null ? "会话缓存恢复失败。" : `会话缓存恢复失败：${reason}。`);
+        // The start offers 确定 for this question (StartupShell): the cache moves into a backup and a new project begins.
+        if (!cancelled) setStartupRestoreError(reason === null
+          ? "无法恢复上次的编辑内容，是否创建新的工程？（原工程将自动备份）"
+          : `无法恢复上次的编辑内容：${reason.replace(/。$/, "")}\n是否创建新的工程？（原工程将自动备份）`);
         showDialog(`会话缓存恢复失败${reason === null ? "" : `：\n${reason}`}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
       } finally {
         if (!cancelled) {

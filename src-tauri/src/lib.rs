@@ -1140,6 +1140,42 @@ fn save_editor_chart_cache_blocking(app: tauri::AppHandle, chart_json: String) -
     )
 }
 
+/// Moves the auto-saved chart (and the older session files it may come from) out of the session cache into
+/// `session-backups/<time>/`, so that a cache which cannot be restored no longer blocks the start: the next start
+/// finds nothing to restore and begins a new project. The settings cache stays. Returns the backup directory.
+#[tauri::command]
+async fn backup_editor_chart_cache(app: tauri::AppHandle) -> Result<String, String> {
+    resource_manager::blocking(move || backup_editor_chart_cache_blocking(app)).await
+}
+
+fn backup_editor_chart_cache_blocking(app: tauri::AppHandle) -> Result<String, String> {
+    let root = resolve_session_cache_root(&app)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("read system time failed: {error}"))?
+        .as_millis();
+    let backup = resolve_app_storage_root(&app)?.join("session-backups").join(stamp.to_string());
+    fs::create_dir_all(&backup).map_err(|error| format!("create session backup dir failed: {error}"))?;
+    for name in [
+        CHART_CACHE_FILE_NAME,
+        CHART_CACHE_BACKUP_FILE_NAME,
+        CHART_CACHE_TEMP_FILE_NAME,
+        SESSION_FILE_NAME,
+        SESSION_BACKUP_FILE_NAME,
+        SESSION_RESOURCES_DIR_NAME,
+        CHART_RESOURCES_DIR_NAME,
+    ] {
+        let source = root.join(name);
+        if !source.exists() {
+            continue;
+        }
+        fs::rename(&source, backup.join(name))
+            .map_err(|error| format!("move {name} into session backup failed: {error}"))?;
+    }
+    application_log::record("warn", "session.cache-backed-up", serde_json::json!({ "backup": backup.to_string_lossy() }));
+    Ok(backup.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 async fn load_editor_chart_cache(app: tauri::AppHandle) -> Result<Option<LoadedEditorChartCache>, String> {
     resource_manager::blocking(move || {
@@ -1576,6 +1612,7 @@ pub fn run() {
             bestdori_cancel_background_fetch,
             save_editor_chart_cache,
             load_editor_chart_cache,
+            backup_editor_chart_cache,
             save_editor_settings_cache,
             load_editor_settings_cache,
             save_chart_json_via_dialog,

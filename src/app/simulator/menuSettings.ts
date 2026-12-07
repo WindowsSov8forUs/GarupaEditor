@@ -31,7 +31,10 @@ export const DEFAULT_SIMULATOR_MENU_SETTINGS: SimulatorMenuSettings = Object.fre
     directionalFlickEffect: 0, isFixedBG: false, special: Object.freeze({ kind: "none" as const }) }),
 });
 
-/** Missing means a pre-menu cache. Present invalid values are never silently repaired. */
+/**
+ * Missing means a pre-menu cache. Present invalid values are rejected; a cache read goes through
+ * restoreSimulatorMenuSettings, which resets them and names them.
+ */
 export function normalizeSimulatorMenuSettings(value: unknown): SimulatorMenuSettings {
   if (value === undefined) return DEFAULT_SIMULATOR_MENU_SETTINGS;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Simulator 设置缓存格式无效。");
@@ -89,4 +92,51 @@ export function normalizeSimulatorMenuSettings(value: unknown): SimulatorMenuSet
     musicVolumePercent: item.musicVolumePercent as number, masterVolumePercent: item.masterVolumePercent as number,
     systemSeVolumePercent, systemBgmVolumePercent, suddenRate: suddenRate as number, suddenLane, lightModeBrightness, skin: skin.value,
     rememberedCollaboSkin, rememberedLimitedSkin });
+}
+
+/** The settings as named on the settings page (CN wording), by the keys that hold each. */
+const SETTING_GROUPS: readonly (readonly [readonly string[], string])[] = [
+  [["lastTab"], "设置分页"],
+  [["judgementAdjustValue"], "判定调节（节奏图标显示时机）"],
+  [["judgementAdjustValueB"], "判定调节（判定时机）"],
+  [["musicVolumePercent"], "乐曲音量"],
+  [["masterVolumePercent"], "总音量"],
+  [["hideFastSlow"], "FAST/SLOW 表示"],
+  [["lightGraphicsMode"], "动作模式"],
+  [["hideCombo", "displayComboPosition"], "连击数显示"],
+  [["systemBgmVolumePercent"], "系统音乐音量"],
+  [["systemSeVolumePercent"], "系统音效音量"],
+  [["suddenRate", "suddenLane"], "节奏图标的出现位置"],
+  [["lightModeBrightness"], "背景亮度"],
+  [["skin"], "演出皮肤"],
+  [["rememberedCollaboSkin", "rememberedLimitedSkin", "rememberedSpecialSkin"], "限定演出皮肤"],
+];
+
+/**
+ * Settings read back from the cache: each setting that does not pass normalizeSimulatorMenuSettings takes its
+ * default, and `reset` names it for the one notice the editor shows. Never silent: the caller must tell the user.
+ */
+export function restoreSimulatorMenuSettings(value: unknown): { settings: SimulatorMenuSettings; reset: string[] } {
+  if (value === undefined) return { settings: DEFAULT_SIMULATOR_MENU_SETTINGS, reset: [] };
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { settings: DEFAULT_SIMULATOR_MENU_SETTINGS, reset: ["全部游玩设置"] };
+  }
+  const item = value as Record<string, unknown>;
+  const kept: Record<string, unknown> = { ...DEFAULT_SIMULATOR_MENU_SETTINGS };
+  const reset: string[] = [];
+  for (const [keys, name] of SETTING_GROUPS) {
+    const own = Object.fromEntries(keys.filter(key => key in item).map(key => [key, item[key]]));
+    try {
+      normalizeSimulatorMenuSettings({ ...DEFAULT_SIMULATOR_MENU_SETTINGS, ...own });
+      Object.assign(kept, own);
+    } catch {
+      reset.push(name);
+    }
+  }
+  try {
+    return { settings: normalizeSimulatorMenuSettings(kept), reset };
+  } catch {
+    // Settings valid one by one but not together: all of them return to their defaults.
+    return { settings: DEFAULT_SIMULATOR_MENU_SETTINGS, reset: ["全部游玩设置"] };
+  }
 }

@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { originalLoading } from "../components/originalLoadingState";
 import { ApplicationResourceProvider } from "../resources/applicationResourceContext";
 import { connectNativeDownloads, downloadActivity } from "../services/downloadActivity";
@@ -27,6 +28,8 @@ export default function StartupShell() {
   const [indicatorManager, setIndicatorManager] = useState<ApplicationResourceManager | null>(null);
   const [manager, setManager] = useState<ApplicationResourceManager | null>(null);
   const [error, setError] = useState("");
+  /** The part whose readiness failed, when a part reported it: a session that cannot be restored offers a new project. */
+  const [failedPart, setFailedPart] = useState<StartupPart | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const generation = useRef(0);
@@ -85,7 +88,7 @@ export default function StartupShell() {
     return { report(part, ready, failure) {
     if (current !== generation.current) return;
     // A readiness failure is text written for the user (StartupReadiness); its source logs the error.
-    if (failure) { failed(new UserFacingError(failure)); return; }
+    if (failure) { setFailedPart(part); failed(new UserFacingError(failure)); return; }
     const changed = readyParts.current.has(part) !== ready;
     if (ready) readyParts.current.add(part); else readyParts.current.delete(part);
     if (changed) appLog("info", "application.startup.part", { part, ready,
@@ -97,7 +100,7 @@ export default function StartupShell() {
     running.current = true;
     endDownload(); releaseDownload.current = downloadActivity.prepare();
     const current = ++generation.current;
-    setError(""); setManager(null);
+    setError(""); setFailedPart(null); setManager(null);
     readyParts.current.clear(); prepared.current = false;
     setAttempt(value => value + 1);
     try {
@@ -112,6 +115,23 @@ export default function StartupShell() {
     } catch (cause) { if (current === generation.current) failed(cause); }
   }, [failed, endDownload]);
   const retry = useCallback(() => { if (!running.current) void prepare(); }, [prepare]);
+  const startingNewProject = useRef(false);
+  // 确定 on a session that cannot be restored: the auto-saved chart moves into a backup, and the start runs again
+  // with nothing to restore, that is, with a new project.
+  const startNewProject = useCallback(async () => {
+    if (running.current || startingNewProject.current) return;
+    startingNewProject.current = true;
+    try {
+      await invoke("backup_editor_chart_cache");
+    } catch (cause) {
+      appLog("error", "session.cache-backup-failed", { error: cause });
+      setError("原工程备份失败，未能创建新的工程。");
+      return;
+    } finally {
+      startingNewProject.current = false;
+    }
+    void prepare();
+  }, [prepare]);
   const enter = useCallback(() => {
     if (entering.current) return;
     entering.current = true;
@@ -162,7 +182,8 @@ export default function StartupShell() {
     {indicatorManager && <ApplicationResourceProvider manager={indicatorManager}><Suspense fallback={null}><LoadingIndicators /></Suspense></ApplicationResourceProvider>}
     <DownloadOverlay />
     {phase === "loading" && error && <Suspense fallback={null}>
-      <StartupResourceDialog error={error} onRetry={retry} />
+      <StartupResourceDialog error={error} onRetry={retry}
+        {...failedPart === "session" ? { title: "错误", onConfirm: () => void startNewProject() } : {}} />
     </Suspense>}
   </>;
 }
