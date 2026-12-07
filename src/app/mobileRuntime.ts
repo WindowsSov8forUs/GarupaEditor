@@ -144,7 +144,7 @@ export function installAndroidBackHandler(): void {
 export async function saveFileToDevice(fileName: string, mimeType: string, bytes: Uint8Array): Promise<string | null> {
   const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
     .GarupaFiles;
-  if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("当前设备不支持保存文件。");
+  if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("移动端仅支持在安卓应用中保存文件。");
   const sent = await sentBytes(bytes, encodeBase64);
   const prepared = await shareFile({ fileName, mimeType, ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : { base64Data: sent.base64 }) });
   return saveStagedFileToDevice(prepared.path, fileName, mimeType);
@@ -154,7 +154,7 @@ export async function saveFileToDevice(fileName: string, mimeType: string, bytes
 export function saveStagedFileToDevice(path: string, fileName: string, mimeType: string): Promise<string | null> {
   const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
     .GarupaFiles;
-  if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("当前设备不支持保存文件。");
+  if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("移动端仅支持在安卓应用中保存文件。");
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     pendingSaves.set(id, { resolve, reject });
