@@ -48,7 +48,7 @@ export function BestdoriLoginModal(props: BestdoriLoginModalProps) {
         {/* At least as wide as the fields' caption bars, whichever buttons the row has. */}
         <div className="transfer-actions" style={{ minWidth: ORIGINAL_CAPTION_FIELD_WIDTH + 2 * TRANSFER_PAGE_PADDING_X }}>
           {form ? <OriginalFormButton tone="pink" disabled={props.submitting || !props.username.trim() || !props.password}
-            onClick={submit}>{props.submitting ? "登录中…" : "登录"}</OriginalFormButton> : <>
+            onClick={submit}>{props.submitting ? "登录中……" : "登录"}</OriginalFormButton> : <>
             <OriginalFormButton tone="pink" disabled={props.submitting} onClick={() => {
               props.onPasswordChange(""); setSwitching(true);
             }}>切换账号</OriginalFormButton>

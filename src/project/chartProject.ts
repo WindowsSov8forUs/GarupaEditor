@@ -90,8 +90,8 @@ export function projectContent(project: Omit<ChartProject, "contentHash"> | Char
   };
 }
 
-function requireValue(ok: unknown, field: string): asserts ok {
-  if (!ok) throw new Error(`无效谱面项目：${field}`);
+function requireValue(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error(message);
 }
 const record = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -99,66 +99,68 @@ const text = (v: unknown): v is string => typeof v === "string";
 const identifier = (v: unknown): v is string => text(v) && v.length > 0;
 const timingGroupId = (value: unknown) => text(value) && /^#[A-Za-z0-9 -]+$/.test(value);
 const HASH = /^[A-F0-9]{64}$/;
+const PROJECT_MEDIA_ROLE_NAMES: Record<(typeof PROJECT_MEDIA_ROLES)[number], string> =
+  { bgm: "音频", cover: "封面", mv: " MV ", illustBackground: "自定义背景" };
 
 /** Validate structure without sorting, snapping, dropping or replacing persisted values. */
 export function validateProject(value: unknown): asserts value is ChartProject {
   validateProjectAt(value, PROJECT_SEMANTICS_VERSION);
 }
 function validateProjectAt(value: unknown, semanticsVersion: number): asserts value is ChartProject {
-  requireValue(record(value) && value.format === PROJECT_FORMAT, "文件类型");
-  requireValue(value.schemaVersion === PROJECT_VERSION && value.semanticsVersion === semanticsVersion, "不支持的项目版本");
-  requireValue(identifier(value.projectId) && HASH.test(value.contentHash), "项目标识／内容摘要");
+  requireValue(record(value) && value.format === PROJECT_FORMAT, "不是有效的 .gcp 工程文件。");
+  requireValue(value.schemaVersion === PROJECT_VERSION && value.semanticsVersion === semanticsVersion, "不支持该版本的工程文件，请更新 GarupaEditor 后重试。");
+  requireValue(identifier(value.projectId) && HASH.test(value.contentHash), "工程文件已损坏（标识或校验无效）。");
   const m = value.metadata, c = value.chart;
   requireValue(record(m) && [m.title, m.artist, m.charter, m.difficultyLevel].every(text)
     && ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"].includes(m.difficulty)
-    && typeof m.isFullLength === "boolean" && [m.bpm, m.offsetMs, m.mvOffsetMs].every(finite) && m.bpm > 0, "元信息");
+    && typeof m.isFullLength === "boolean" && [m.bpm, m.offsetMs, m.mvOffsetMs].every(finite) && m.bpm > 0, "工程文件中的歌曲信息已损坏。");
   requireValue(record(c) && record(c.settings) && [c.settings.laneCount, c.settings.timeSignatureNumerator,
     c.settings.timeSignatureDenominator].every(n => finite(n) && n > 0)
     && (c.settings.habahiro === undefined || c.settings.habahiro === true)
     && (c.settings.laneChangeBeats === undefined
       || (c.settings.habahiro === true && Array.isArray(c.settings.laneChangeBeats)
-        && c.settings.laneChangeBeats.every((beat: unknown) => finite(beat) && beat >= 0))), "谱面设置");
+        && c.settings.laneChangeBeats.every((beat: unknown) => finite(beat) && beat >= 0))), "工程文件中的谱面设置已损坏。");
   requireValue(Array.isArray(c.notes) && Array.isArray(c.slideChains) && Array.isArray(c.bpmEvents)
-    && record(c.timingGroups), "谱面结构");
+    && record(c.timingGroups), "工程文件中的谱面结构已损坏。");
   const unique = (items: any[], label: string) => {
     const ids = new Set<string>();
     for (const item of items) {
-      requireValue(record(item) && identifier(item.id) && !ids.has(item.id), `${label} ID`); ids.add(item.id);
+      requireValue(record(item) && identifier(item.id) && !ids.has(item.id), `工程文件中的${label}数据异常（编号重复或缺失）。`); ids.add(item.id);
     }
     return ids;
   };
   const noteIds = unique(c.notes, "音符");
-  unique(c.slideChains, "Slide"); unique(c.bpmEvents, "BPM");
+  unique(c.slideChains, "滑条"); unique(c.bpmEvents, " BPM ");
   for (const n of c.notes) {
     requireValue(["single", "flick", "skill", "hidden", "slide", "directional_flick_left", "directional_flick_right"].includes(n.type)
       && finite(n.beat) && finite(n.lane) && (n.width === undefined || finite(n.width))
       && (n.endBeat === undefined || finite(n.endBeat)) && (n.endLane === undefined || finite(n.endLane))
-      && (n.timingGroup === undefined || timingGroupId(n.timingGroup)), "音符数据");
+      && (n.timingGroup === undefined || timingGroupId(n.timingGroup)), "工程文件中的音符数据已损坏。");
   }
   for (const chain of c.slideChains) requireValue(Array.isArray(chain.noteIds) && chain.noteIds.length >= 2
     && chain.noteIds.every((id: unknown) => text(id) && noteIds.has(id))
     && (chain.timingGroup === undefined || timingGroupId(chain.timingGroup))
-    && (chain.long === undefined || chain.long === true), "Slide 连接");
-  for (const b of c.bpmEvents) requireValue(finite(b.beat) && finite(b.bpm) && b.bpm !== 0, "BPM 数据");
+    && (chain.long === undefined || chain.long === true), "工程文件中的滑条连接数据已损坏。");
+  for (const b of c.bpmEvents) requireValue(finite(b.beat) && finite(b.bpm) && b.bpm !== 0, "工程文件中的 BPM 数据已损坏。");
   let lastBeat = 0, lastBpm = m.bpm;
   for (const b of c.bpmEvents) if (b.beat >= lastBeat) { lastBeat = b.beat; lastBpm = b.bpm; }
-  requireValue(lastBpm > 0, "末尾 BPM 必须为正数");
+  requireValue(lastBpm > 0, "工程文件无效：末尾 BPM 必须大于 0。");
   for (const [id, group] of Object.entries(c.timingGroups)) {
-    requireValue(timingGroupId(id) && record(group) && Array.isArray(group.sv), "TimingGroup");
-    unique(group.sv, "SV");
-    for (const e of group.sv) requireValue(finite(e.beat) && finite(e.value) && e.timingGroup === id, "SV 数据");
+    requireValue(timingGroupId(id) && record(group) && Array.isArray(group.sv), "工程文件中的时间组数据已损坏。");
+    unique(group.sv, " SV ");
+    for (const e of group.sv) requireValue(finite(e.beat) && finite(e.value) && e.timingGroup === id, "工程文件中的变速（SV）数据已损坏。");
   }
-  requireValue(record(value.media), "媒体清单");
+  requireValue(record(value.media), "工程文件中的媒体清单已损坏。");
   for (const role of PROJECT_MEDIA_ROLES) {
     const media = value.media[role];
     if (media === null) continue;
     requireValue(record(media) && record(media.ref) && createResourceRef(media.ref.id).status === "accepted"
       && text(media.fileName) && identifier(media.mediaType) && record(media.integrity)
       && Number.isSafeInteger(media.integrity.byteLength) && media.integrity.byteLength > 0
-      && HASH.test(media.integrity.sha256), `${role} 媒体`);
+      && HASH.test(media.integrity.sha256), `工程文件中的${PROJECT_MEDIA_ROLE_NAMES[role]}信息已损坏。`);
   }
-  requireValue(text(value.audioFileName) && finite(value.audioDurationSec) && value.audioDurationSec >= 0, "音频描述");
-  requireValue(value.editorMode === undefined || PROJECT_EDITOR_MODES.includes(value.editorMode), "编辑模式");
+  requireValue(text(value.audioFileName) && finite(value.audioDurationSec) && value.audioDurationSec >= 0, "工程文件中的音频信息已损坏。");
+  requireValue(value.editorMode === undefined || PROJECT_EDITOR_MODES.includes(value.editorMode), "工程文件中的编辑模式设置已损坏。");
   canonicalJson(value);
 }
 export async function readChartProject(json: string): Promise<ChartProject> {
@@ -170,8 +172,8 @@ export async function readChartProject(json: string): Promise<ChartProject> {
   if (legacy) {
     // The hash was taken over the old role name; verify it, then rehash.
     const { illustBackground, ...media } = content.media;
-    requireValue(await projectHash({ ...content, media: { ...media, stageBackdrop: illustBackground } }) === project.contentHash, "内容摘要不匹配");
-  } else requireValue(await projectHash(content) === project.contentHash, "内容摘要不匹配");
+    requireValue(await projectHash({ ...content, media: { ...media, stageBackdrop: illustBackground } }) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
+  } else requireValue(await projectHash(content) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
   if (legacyLanes) {
     // Verified as written; its wide notes' lanes then move to their centres.
     project.semanticsVersion = PROJECT_SEMANTICS_VERSION;

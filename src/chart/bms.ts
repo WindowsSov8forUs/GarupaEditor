@@ -17,6 +17,7 @@ import type {
 } from "./garupa";
 import { GARUPA_HEADER_HABAHIRO, GARUPA_SYSTEM_LANE_CHANGE } from "./garupa";
 import { originalIntroSort } from "./originalIntroSort";
+import { appLog } from "../logging/applicationLogger";
 
 const UNITS_PER_BAR = 192; // NoteManager.MUSIC_BAR_DIVISION_COUNT
 const UNITS_PER_BEAT = 48;
@@ -295,12 +296,12 @@ function bezierConvert(lines: readonly string[], h: Header): ConvLine[] | null {
       let target = -1;
       if (force.name.includes("front")) {
         target = out.findIndex(n => n.pos < force.pos && slideGroup(n.name) !== 0);
-        if (target < 0) throw new BmsConversionError("曲线控制音符 force-front 之前没有滑条音符");
+        if (target < 0) throw new BmsConversionError("曲线控制标记前缺少滑条音符。");
       } else {
         for (let k = out.length - 1; k >= 0; k--) {
           if (out[k]!.pos > force.pos && slideGroup(out[k]!.name) !== 0) { target = k; break; }
         }
-        if (target < 0) throw new BmsConversionError("曲线控制音符 force-back 之后没有滑条音符");
+        if (target < 0) throw new BmsConversionError("曲线控制标记后缺少滑条音符。");
       }
       out.splice(index, 1);
       if (index < target) target--;
@@ -406,7 +407,7 @@ function bezierConvert(lines: readonly string[], h: Header): ConvLine[] | null {
     const cells: Cell[] = [], ccs: number[] = [];
     for (const sample of convert(sortGroup(list, family), h.habahiro)) {
       const r = rounded(sample);
-      if (r < 0 || r > 6) throw new BmsConversionError(`曲线滑条轨道 ${sample.lane} 超出 0–6`);
+      if (r < 0 || r > 6) throw new BmsConversionError(`曲线滑条轨道超出范围（轨 ${sample.lane}）。`);
       let name = sample.group === 2 ? "slide_b" : "slide_a";
       let d = sampleDiff(sample);
       if (d !== 0) {
@@ -624,7 +625,8 @@ const beatOf = (pos: number) => pos / UNITS_PER_BEAT;
 function laneSpan(n: Note): [number, number] {
   const unique = [...new Set(n.buttons)].sort((a, b) => a - b);
   if (unique.some((b, i) => b !== unique[0]! + i)) {
-    throw new BmsConversionError(`第 ${beatOf(n.pos)} 拍的宽音符轨道不连续（${unique.join(", ")}）`);
+    appLog("warn", "bms.wide-note-lanes-gap", { beat: beatOf(n.pos), lanes: unique });
+    throw new BmsConversionError(`第 ${beatOf(n.pos)} 拍的宽音符轨道不连续。`);
   }
   return [unique[0]!, unique.length];
 }
@@ -673,7 +675,7 @@ export function convertBmsToGarupaChartJson(text: string): BmsConversionResult {
   const items: Keyed[] = [];
   const warnings: string[] = [];
   if (p.header.habahiro) items.push({ pos: -2, button: 0, cc: 0, item: { type: "Header", data: GARUPA_HEADER_HABAHIRO } });
-  if (p.header.startBpm === null) throw new BmsConversionError("缺少 #BPM 头");
+  if (p.header.startBpm === null) throw new BmsConversionError("缺少起始 BPM。");
   items.push({ pos: -1, button: 0, cc: 0, item: { type: "BPM", beat: 0, value: p.header.startBpm } });
   for (const b of p.bpm) items.push({ pos: b.pos, button: -1, cc: 0, item: { type: "BPM", beat: beatOf(b.pos), value: b.value } });
   let laneChange = -1;
@@ -702,7 +704,9 @@ export function convertBmsToGarupaChartJson(text: string): BmsConversionResult {
     } else if ((n.game === 0 || n.game === 2) && (n.front === 0 || n.front === 2)) {
       items.push({ ...key, item: simpleNote(n.game === 2 ? "Flick" : n.add === 2 ? "Skill" : "Single", n) });
     } else if (![10, 11, 24, 25, 4, 5].includes(n.game) && !SLIDE_ENDS.includes(n.game)) {
-      warnings.push(`第 ${beatOf(n.pos)} 拍有未处理的音符 "${n.sound}"（类型 ${n.game}）`);
+      appLog("warn", "bms.note-unhandled", { beat: beatOf(n.pos), sound: n.sound, game: n.game });
+      // No full stop: the import adds it after the warning.
+      warnings.push(`第 ${beatOf(n.pos)} 拍存在无法识别的音符，已跳过`);
     }
   }
   for (const group of groups) {

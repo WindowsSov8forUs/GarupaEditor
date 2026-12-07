@@ -158,7 +158,6 @@ export function useEditorIoAndShortcuts(params: any) {
     chartMediaResources,
     setChartMediaResources,
     chartMediaLease,
-    skinSelection,
     sortBpmEvents,
     sortSvEvents,
     sortNotes,
@@ -186,7 +185,6 @@ export function useEditorIoAndShortcuts(params: any) {
     bestdoriV2ImportRef,
     sanitizeFileName,
     setIsAppSettingsOpen,
-    setIsSkinSettingsOpen,
     WINDOW_SIZE_PRESETS,
     LogicalSize,
     getCurrentWindow,
@@ -227,10 +225,24 @@ export function useEditorIoAndShortcuts(params: any) {
     if (applied !== null) void applied.dispose();
   }, []);
 
+  /** A chart JSON label ("item[3].connections[0]") as the item, and its node, counted from 1, for validation messages. */
+  const describeJsonItem = (label: string): string => {
+    const match = /^item\[(\d+)\](?:\.connections\[(\d+)\])?/.exec(label);
+    if (match === null) return label;
+    const node = match[2] === undefined ? "" : `滑条中的第 ${Number(match[2]) + 1} 个节点`;
+    return `第 ${Number(match[1]) + 1} 项${node}`;
+  };
+
+  /** A chart JSON field label ("item[3].beat") as its item and field name, for validation messages. */
+  const describeJsonField = (label: string): string => {
+    const field = /\.(\w+)$/.exec(label)?.[1];
+    return field === undefined ? describeJsonItem(label) : `${describeJsonItem(label)}的「${field}」`;
+  };
+
   const parseFiniteNumber = (value: unknown, label: string): number => {
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) {
-      throw new Error(`${label} must be a finite number`);
+      throw new Error(`${describeJsonField(label)}必须是有效数字。`);
     }
     return numeric;
   };
@@ -238,7 +250,7 @@ export function useEditorIoAndShortcuts(params: any) {
   const parseIntegerNumber = (value: unknown, label: string): number => {
     const numeric = parseFiniteNumber(value, label);
     if (!Number.isInteger(numeric)) {
-      throw new Error(`${label} must be an integer`);
+      throw new Error(`${describeJsonField(label)}必须是整数。`);
     }
     return numeric;
   };
@@ -246,7 +258,7 @@ export function useEditorIoAndShortcuts(params: any) {
   const parsePositiveIntegerNumber = (value: unknown, label: string): number => {
     const numeric = parseIntegerNumber(value, label);
     if (numeric < 1) {
-      throw new Error(`${label} must be >= 1`);
+      throw new Error(`${describeJsonField(label)}必须大于等于 1。`);
     }
     return numeric;
   };
@@ -294,7 +306,7 @@ export function useEditorIoAndShortcuts(params: any) {
   ): ParsedJsonNote => {
     const rawType = source.type;
     if (typeof rawType !== "string") {
-      throw new Error(`${label}.type is required`);
+      throw new Error(`${describeJsonItem(label)}缺少音符类型（type）。`);
     }
 
     if (rawType === "Directional") {
@@ -304,7 +316,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const timingGroup = parseTimingGroupId(source.timingGroup, `${label}.timingGroup`, fallbackTimingGroup);
       const rawDirection = source.direction;
       if (rawDirection !== "Left" && rawDirection !== "Right") {
-        throw new Error(`${label}.direction must be Left or Right`);
+        throw new Error(`${describeJsonItem(label)}的方向（direction）必须为 Left 或 Right。`);
       }
 
       return {
@@ -321,11 +333,11 @@ export function useEditorIoAndShortcuts(params: any) {
     }
 
     if (rawType === "Hidden" && !allowHidden) {
-      throw new Error(`${label}: Hidden is only allowed inside Slide.connections`);
+      throw new Error(`${describeJsonItem(label)}有误：隐藏节点（Hidden）只能放在滑条连接中。`);
     }
 
     if (rawType !== "Single" && rawType !== "Flick" && rawType !== "Skill" && rawType !== "Hidden") {
-      throw new Error(`${label}.type is invalid: ${String(rawType)}`);
+      throw new Error(`${describeJsonItem(label)}的音符类型不受支持：${String(rawType)}。`);
     }
 
     const beat = parseBeatNumber(source.beat, `${label}.beat`);
@@ -476,7 +488,7 @@ export function useEditorIoAndShortcuts(params: any) {
   }, [clearSelection, setNotes, setSlideChains, showDialog, setSvEvents]);
 
   const confirmClearAllNotes = useCallback(() => {
-    showDialog("确定清空所有音符吗？此操作不可撤销。", "warning", { onConfirm: executeClearAllNotes });
+    showDialog("确定清空全部音符和变速事件吗？", "warning", { onConfirm: executeClearAllNotes });
   }, [executeClearAllNotes, showDialog]);
 
   useEffect(() => {
@@ -653,9 +665,9 @@ export function useEditorIoAndShortcuts(params: any) {
       const savedPath = isMobileRuntime()
         ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(jsonText))
         : await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
-      if (savedPath) showDialog(`已导出 Bestdori V2 谱面到 ${savedPath.replace(/\\/g, "/")}`);
+      if (savedPath) showDialog(`Bestdori V2 谱面已导出到 ${savedPath.replace(/\\/g, "/")}`);
     } catch (error) {
-      showDialog(`导出 Bestdori V2 谱面失败：\n${userFacingErrorMessage(error)}`, "error");
+      showDialog(`Bestdori V2 谱面导出失败：\n${userFacingErrorMessage(error)}`, "error");
     } finally {
       setIsExportJsonSaving(false);
     }
@@ -697,7 +709,7 @@ export function useEditorIoAndShortcuts(params: any) {
 
   const applyParsedGarupaChartJson = (parsed: unknown, preserveForPlay = false): AppliedGarupaChartJsonSummary => {
     if (!Array.isArray(parsed)) {
-      throw new Error("Chart JSON top-level must be an array.");
+      throw new Error("谱面代码最外层必须是数组（以 [ 开头、] 结尾）。");
     }
 
     const topLevelParsedNotes: ParsedJsonNote[] = [];
@@ -710,12 +722,12 @@ export function useEditorIoAndShortcuts(params: any) {
 
     parsed.forEach((rawItem, itemIndex) => {
       if (!isRecord(rawItem)) {
-        throw new Error(`item[${itemIndex}] must be an object`);
+        throw new Error(`第 ${itemIndex + 1} 项格式无效，必须是对象。`);
       }
 
       const itemType = rawItem.type;
       if (typeof itemType !== "string") {
-        throw new Error(`item[${itemIndex}].type is required`);
+        throw new Error(`第 ${itemIndex + 1} 项缺少类型（type）。`);
       }
 
       if (itemType === "BPM") {
@@ -736,17 +748,17 @@ export function useEditorIoAndShortcuts(params: any) {
       if (itemType === "Slide") {
         const rawConnections = rawItem.connections;
         if (!Array.isArray(rawConnections)) {
-          throw new Error(`item[${itemIndex}].connections must be an array`);
+          throw new Error(`第 ${itemIndex + 1} 项滑条的节点列表（connections）必须是数组。`);
         }
         if (rawConnections.length === 0) {
-          throw new Error(`item[${itemIndex}].connections cannot be empty`);
+          throw new Error(`第 ${itemIndex + 1} 项滑条的节点列表（connections）不能为空。`);
         }
 
         const chainTimingGroup = parseTimingGroupId(rawItem.timingGroup, `item[${itemIndex}].timingGroup`, GLOBAL_TIMING_GROUP_ID);
         const noteIds: string[] = [];
         rawConnections.forEach((rawConnection, connectionIndex) => {
           if (!isRecord(rawConnection)) {
-            throw new Error(`item[${itemIndex}].connections[${connectionIndex}] must be an object`);
+            throw new Error(`第 ${itemIndex + 1} 项滑条中的第 ${connectionIndex + 1} 个节点格式无效，必须是对象。`);
           }
           const parsedConnection = parseJsonNoteRecord(
             rawConnection,
@@ -760,7 +772,7 @@ export function useEditorIoAndShortcuts(params: any) {
         });
 
         if (rawItem.long !== undefined && rawItem.long !== true) {
-          throw new Error(`item[${itemIndex}].long must be true when present`);
+          throw new Error(`第 ${itemIndex + 1} 项的 long 字段只能为 true。`);
         }
         nextSlideChains.push({
           id: `import-slide-${itemIndex}`,
@@ -773,7 +785,7 @@ export function useEditorIoAndShortcuts(params: any) {
 
       if (itemType === "Header") {
         if (rawItem.beat !== undefined || rawItem.data !== GARUPA_HEADER_HABAHIRO) {
-          throw new Error(`item[${itemIndex}]: Header requires data ${GARUPA_HEADER_HABAHIRO} and no beat`);
+          throw new Error(`第 ${itemIndex + 1} 项的谱面头（Header）仅支持 ${GARUPA_HEADER_HABAHIRO}，且不能包含拍数。`);
         }
         habahiroHeaderCount += 1;
         return;
@@ -781,14 +793,14 @@ export function useEditorIoAndShortcuts(params: any) {
 
       if (itemType === "System") {
         if (rawItem.data !== GARUPA_SYSTEM_LANE_CHANGE) {
-          throw new Error(`item[${itemIndex}].data is invalid: ${String(rawItem.data)}`);
+          throw new Error(`第 ${itemIndex + 1} 项的系统事件内容无效：${String(rawItem.data)}。`);
         }
         rawLaneChangeBeats.push(parseBeatNumber(rawItem.beat, `item[${itemIndex}].beat`));
         return;
       }
 
       if (itemType === "Hidden") {
-        throw new Error(`item[${itemIndex}]: Hidden is only allowed inside Slide.connections`);
+        throw new Error(`第 ${itemIndex + 1} 项有误：隐藏节点（Hidden）只能放在滑条连接中。`);
       }
 
       const parsedTopLevel = parseJsonNoteRecord(rawItem, `item[${itemIndex}]`, false);
@@ -796,13 +808,13 @@ export function useEditorIoAndShortcuts(params: any) {
     });
 
     if (rawBpmItems.length === 0) {
-      throw new Error("Chart JSON must include at least one BPM item.");
+      throw new Error("谱面至少需要包含一个 BPM 事件。");
     }
     if (habahiroHeaderCount > 1) {
-      throw new Error(`Chart JSON allows at most one ${GARUPA_HEADER_HABAHIRO} Header.`);
+      throw new Error(`谱面中最多只能包含一个 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
     }
     if (rawLaneChangeBeats.length > 0 && habahiroHeaderCount === 0) {
-      throw new Error(`${GARUPA_SYSTEM_LANE_CHANGE} requires the ${GARUPA_HEADER_HABAHIRO} Header.`);
+      throw new Error(`使用变轨事件（${GARUPA_SYSTEM_LANE_CHANGE}）前需要先添加 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
     }
     const chartHabahiro = habahiroHeaderCount === 1;
 
@@ -815,7 +827,7 @@ export function useEditorIoAndShortcuts(params: any) {
     for (const parsedTopLevel of topLevelParsedNotes) {
       if (slideTopLevelConflictKeys.has(parsedTopLevel.key)) {
         throw new Error(
-          "A note in Slide.connections cannot also appear at top-level with identical data.",
+          "滑条内的节点不能同时重复出现在顶层列表中。",
         );
       }
     }
@@ -832,7 +844,7 @@ export function useEditorIoAndShortcuts(params: any) {
     const baseBpm = normalizeBaseBpmForWrite(baseBpmSource.value, metadata.bpm);
     if (baseBpm === null) {
       throw new Error(
-        `item[${baseBpmSource.sourceIndex}].value must be > 0 when this BPM item is used as beat=0 base.`,
+        `第 ${baseBpmSource.sourceIndex + 1} 项作为起始基础 BPM，数值必须大于 0。`,
       );
     }
 
@@ -842,7 +854,7 @@ export function useEditorIoAndShortcuts(params: any) {
       }
       const item = rawBpmItems[index];
       if (normalizeEventBpmForWrite(item.value, baseBpm) === null) {
-        throw new Error(`item[${item.sourceIndex}].value cannot be 0 for non-base BPM.`);
+        throw new Error(`第 ${item.sourceIndex + 1} 项的 BPM 不能为 0。`);
       }
     }
 
@@ -901,7 +913,7 @@ export function useEditorIoAndShortcuts(params: any) {
       } as ChartBpmEvent)),
     );
     if (isLastBeatOrderedBpmNegative(baseBpm, nextBpmEvents)) {
-      throw new Error("按 Beat 顺序最后一个 BPM 不能为负数。");
+      throw new Error("末尾 BPM 不能为负数。");
     }
 
     const dedupedSvByGroupBeat = new Map<string, ChartSvEvent>();
@@ -1025,31 +1037,41 @@ export function useEditorIoAndShortcuts(params: any) {
     appLog("info", "editor.chart.imported", { source: label, summary, ...options });
     // Everything this import changed or could not determine, shown together once.
     const notices = [
-      ...(options.conversionWarnings ?? []).map((warning) => `BMS 转换：${warning}。`),
-      options.fullLengthUnknown ? "无法确定是否为完整版，可在歌曲设定中修改。" : "",
-      approxEq(summary.beatOffset, 0) ? "" : `最早的 BPM 位于第 ${summary.beatOffset} 拍，已将整份谱面平移为从第 0 拍开始。`,
+      ...(options.conversionWarnings ?? []).map((warning) => `官方谱面转换提示：${warning}。`),
+      options.fullLengthUnknown ? "无法自动判断是否为完整版，可在「编辑信息」中修改。" : "",
+      approxEq(summary.beatOffset, 0) ? "" : `首个 BPM 不在第 0 拍（位于第 ${summary.beatOffset} 拍），已整体平移对齐至第 0 拍。`,
       summary.regressedExGarupa ? "当前未启用 ExGarupa，已移除变速与时间组，滑条的特殊节点改为普通节点。" : "",
       summary.regressedSpRhythm ? "当前未启用 SP 节奏图示，方向滑键已改为普通滑键。" : "",
-      summary.regressedHabahiro ? "谱面没有 #HABAHIRO 谱面头，宽音符（方向滑键除外）已改为宽度 1。" : "",
-      summary.normalizedHoldWidths > 0 ? `${summary.normalizedHoldWidths} 条长押的终点宽度与起点不同，已按起点宽度处理。` : "",
-      summary.demotedOffCenterLongTails > 0 ? `${summary.demotedOffCenterLongTails} 条长押的方向尾不在长押中心轨，已改为普通尾。` : "",
+      summary.regressedHabahiro ? "谱面未启用宽轨（#HABAHIRO），宽音符（方向滑键除外）已重置为单宽。" : "",
+      summary.normalizedHoldWidths > 0 ? `有 ${summary.normalizedHoldWidths} 条长押首尾宽度不一致，已统一为起点宽度。` : "",
+      summary.demotedOffCenterLongTails > 0 ? `有 ${summary.demotedOffCenterLongTails} 条长押的方向尾不在中心轨，已改为普通尾。` : "",
     ].filter((message) => message.length > 0);
     if (notices.length > 0) {
       showDialog(notices.map((notice) => `・${notice}`).join("\n"));
     }
   };
 
+  /** JSON.parse with a message the user can act on; the parser's own message (its position) goes to the log. */
+  const parseChartJsonText = (text: string, source: "谱面代码" | "谱面文件"): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      appLog("warn", "editor.chart.json-invalid", { source, error });
+      throw new Error(`${source}不是有效的 JSON 格式，请检查括号、引号或逗号。`);
+    }
+  };
+
   const applyImportJsonText = () => {
     appLog("info", "editor.action", { action: "applyImportJsonText" });
     try {
-      const parsed: unknown = JSON.parse(importJsonText);
+      const parsed: unknown = parseChartJsonText(importJsonText, "谱面代码");
       const summary = applyParsedGarupaChartJson(parsed);
       applyChartImportStatus("已应用 JSON 文本", summary);
       setImportJsonModalLevel("chart");
       setIsImportJsonModalOpen(false);
     } catch (error) {
       const message = userFacingErrorMessage(error);
-      showDialog(`导入谱面代码失败：\n${message}`, "error");
+      showDialog(`谱面代码导入失败：\n${message}`, "error");
     }
   };
 
@@ -1125,12 +1147,12 @@ export function useEditorIoAndShortcuts(params: any) {
     appLog("info", "editor.action", { action: "applyImportOfficialChart" });
     const chartIdText = (requested?.id ?? importOfficialChartId).trim();
     if (!/^\d+$/.test(chartIdText)) {
-      showDialog("导入官方谱面失败：\nID 必须为正整数。", "error");
+      showDialog("官方谱面导入失败：\n谱面 ID 必须为正整数。", "error");
       return;
     }
     const chartId = Number.parseInt(chartIdText, 10);
     if (!Number.isFinite(chartId) || chartId < 1) {
-      showDialog("导入官方谱面失败：\nID 必须为正整数。", "error");
+      showDialog("官方谱面导入失败：\n谱面 ID 必须为正整数。", "error");
       return;
     }
 
@@ -1145,7 +1167,7 @@ export function useEditorIoAndShortcuts(params: any) {
       // Only the official master carries MV seq; use it for manual imports too when startup loaded it.
       const snapshot = requested ? getOfficialMusicLibrary() : (() => { try { return getOfficialMusicLibrary(); } catch { return null; } })();
       const song = snapshot?.songs.find(song => song.id === chartId);
-      if (requested && (!song || !song.available.includes(difficulty) || !snapshot?.metadata)) throw new Error("所选官方谱面不在本次启动曲库内");
+      if (requested && (!song || !song.available.includes(difficulty) || !snapshot?.metadata)) throw new Error("官方曲库中未找到所选谱面。");
       const payload = await fetchBestdoriOfficialChartImportPayload(chartId, OFFICIAL_CHART_DIFFICULTY_TO_API[difficulty],
         song && snapshot?.metadata ? { songInfo: song.info, bands: snapshot.metadata.bands, server: song.server } : undefined);
       if (song) { payload.metadata.title = song.title; payload.metadata.artist = song.artist; }
@@ -1153,7 +1175,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const { chart: converted, warnings: conversionWarnings } = convertBmsToGarupaChartJson(payload.bms);
       const hasVisibleNote = hasVisiblePlayableNote(converted);
       if (!hasVisibleNote) {
-        throw new Error("官方谱面解析成功，但未解析到可见音符。");
+        throw new Error("该官方谱面没有可用的音符。");
       }
       pushImportProgress(58);
       const bgmRef = await (async () => {
@@ -1167,15 +1189,15 @@ export function useEditorIoAndShortcuts(params: any) {
               nativeId: candidate.logicalPath, logicalPath: candidate.logicalPath,
               title: payload.audioFileName, url: candidate.url });
           } catch (error) {
-            failures.push(`${candidate.server}: ${userFacingErrorMessage(error)}`);
+            failures.push(userFacingErrorMessage(error).replace(/。$/, ""));
             appLog("warn", "official.audio-source-failed", { chartId, server: candidate.server, error });
           }
         }
-        throw new Error(failures.length ? `官方音频下载失败：${failures.join("；")}` : "官方音频未收录在本次启动资源目录中");
+        throw new Error(failures.length ? `官方音频下载失败：${[...new Set(failures)].join("；")}` : "暂未找到该歌曲的官方音频。");
       })();
       const coverRef = requested
         ? await (async () => {
-            if (!song) throw new Error("所选官方谱面不在本次启动曲库内");
+            if (!song) throw new Error("官方曲库中未找到所选谱面。");
             const bytes = await readOfficialMedia(song.jacketSlot);
             const result = await resourceManager.importWorkspaceMedia({ purpose: "cover", fileName: `${song.id}-jacket.png`, mediaType: "image/png", bytes });
             if (result.status === "rejected") throw new ResourceFailureError(result.failure);
@@ -1235,7 +1257,7 @@ export function useEditorIoAndShortcuts(params: any) {
       await resourceManager.reconcileCurrentChartMedia(chartMediaResources);
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(900);
-      showDialog(`导入官方谱面失败：\n${message}`, "error");
+      showDialog(`官方谱面导入失败：\n${message}`, "error");
       return false;
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
@@ -1251,12 +1273,12 @@ export function useEditorIoAndShortcuts(params: any) {
     appLog("info", "editor.action", { action: "applyImportCommunityChart" });
     const postIdText = (requestedId ?? importCommunityPostId).trim();
     if (!/^\d+$/.test(postIdText)) {
-      showDialog("社区谱面导入失败：谱面 ID 必须为正整数。", "error");
+      showDialog("社区谱面导入失败：\n谱面 ID 必须为正整数。", "error");
       return false;
     }
     const postId = Number.parseInt(postIdText, 10);
     if (!Number.isSafeInteger(postId) || postId < 1) {
-      showDialog("社区谱面导入失败：谱面 ID 必须为正整数。", "error");
+      showDialog("社区谱面导入失败：\n谱面 ID 必须为正整数。", "error");
       return false;
     }
 
@@ -1291,20 +1313,22 @@ export function useEditorIoAndShortcuts(params: any) {
       pushImportProgress(12);
       const details = await fetchBestdoriCommunityPostDetails(postId);
       if (!details.result) {
-        throw new Error(`社区帖子不存在或已删除（${details.code}）。`);
+        appLog("warn", "community.post-unavailable", { postId, code: details.code });
+        throw new Error("该社区谱面不存在或已被删除。");
       }
       const post = details.post;
       if (!isBestdoriChartPost(post)) {
-        throw new Error(`该帖子不是社区谱面（${post.categoryName}/${post.categoryId}）。`);
+        appLog("warn", "community.post-not-chart", { postId, categoryName: post.categoryName, categoryId: post.categoryId });
+        throw new Error("该 ID 对应的帖子不是社区谱面。");
       }
       // The details parser requires the chart; only the list omits it.
-      if (post.chart === undefined) throw new Error("社区帖子详情缺少谱面数据。");
+      if (post.chart === undefined) throw new Error("该社区帖子不包含谱面数据。");
 
       pushImportProgress(34);
       const converted = convertBestdoriV2ToGarupaChartJson(post.chart);
       const hasVisibleNote = hasVisiblePlayableNote(converted);
       if (!hasVisibleNote) {
-        throw new Error("社区谱面解析成功，但未解析到可见音符。");
+        throw new Error("该社区谱面没有可用的音符。");
       }
 
       pushImportProgress(54);
@@ -1317,14 +1341,14 @@ export function useEditorIoAndShortcuts(params: any) {
       const installCommunityMedia = async (url: string, purpose: "bgm" | "cover", fileName: string) => {
         if (url.length === 0) return null;
         const hostScope = communitySongMediaHostScope(url);
-        if (hostScope === null) throw new Error(`社区歌曲${purpose === "bgm" ? "音频" : "封面"}不属于已支持的资源源，不能保留裸URL。`);
+        if (hostScope === null) throw new Error(`该社区谱面的${purpose === "bgm" ? "音频" : "封面"}来源不受支持，无法导入。`);
         if (hostScope === "bestdori") {
           return materializeBestdoriMediaInWorkspace({ server: bestdoriServerFromUrl(url)!, purpose,
             nativeId: `community-${postId}-${purpose}`, title: fileName, url });
         }
         const bytes = new Uint8Array(await (await fetchBestdoriFileBlob(url, "application/octet-stream", "社区歌曲媒体", hostScope)).arrayBuffer());
         const mediaType = detectUserMediaType(bytes);
-        if (!mediaType) throw new Error(`社区歌曲${purpose === "bgm" ? "音频" : "封面"}返回了不支持的媒体格式`);
+        if (!mediaType) throw new Error(`该社区谱面的${purpose === "bgm" ? "音频" : "封面"}格式不受支持。`);
         const installed = await resourceManager.importWorkspaceMedia({ purpose, bytes, fileName, mediaType });
         if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
         return installed.value.ref;
@@ -1374,7 +1398,7 @@ export function useEditorIoAndShortcuts(params: any) {
       await resourceManager.reconcileCurrentChartMedia(chartMediaResources);
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(900);
-      showDialog(`社区谱面导入失败：${message}`, "error");
+      showDialog(`社区谱面导入失败：\n${message}`, "error");
       return false;
     } finally {
       if (currentDownloadOperationIdRef.current === importOperationId) {
@@ -1392,17 +1416,17 @@ export function useEditorIoAndShortcuts(params: any) {
     try {
       const { chart, item } = await fetchTestServerChart(id.trim());
       const converted = convertBestdoriV2ToGarupaChartJson(chart);
-      if (!hasVisiblePlayableNote(converted)) throw new Error("测试服谱面没有可游玩的音符");
+      if (!hasVisiblePlayableNote(converted)) throw new Error("该测试服谱面没有可用的音符。");
       const media = async (purpose: "bgm" | "cover") => {
         const url = item[purpose]?.url;
         if (typeof url !== "string" || !url) {
-          if (purpose === "bgm") throw new Error("测试服谱面缺少歌曲音频");
+          if (purpose === "bgm") throw new Error("该测试服谱面缺少歌曲音频。");
           return null;
         }
         pushBlockingProgress(operationId, purpose === "bgm" ? 40 : 70);
         const bytes = await fetchTestServerMedia(url);
         const mediaType = detectUserMediaType(bytes);
-        if (!mediaType) throw new Error(`测试服 ${purpose} 返回了不支持的媒体格式`);
+        if (!mediaType) throw new Error(`该测试服谱面的${purpose === "bgm" ? "音频" : "封面"}格式不受支持。`);
         const installed = await resourceManager.importWorkspaceMedia({purpose, bytes,
           fileName: `test-${id}-${purpose}`, mediaType});
         if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
@@ -1420,7 +1444,7 @@ export function useEditorIoAndShortcuts(params: any) {
     } catch (error) {
       const message = userFacingErrorMessage(error); finish(error);
       completeDownloadProgress(900);
-      showDialog(`测试服谱面加载失败：${message}`, "error"); return false;
+      showDialog(`测试服谱面导入失败：\n${message}`, "error"); return false;
     } finally {
       if (currentDownloadOperationIdRef.current === operationId) {
         currentDownloadOperationIdRef.current = null;
@@ -1449,7 +1473,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       const coverFileBytes = await chartMediaLease.readBytes("cover");
       if (audioFileBytes === null || coverFileBytes === null) {
-        throw new Error("社区谱面上传需要已安装的歌曲音频和封面资源。");
+        throw new Error("上传前请先在「编辑信息」中设置音频和封面。");
       }
       const parsedTags = uploadCommunityPostTags.length > 0 ? uploadCommunityPostTags : undefined;
       const result = await publishBestdoriCommunityChartFlow({
@@ -1470,7 +1494,7 @@ export function useEditorIoAndShortcuts(params: any) {
         },
       });
 
-      const svWarning = result.svDropped ? "（注意：SV 不支持，已在上传前转换时忽略）" : "";
+      const svWarning = result.svDropped ? "（注：Bestdori 社区不支持变速，已自动忽略 SV 事件）" : "";
       completeDownloadProgress();
       showDialog(`社区谱面上传成功。\n${result.postUrl}${svWarning ? `\n${svWarning}` : ""}`);
       setIsExportJsonModalOpen(false);
@@ -1507,7 +1531,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       const coverFileBytes = await chartMediaLease.readBytes("cover");
       if (audioFileBytes === null || coverFileBytes === null) {
-        throw new Error("NotGarupa上传需要已安装的歌曲音频和封面资源。");
+        throw new Error("上传前请先在「编辑信息」中设置音频和封面。");
       }
       const illustBackgroundFileBytes = chartMediaResources.illustBackground === null
         ? null : await chartMediaLease.readBytes("illustBackground");
@@ -1537,12 +1561,12 @@ export function useEditorIoAndShortcuts(params: any) {
       });
 
       completeDownloadProgress();
-      showDialog(`NotGarupa 服务器上传成功。\nID: ${result.uid}\n${result.levelUrl}`);
+      showDialog(`NotGarupa 上传成功。\nID：${result.uid}\n${result.levelUrl}`);
       setIsExportJsonModalOpen(false);
     } catch (error) {
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(900);
-      showDialog(`NotGarupa 服务器上传失败：\n${message}`, "error");
+      showDialog(`NotGarupa 上传失败：\n${message}`, "error");
     } finally {
       if (currentDownloadOperationIdRef.current === uploadOperationId) {
         currentDownloadOperationIdRef.current = null;
@@ -1566,7 +1590,7 @@ export function useEditorIoAndShortcuts(params: any) {
     try {
       const audioFileBytes = await chartMediaLease.readBytes("bgm");
       if (audioFileBytes === null) {
-        throw new Error("测试服上传需要已安装的歌曲音频资源。");
+        throw new Error("上传前请先在「编辑信息」中设置音频。");
       }
       const difficultyValue = Number(metadata.difficultyLevel);
       const resolvedDifficulty = Number.isFinite(difficultyValue) && difficultyValue >= 0
@@ -1588,10 +1612,10 @@ export function useEditorIoAndShortcuts(params: any) {
         },
       });
 
-      const svWarning = result.svDropped ? "\n注意：SV 不支持，已在上传前转换时忽略。" : "";
+      const svWarning = result.svDropped ? "\n注：测试服不支持变速，已自动忽略 SV 事件。" : "";
       completeDownloadProgress();
-      const retention = `保留 ${uploadTestLifetime / 3600} 小时${uploadTestHidden ? "，已隐藏：在测试服搜索界面输入此 ID 游玩" : ""}`;
-      showDialog(`测试服上传成功。\nID: ${result.uid}\n${retention}${svWarning}`);
+      const retention = `保留 ${uploadTestLifetime / 3600} 小时${uploadTestHidden ? "（已隐藏，可在测试服搜索中输入此 ID 游玩）" : ""}`;
+      showDialog(`测试服上传成功。\nID：${result.uid}\n${retention}${svWarning}`);
     } catch (error) {
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(900);
@@ -1615,7 +1639,7 @@ export function useEditorIoAndShortcuts(params: any) {
 
     try {
       const text = await file.text();
-      const parsed: unknown = JSON.parse(text);
+      const parsed: unknown = parseChartJsonText(text, "谱面文件");
       const summary = applyParsedGarupaChartJson(parsed);
       applyChartImportStatus(`已导入 ${file.name}`, summary);
       setImportJsonModalLevel("chart");
@@ -1623,7 +1647,7 @@ export function useEditorIoAndShortcuts(params: any) {
     } catch (error) {
       setImportJsonSelectedPath(previousSelectedPath);
       const message = userFacingErrorMessage(error);
-      showDialog(`导入谱面失败：\n${message}`, "error");
+      showDialog(`谱面文件导入失败：\n${message}`, "error");
     }
   };
 
@@ -1639,24 +1663,19 @@ export function useEditorIoAndShortcuts(params: any) {
 
     try {
       const text = await file.text();
-      const parsed: unknown = JSON.parse(text);
+      const parsed: unknown = parseChartJsonText(text, "谱面文件");
       const converted = convertBestdoriV2ToGarupaChartJson(parsed);
       setImportJsonText(formatChartCode(JSON.stringify(converted)));
       setImportJsonModalLevel("chart");
     } catch (error) {
       setImportBestdoriV2SelectedPath(previousSelectedPath);
       const message = userFacingErrorMessage(error);
-      showDialog(`Bestdori V2 导入失败：${message}`, "error");
+      showDialog(`Bestdori V2 谱面导入失败：\n${message}`, "error");
     }
   };
 
   const openAppSettings = () => {
     setIsAppSettingsOpen(true);
-  };
-
-  const openSkinSettings = () => {
-    setPendingSkinSelection(skinSelection);
-    setIsSkinSettingsOpen(true);
   };
 
   const importWorkspaceMedia = async (
@@ -1681,7 +1700,7 @@ export function useEditorIoAndShortcuts(params: any) {
     if (!file) return;
     void importWorkspaceMedia("cover", file).then((cover) => {
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({ ...current, cover }));
-    }).catch((error) => showDialog(`封面导入失败：${error instanceof Error ? error.message : String(error)}`, "error"));
+    }).catch((error) => showDialog(`封面导入失败：\n${error instanceof Error ? error.message : String(error)}`, "error"));
   };
 
   const handleAudioUpload = (event: ChangeEvent<HTMLInputElement>) => {
@@ -1692,7 +1711,7 @@ export function useEditorIoAndShortcuts(params: any) {
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({ ...current, bgm }));
       setAudioFileName(file.name);
       setAudioDurationSec(0);
-    }).catch((error) => showDialog(`音频导入失败：${error instanceof Error ? error.message : String(error)}`, "error"));
+    }).catch((error) => showDialog(`音频导入失败：\n${error instanceof Error ? error.message : String(error)}`, "error"));
   };
 
   const handleMvUpload = (event: ChangeEvent<HTMLInputElement>) => {
@@ -1701,7 +1720,7 @@ export function useEditorIoAndShortcuts(params: any) {
     if (!file) return;
     void importWorkspaceMedia("mv", file).then((mv) => {
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({ ...current, mv }));
-    }).catch((error) => showDialog(`MV导入失败：${error instanceof Error ? error.message : String(error)}`, "error"));
+    }).catch((error) => showDialog(`MV 导入失败：\n${error instanceof Error ? error.message : String(error)}`, "error"));
   };
 
   const handleIllustBackgroundUpload = (event: ChangeEvent<HTMLInputElement>) => {
@@ -1710,7 +1729,7 @@ export function useEditorIoAndShortcuts(params: any) {
     if (!file) return;
     void importWorkspaceMedia("illust-background", file).then((illustBackground) => {
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({ ...current, illustBackground }));
-    }).catch((error) => showDialog(`自定义背景导入失败：${error instanceof Error ? error.message : String(error)}`, "error"));
+    }).catch((error) => showDialog(`自定义背景导入失败：\n${error instanceof Error ? error.message : String(error)}`, "error"));
   };
 
   const removeIllustBackground = () => {
@@ -1747,7 +1766,7 @@ export function useEditorIoAndShortcuts(params: any) {
       setMetadata(edit.metadata);
       return true;
     } catch (error) {
-      showDialog(`歌曲信息保存失败：${error instanceof Error ? error.message : String(error)}`, "error");
+      showDialog(`歌曲信息保存失败：\n${error instanceof Error ? error.message : String(error)}`, "error");
       return false;
     }
   };
@@ -2018,7 +2037,7 @@ export function useEditorIoAndShortcuts(params: any) {
       finishSkin(undefined, fellBackToDefault ? { fallbackToDefault: true } : undefined);
       completeDownloadProgress();
       if (fellBackToDefault) {
-        showDialog("无法加载上次保存的皮肤，已临时切换为默认皮肤。", "warning");
+        showDialog("无法加载上次保存的皮肤，已临时切换为默认皮肤。", "info");
       }
     } catch (error) {
       if (skinApplySeqRef.current !== sequence) {
@@ -2028,7 +2047,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const message = userFacingErrorMessage(error);
       completeDownloadProgress(900);
       finishSkin(error instanceof ResourceFailureError ? error.failure : error);
-      showDialog(`皮肤下载失败：\n${message}`, "error");
+      showDialog(`皮肤加载失败：\n${message}`, "error");
     } finally {
       if (skinApplySeqRef.current === sequence) {
         setIsSkinApplying(false);
@@ -2089,7 +2108,6 @@ export function useEditorIoAndShortcuts(params: any) {
     handleJsonImport,
     handleBestdoriV2Import,
     openAppSettings,
-    openSkinSettings,
     handleCoverUpload,
     handleAudioUpload,
     handleMvUpload,

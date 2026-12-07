@@ -205,7 +205,7 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     : version.appStatus === "available" && version.clientStatus === "latest";
   if (!readable || version.clientVersion !== clientVersion
     || !versionPattern.test(version.dataVersion) || !masterVersionPattern.test(version.masterDataVersion))
-    throw new Error("原作主数据暂不可用或客户端版本不兼容");
+    throw new Error("官方服务器可能正在维护或版本暂不兼容，请稍后再试。");
   appLog("info", "official.master-version-checked", { server, appStatus: version.appStatus, clientStatus: version.clientStatus, clientVersion, dataVersion: version.dataVersion, masterDataVersion: version.masterDataVersion, previousMasterDataVersion: previous?.masterDataVersion });
   const schema = await schemaFingerprint(server);
   if (previous && previous.masterDataVersion === version.masterDataVersion && previous.dataVersion === version.dataVersion

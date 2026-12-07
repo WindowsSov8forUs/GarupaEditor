@@ -240,7 +240,10 @@ const mediaReads = new Map<string, Promise<Uint8Array>>();
 export function readOfficialMedia(slot: string): Promise<Uint8Array> {
   const candidates = getOfficialMusicLibrary().media.get(slot);
   const manager = mediaManager;
-  if (!candidates?.length || !manager) return Promise.reject(new Error(`官方资源未收录在资源站清单中：${slot}`));
+  if (!candidates?.length || !manager) {
+    appLog("warn", "official.media-unlisted", { slot, manager: !!manager });
+    return Promise.reject(new Error(`暂未找到该歌曲的官方${slot.startsWith("preview.") ? "试听" : "封面"}。`));
+  }
   let pending = mediaReads.get(slot);
   if (!pending) {
     pending = (async () => {
@@ -259,7 +262,9 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
         }
       }
       appLog("warn", "official.media-unavailable", { slot, attempts });
-      throw withCommonCause(new Error(`官方资源下载失败：${attempts.join("；")}`), failures);
+      // The same reason from several servers is named once; the log above keeps which server gave which.
+      const reasons = [...new Set(failures.map(failure => userFacingErrorMessage(failure).replace(/。$/, "")))];
+      throw withCommonCause(new Error(`官方资源下载失败：${reasons.join("；")}。`), failures);
     })().finally(() => mediaReads.delete(slot));
     mediaReads.set(slot, pending);
   }
@@ -420,7 +425,10 @@ async function initialize(
           const index = indexSource.value, bands = structuredClone(bandsSource.value);
           const { cn } = masters;
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
-          if (!base) throw withCommonCause(new Error(`没有任何服务器的官方主数据可用（版本过旧已跳过且无缓存）${masterFailures.length ? `：${masterFailures.join("；")}` : ""}`), masterFailureCauses);
+          if (!base) {
+            appLog("error", "official.master-none", { failures: masterFailures });
+            throw withCommonCause(new Error("官方曲库暂时无法加载，请检查网络或稍后重试。"), masterFailureCauses);
+          }
           if (masterFailures.length) refreshFailure = masterFailures.join("；");
           const capturedAt = Date.now();
           const merged = mergeOfficialMusic(masters, capturedAt);

@@ -11,6 +11,7 @@ import { TitleAudio } from "./TitleAudio";
 import { TitleBottomRightCorner, TitleTopLeftCorner } from "./TitleCorners";
 import { TitleMenuDialogs } from "./TitleMenuDialogs";
 import logo from "../../assets/garupaeditor-logo.png?url";
+import { appLog } from "../logging/applicationLogger";
 
 const textures = import.meta.glob<string>("../assets/game/title/*.webp", { eager: true, query: "?url", import: "default" });
 const texture = (name: string) => textures[`../assets/game/title/${name}.webp`]!;
@@ -156,7 +157,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
         if (action === "skip") logoAnimation.skip(now);
         if (action === "enter") {
           logoAnimation.enter(now);
-          void audio.play().catch(cause => { if (!cancelled) setError(String(cause)); });
+          void audio.play().catch(cause => { appLog("error", "title.sound-failed", { error: cause }); if (!cancelled) setError(String(cause)); });
         }
         render(now);
       };
@@ -167,7 +168,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
       };
       render(performance.now() / 1000); setAvailable(true);
       frame = requestAnimationFrame(tick);
-    }).catch(cause => { if (!cancelled) setError(String(cause)); });
+    }).catch(cause => { appLog("error", "title.load-failed", { error: cause }); if (!cancelled) setError(String(cause)); });
     return () => { cancelled = true; click.current = () => {}; cancelAnimationFrame(frame); audio.dispose(); };
   }, [onEnter, attempt]);
   return <main data-title-screen="" aria-label="GarupaEditor 标题页" style={{ position: "fixed", inset: 0, overflow: "hidden", background: `#fff url("${texture("40")}") center / cover` }}>
@@ -192,6 +193,6 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
     <button data-input-only="" aria-label="点击开始" disabled={!available} onClick={() => click.current()} style={{ position: "absolute", inset: 0, padding: 0, border: 0, borderRadius: 0, boxShadow: "none", background: "transparent", cursor: available ? "pointer" : "default" }} />
     <TitleBottomRightCorner ref={bottomRight} scale={viewport.scale} inset={viewport.safeInsets} onMenu={openMenu} />
     <TitleMenuDialogs window={menuWindow} onWindow={setMenuWindow} />
-    {error && <div role="alert" style={{ position: "absolute", bottom: 20, left: 20, right: 20, background: "white", color: "#505050" }}>标题素材无法读取：{error}<button onClick={() => setAttempt(value => value + 1)}><span className="btn-content">重试</span></button></div>}
+    {error && <div role="alert" style={{ position: "absolute", bottom: 20, left: 20, right: 20, background: "white", color: "#505050" }}>标题画面加载失败，请重试。<button onClick={() => setAttempt(value => value + 1)}><span className="btn-content">重试</span></button></div>}
   </main>;
 }

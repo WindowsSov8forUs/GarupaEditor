@@ -53,7 +53,7 @@ export function HomeDisplayImage() {
     })().catch(cause => {
       if (lease && displayedLease.current !== lease) void lease.release();
       appLog("error", "home.display-image.load-failed", { cause });
-      if (active) setError(`展示图片读取失败：${String(cause)}`);
+      if (active) setError(`首页展示图片加载失败：${cause instanceof Error ? cause.message : String(cause)}`);
     });
     return () => { active = false; };
   }, [manager, revision]);
@@ -71,7 +71,7 @@ export function HomeDisplayImage() {
       setRevision(value => value + 1);
     } catch (cause) {
       appLog("error", "home.display-image.replace-failed", { cause });
-      setError(`展示图片更换失败：${String(cause)}`);
+      setError("展示图片更换失败，请检查图片格式后重试。");
     } finally { setBusy(false); }
   };
   const left = viewport.safeInsets.left / viewport.scale;

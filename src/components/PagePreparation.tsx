@@ -84,7 +84,7 @@ export function PagePreparation({ children, onReady, onError }: {
         const owner = {}; coordinator.api.report(owner, true);
         const dispose = () => { media.removeEventListener("loadedmetadata", loaded); media.removeEventListener("error", failed); cleanup.delete(media); coordinator.api.remove(owner); };
         const loaded = () => { dispose(); };
-        const failed = () => { dispose(); coordinator.api.report(owner, false, new Error("视频元数据读取失败")); };
+        const failed = () => { dispose(); coordinator.api.report(owner, false, new Error("视频无法读取，请检查文件是否损坏。")); };
         cleanup.set(media, { src, dispose }); media.addEventListener("loadedmetadata", loaded); media.addEventListener("error", failed);
         if (media.error) failed();
       }

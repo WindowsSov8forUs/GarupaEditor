@@ -68,7 +68,7 @@ export function useEditorSelectionActions(params: any) {
           return;
         }
         if (isLastBeatOrderedBpmNegative(nextBpm, bpmEvents)) {
-          showDialog("谱面不合法：\n末尾 BPM 不可为负数", "error");
+          showDialog("末尾 BPM 不能为负数。", "error");
           return;
         }
         setMetadata((current: any) => ({ ...current, bpm: nextBpm }));
@@ -107,7 +107,7 @@ export function useEditorSelectionActions(params: any) {
       );
       const nextEvents = filtered.map((event) => (event.id === normalized.id ? normalized : event));
       if (isLastBeatOrderedBpmNegative(metadata.bpm, nextEvents)) {
-        showDialog("谱面不合法：\n末尾 BPM 不可为负数", "error");
+        showDialog("末尾 BPM 不能为负数。", "error");
         return previous;
       }
       return sortBpmEvents(nextEvents);

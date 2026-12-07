@@ -69,9 +69,16 @@ export async function checkForUpdate(current: string, signal?: AbortSignal, forc
     throw new UpdateCheckError("无法连接 GitHub");
   }
   if (response.status === 403 || response.status === 429) throw new UpdateCheckError("GitHub 请求受限，请稍后再试");
-  if (!response.ok) throw new UpdateCheckError(`GitHub 返回 ${response.status}`);
-  const releases = await response.json() as { tag_name?: string; html_url?: string; published_at?: string;
+  if (!response.ok) throw new UpdateCheckError(`GitHub 服务异常（HTTP ${response.status}）`);
+  let releases: { tag_name?: string; html_url?: string; published_at?: string;
     draft?: boolean; prerelease?: boolean }[];
+  try {
+    releases = await response.json();
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    throw new UpdateCheckError("更新信息格式异常，请稍后再试");
+  }
+  if (!Array.isArray(releases)) throw new UpdateCheckError("更新信息格式异常，请稍后再试");
   // Testers (a pre-release build) follow pre-releases too; everyone else only releases.
   const includePrereleases = isPrereleaseVersion(current);
   let latest: ReleaseInfo | null = null;

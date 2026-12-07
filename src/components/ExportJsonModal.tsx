@@ -153,7 +153,14 @@ export function ExportJsonModal({
           if (tagSearchSeqRef.current !== currentSeq) {
             return;
           }
-          if (!result.result) throw new Error(`Bestdori 拒绝了标签搜索（${result.code}）`);
+          if (!result.result) {
+            // The refusal's code is for the log; the notice stands alone, without the 标签搜索失败 prefix.
+            appLog("error", "export.tag-search-refused", { code: result.code });
+            setTagCandidates([]);
+            setTagCandidatesError("无法搜索标签，请稍后重试。");
+            setErrorDialog("无法搜索标签，请稍后重试。");
+            return;
+          }
           setTagCandidates(result.tags);
           setTagCandidatesError("");
         } catch (error) {
@@ -228,20 +235,20 @@ export function ExportJsonModal({
         <div className="transfer-body">
           {tab === "upload-server" && (
             <div className="transfer-page">
-              {uploadSettings("将上传当前谱面、谱面信息、音频与封面，并通过你的 Bestdori 登录确认上传者身份。", true)}
+              {uploadSettings("将上传当前谱面、歌曲信息、音频与封面，并使用当前 Bestdori 账号确认身份。", true)}
             </div>
           )}
 
           {tab === "upload" && (
             <div className="transfer-page">
-              {uploadSettings("将上传当前谱面、谱面信息、音频与封面，发布为 Bestdori 社区谱面。")}
+              {uploadSettings("将上传当前谱面、歌曲信息、音频与封面，发布为 Bestdori 社区谱面。")}
             </div>
           )}
 
           {tab === "upload-test" && (
             // The radios' hit areas reach past their circles; they must not make the page scroll.
             <div className="transfer-page transfer-page-static" style={{ overflow: "visible" }}>
-              <OriginalFormMessage text="将上传当前谱面、谱面信息与音频到测试服，保留时长到期后由测试服删除。" />
+              <OriginalFormMessage text="将上传当前谱面、歌曲信息与音频到测试服，到期后将自动删除。" />
               <div style={TEST_SERVER_ROW_STYLE}>
                 <OriginalRoundCaption text="保留时长" />
                 <OriginalRadioOptions ariaLabel="保留时长" options={TEST_SERVER_LIFETIME_LABELS}
@@ -313,7 +320,7 @@ export function ExportJsonModal({
                   <OriginalFormSubtitle text="标签备选" />
                   <div className="export-tag-candidate-list">
                     {isTagCandidatesLoading && (
-                      <OriginalFormNote text="正在搜索…" />
+                      <OriginalFormNote text="正在搜索……" />
                     )}
                     {!isTagCandidatesLoading && !tagCandidatesError && tagCandidates.length <= 0 && (
                       <OriginalFormNote text="暂无匹配标签" />
@@ -355,7 +362,7 @@ export function ExportJsonModal({
       <OverlayDialogModal dialog={open && uploadNotice ? { tone: "error", message: uploadNotice } : null}
       onConfirm={() => setUploadNotice("")} onCancel={() => setUploadNotice("")} />
     <OriginalChoiceDialog open={confirmingUpload !== null} title={`发布到${UPLOAD_TARGET_NAMES[confirmingUpload ?? "upload"]}`}
-      message={`是否将当前谱面发布到${UPLOAD_TARGET_NAMES[confirmingUpload ?? "upload"]}？`}
+      message={`是否将当前谱面上传到${UPLOAD_TARGET_NAMES[confirmingUpload ?? "upload"]}？`}
       onClose={() => setConfirmingUpload(null)} choices={[
         { label: "取消", action: () => setConfirmingUpload(null) },
         { label: "确定", tone: "pink", action: () => {

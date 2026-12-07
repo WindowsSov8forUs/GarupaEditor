@@ -26,13 +26,11 @@ export default function StartupShell() {
   const [indicatorManager, setIndicatorManager] = useState<ApplicationResourceManager | null>(null);
   const [manager, setManager] = useState<ApplicationResourceManager | null>(null);
   const [error, setError] = useState("");
-  const [warnings, setWarnings] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
 
   const generation = useRef(0);
   const running = useRef(false);
   const prepared = useRef(false);
-  const acknowledged = useRef(false);
   const readyParts = useRef(new Set<StartupPart>());
   useEffect(() => {
     if (phase === "ready") return;
@@ -70,7 +68,7 @@ export default function StartupShell() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (entering.current && current === generation.current && prepared.current && parts.every(part => readyParts.current.has(part))) {
         endDownload();
-        if (acknowledged.current) { entering.current = false; running.current = false; setPhase("ready"); }
+        entering.current = false; running.current = false; setPhase("ready");
       }
     }));
   }, [endDownload]);
@@ -97,8 +95,8 @@ export default function StartupShell() {
     running.current = true;
     endDownload(); releaseDownload.current = downloadActivity.prepare();
     const current = ++generation.current;
-    setError(""); setWarnings([]); setManager(null);
-    readyParts.current.clear(); prepared.current = false; acknowledged.current = false;
+    setError(""); setManager(null);
+    readyParts.current.clear(); prepared.current = false;
     setAttempt(value => value + 1);
     try {
       await connectNativeDownloads();
@@ -106,9 +104,9 @@ export default function StartupShell() {
       const result = await prepareApplication(ratio => { if (current === generation.current) downloadActivity.reportStage(ratio); },
         value => { if (current === generation.current) setIndicatorManager(value); });
       if (current !== generation.current) return;
-      running.current = false; prepared.current = true; acknowledged.current = result.warnings.length === 0;
+      running.current = false; prepared.current = true;
       if (result.warnings.length) appLog("warn", "application.startup.warnings", { warnings: result.warnings });
-      setWarnings(result.warnings); setManager(result.manager);
+      setManager(result.manager);
     } catch (cause) { if (current === generation.current) failed(cause); }
   }, [failed, endDownload]);
   const retry = useCallback(() => { if (!running.current) void prepare(); }, [prepare]);
@@ -148,8 +146,8 @@ export default function StartupShell() {
   const navigation = useMemo(() => ({ visible, returnToTitle }),
     [visible, returnToTitle]);
   useEffect(() => {
-    if (phase === "loading" && !error && warnings.length === 0) return originalLoading.hold("network", {}).release;
-  }, [phase, error, warnings.length]);
+    if (phase === "loading" && !error) return originalLoading.hold("network", {}).release;
+  }, [phase, error]);
   return <>
     {manager && <div style={{ position: "absolute", inset: 0, visibility: visible ? "visible" : "hidden", opacity: visible ? 1 : 0 }} inert={phase !== "ready"}>
       <StartupBoundary key={attempt} failed={failed}><Suspense fallback={null}>
@@ -161,9 +159,8 @@ export default function StartupShell() {
     {(phase === "title" || phase === "loading") && <div inert={phase === "loading"}><TitleScreen onEnter={enter} /></div>}
     {indicatorManager && <ApplicationResourceProvider manager={indicatorManager}><Suspense fallback={null}><LoadingIndicators /></Suspense></ApplicationResourceProvider>}
     <DownloadOverlay />
-    {phase === "loading" && (error || warnings.length > 0) && <Suspense fallback={null}>
-      <StartupResourceDialog error={error} warnings={warnings} onRetry={retry}
-        onContinue={() => { acknowledged.current = true; setWarnings([]); finish(); }} />
+    {phase === "loading" && error && <Suspense fallback={null}>
+      <StartupResourceDialog error={error} onRetry={retry} />
     </Suspense>}
   </>;
 }

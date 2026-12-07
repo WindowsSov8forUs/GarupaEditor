@@ -89,6 +89,7 @@ function BuiltInSimulatorWindow() {
       });
       await emit(SIMULATOR_WINDOW_READY_EVENT, { requestId, label: current.label });
     })().catch((error) => {
+      appLog("error", "simulator.window.transport-failed", { error });
       if (!disposed) setTransportFailure(error instanceof Error ? error.message : String(error));
     });
     return () => {
@@ -159,7 +160,7 @@ function BuiltInSimulatorWindow() {
           if (mobile && initialSurface.viewportWidth < initialSurface.viewportHeight) {
             throw dependencyFailure(
               "app.simulator.mobile-portrait-initial-surface",
-              "移动端Simulator只接受初始横屏backing store，禁止portrait默认或旋转修复。",
+              "请将设备横屏后再开始演出。",
             );
           }
         },
@@ -256,7 +257,8 @@ function renderOverlay(
   if (state.phase === "rejected" || failure !== null) {
     return (
       <section style={backdropStyle}>
-        <OverlayDialogModal dialog={{ tone: "error", message: `Simulator启动失败：${failure?.capability ?? "app.simulator.unknown"}\n${failure?.boundary ?? "未知平台故障"}\n确认后返回编辑器。` }}
+        {/* The capability and boundary are in the log (simulator.launch.phase, simulator.window.transport-failed). */}
+        <OverlayDialogModal dialog={{ tone: "error", message: "演出无法启动，请返回重试。" }}
           onConfirm={onLeave} onCancel={onLeave} />
       </section>
     );

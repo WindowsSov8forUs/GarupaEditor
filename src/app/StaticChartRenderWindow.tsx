@@ -436,7 +436,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
     const ratio = Math.min(MAX_RENDER_DPR, Math.max(1, window.devicePixelRatio || 1), MAX_EXPORT_CANVAS_WIDTH / width,
       MAX_EXPORT_CANVAS_HEIGHT / height, Math.sqrt(MAX_EXPORT_CANVAS_PIXELS / (width * height)));
     if (ratio < 0.5) {
-      onDialog({ tone: "error", message: `导出尺寸超过浏览器可处理上限（${width}×${height}）。\n请缩小后重试。` });
+      onDialog({ tone: "error", message: `导出图片尺寸超出上限（${width}×${height}），请缩小预览比例后重试。` });
       return;
     }
     setExporting(true);
@@ -464,10 +464,10 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       const savedPath = isMobileRuntime()
         ? await saveFileToDevice(defaultFileName, "image/png", Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
         : await invoke<string | null>("save_chart_png_via_dialog", { defaultFileName, pngBase64: base64 });
-      onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `导出完成：${savedPath}` : "已取消导出。" });
+      onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `图片已导出到 ${savedPath.replace(/\\/g, "/")}` : "已取消导出。" });
     } catch (error) {
       appLog("error", "static-render.operation.failed", { error });
-      onDialog({ tone: "error", message: `导出失败：${error instanceof Error ? error.message : String(error)}` });
+      onDialog({ tone: "error", message: `图片导出失败：\n${error instanceof Error ? error.message : String(error)}` });
     } finally {
       setExporting(false);
     }

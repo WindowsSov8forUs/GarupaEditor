@@ -3,6 +3,7 @@ import { isPlainRecord as isRecord } from "../../isRecord";
 import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
+import { userFacingErrorMessage } from "../downloadError";
 import { downloadBytes } from "../download";
 import { appLog } from "../../logging/applicationLogger";
 import {
@@ -208,9 +209,17 @@ export function normalizeBestdoriAssetServer(value: string | null | undefined): 
     : DEFAULT_BESTDORI_ASSET_SERVER;
 }
 
+/** An error answer from a host in the browser build, as the user reads it; the request's label goes to the log. */
+function httpStatusError(label: string, status: number, hostScope: RequestHostScope = "bestdori"): Error {
+  appLog("warn", "bestdori.http-status", { label, status, hostScope });
+  return new Error(hostScope === "sonolus" ? `无法连接测试服（HTTP ${status}），请稍后重试。`
+    : hostScope === "community-media" ? `无法下载试听音频（HTTP ${status}），请稍后重试。`
+    : `无法连接 Bestdori（HTTP ${status}），请稍后重试。`);
+}
+
 function ensureBestdoriBackendAvailable(): void {
   if (!isTauriRuntimeEnvironment()) {
-    throw new Error("Bestdori backend is only available in Tauri runtime.");
+    throw new Error("网页版暂不支持 Bestdori 账号功能，请使用桌面版。");
   }
 }
 
@@ -682,7 +691,7 @@ async function requestBestdoriPostJson<T>(
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
-      throw new Error(`${label} http status ${response.status}`);
+      throw httpStatusError(label, response.status, options?.hostScope);
     }
     const bytes = await readDownloadBody(response, activity);
     return JSON.parse(new TextDecoder().decode(bytes)) as T;
@@ -767,7 +776,7 @@ async function requestBestdoriPostMultipartFileJson<T>(
     body: formData,
   });
   if (!response.ok) {
-    throw new Error(`${label} http status ${response.status}`);
+    throw httpStatusError(label, response.status, params.hostScope);
   }
   return response.json() as Promise<T>;
 }
@@ -861,7 +870,7 @@ export async function fetchSongPreviewMedia(url: string, hostScope: RequestHostS
     const activity = downloadActivity.begin({ background: true });
     try {
       const response = await fetch(url, { signal, cache: "no-store" });
-      if (!response.ok) throw new Error(`song preview http status ${response.status}`);
+      if (!response.ok) throw httpStatusError("song preview", response.status, hostScope);
       bytes = new Uint8Array(await readDownloadBody(response, activity));
     } catch (error) {
       if (signal.aborted) return null;
@@ -973,7 +982,7 @@ export async function uploadSonolusLevel(params: SonolusUploadLevelParams): Prom
   const bgmFileName = normalizeBestdoriUploadFileName(params.bgmFileName);
   const bgmFileBytes = normalizeBestdoriFileBytes(params.bgmFileBytes);
   if (bgmFileBytes.length <= 0) {
-    throw new Error("sonolus level bgm file cannot be empty");
+    throw new Error("歌曲音频文件为空，请重新上传音频。");
   }
   const fields: Record<string, string> = {
     title,
@@ -1034,7 +1043,7 @@ interface NotGarupaUploadResponse {
  */
 export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): Promise<string> {
   if (!isTauriRuntimeEnvironment()) {
-    throw new Error("上传至 NotGarupa 服务器需要使用桌面版 GarupaEditor。");
+    throw new Error("网页版暂不支持上传到 NotGarupa，请使用桌面版。");
   }
   const title = normalizeSonolusUploadTitle(params.title);
   const chart = normalizeSonolusUploadChart(params.chart);
@@ -1087,16 +1096,16 @@ function describeNotGarupaUploadFailure(status: number, body: NotGarupaUploadFai
   if (body?.code && NOTGARUPA_UPLOAD_MESSAGE_CODES.has(body.code) && body.error.trim()) return body.error.trim();
   const detail = body?.error.trim() ? `（${body.error.trim()}）` : "";
   switch (status) {
-    case 400: return `服务器拒绝了上传的内容${detail}`;
-    case 401: return `上传请求校验失败，请使用正式发布的版本并检查系统时间${detail}`;
-    case 426: return `GarupaEditor 版本过低，请更新到最新版本${detail}`;
+    case 400: return `上传内容被服务器拒绝${detail}。`;
+    case 401: return `上传校验失败，请使用正式版本并确认系统时间准确${detail}。`;
+    case 426: return `当前版本过低，请更新到最新版本后再试${detail}。`;
     case 408: return `上传超时，请检查网络后重试${detail}`;
-    case 413: return `上传的文件总大小超过服务器上限${detail}`;
+    case 413: return `上传文件过大，超出服务器限制${detail}。`;
     case 429: return retryAfter !== null
       ? `上传过于频繁，请在 ${retryAfter} 秒后重试${detail}`
       : `上传过于频繁，请稍后重试${detail}`;
-    case 503: return `服务器暂时不接受上传${detail}`;
-    default: return `服务器返回 HTTP ${status}${detail}`;
+    case 503: return `服务器暂时无法接受上传，请稍后再试${detail}。`;
+    default: return `服务器返回异常（HTTP ${status}）${detail}。`;
   }
 }
 
@@ -1117,7 +1126,7 @@ export async function fetchBestdoriOfficialBms(
   const bucket = Math.ceil(normalizedChartId / 10) * 10;
   const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/musicscore/musicscore${bucket}_rip/${encodeURIComponent(bgmFile)}_${normalizedDifficulty}.txt`;
   const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
-  if (text.trimStart().startsWith("<")) throw new Error(`Bestdori ${server} 服没有这一难度的 BMS 谱面`);
+  if (text.trimStart().startsWith("<")) throw new Error("该服务器暂无此难度的官方谱面。");
   return text;
 }
 
@@ -1143,7 +1152,7 @@ async function fetchBestdoriJsonInFull(url: string, label: string): Promise<{ et
     return { etag: result.etag, body: result.body };
   }
   const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) throw new Error(`${label} http status ${response.status}`);
+  if (!response.ok) throw httpStatusError(label, response.status);
   return { etag: response.headers.get("ETag"), body: await response.json() };
 }
 
@@ -1177,7 +1186,7 @@ async function revalidateBestdoriJson<T>(url: string, label: string, stored: Sto
   }
   const response = await fetch(url, { cache: "no-store", headers: etag ? { "If-None-Match": etag } : {} });
   if (response.status === 304 && etag) return { ...stored, notModified: true };
-  if (!response.ok) throw new Error(`${label} http status ${response.status}`);
+  if (!response.ok) throw httpStatusError(label, response.status);
   return { etag: response.headers.get("ETag"), value: parse(await response.json()), notModified: false };
 }
 
@@ -1199,7 +1208,7 @@ export async function fetchBestdoriJsonIfChanged(endpoint: string, etag: string 
   }
   const response = await fetch(url, { cache: "no-store", headers: etag ? { "If-None-Match": etag } : {} });
   if (response.status === 304 && etag) return { notModified: true, etag };
-  if (!response.ok) throw new Error(`${label} http status ${response.status}`);
+  if (!response.ok) throw httpStatusError(label, response.status);
   return { notModified: false, etag: response.headers.get("ETag"), value: await response.json() };
 }
 
@@ -1278,7 +1287,10 @@ export async function searchBestdoriCommunityCharts(search: string, order: "TIME
     { search, categoryName: "SELF_POST", categoryId: "chart", tags: [], order, limit: 50, offset }, { progress: true });
   const response = parseBestdoriCommunityListResponse(raw, (error, index) =>
     appLog("warn", "bestdori.community-list.invalid-post", { offset, index, path: error.path, message: error.message }));
-  if (!response.result) throw new Error("Bestdori 谱面搜索失败：" + response.code);
+  if (!response.result) {
+    appLog("warn", "bestdori.community-search.failed", { code: response.code });
+    throw new Error("Bestdori 社区搜索失败，请稍后重试。");
+  }
   return response;
 }
 
@@ -1443,8 +1455,7 @@ export async function fetchBestdoriOfficialChartImportPayload(
   try {
     songInfo = snapshot?.songInfo ?? await fetchBestdoriSongInfo(normalizedChartId);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`歌曲信息获取失败：${message}`);
+    throw new Error(`获取歌曲信息失败：${userFacingErrorMessage(error)}`);
   }
 
   const server = snapshot?.server ?? resolveBestdoriSongServerName(songInfo);
@@ -1452,16 +1463,14 @@ export async function fetchBestdoriOfficialChartImportPayload(
   try {
     bms = await fetchBestdoriOfficialBms(normalizedChartId, normalizedDifficulty, songInfo, server);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`官方谱面获取失败：${message}`);
+    throw new Error(`获取官方谱面失败：${userFacingErrorMessage(error)}`);
   }
 
   let bands: BestdoriBandsAll1;
   try {
     bands = snapshot?.bands ?? await fetchBestdoriBandsAll1();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`乐队信息获取失败：${message}`);
+    throw new Error(`获取乐队信息失败：${userFacingErrorMessage(error)}`);
   }
 
   const resources = await fetchBestdoriSongResourceUrls(normalizedChartId, { songInfo, server });
@@ -1491,17 +1500,17 @@ export async function fetchBestdoriOfficialChartImportPayload(
 export function resolveTestServerResourceUrl(value: string): string {
   const url = new URL(/^https?:\/\//i.test(value) ? value : `${SONOLUS_TEST_SERVER_ROOT}/${value.replace(/^\/+/, "")}`);
   if (url.protocol !== "https:" || !["sonolus.ayachan.fun", "chengdu.sov8.cn", "notgarupa.sov8.cn"].includes(url.hostname))
-    throw new Error("测试服资源地址不属于已支持的资源源");
+    throw new Error("测试服音频或封面来源不受支持，无法加载。");
   return url.href;
 }
 /** A missing or expired level is HTTP 404; the level page is a Sonolus ServerItemDetails<LevelItem>. */
 export async function fetchTestServerChart(id: string): Promise<{chart: unknown[]; item: SonolusLevelItem}> {
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("测试服谱面 ID 格式无效");
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("测试服谱面 ID 无效。");
   const endpoint = `${SONOLUS_TEST_LEVELS_ENDPOINT}/${encodeURIComponent(id)}`;
   const detail = parseSonolusItemDetails(await requestBestdoriJson<unknown>(endpoint, "test server level", {hostScope:"sonolus"}),
     parseSonolusLevelItem);
   const chart = await requestBestdoriJson<unknown>(`${endpoint}/bdv2.json`, "test server chart", {hostScope:"sonolus"});
-  if (!Array.isArray(chart)) throw new Error("测试服未返回有效的 Bestdori v2 谱面");
+  if (!Array.isArray(chart)) throw new Error("测试服返回的谱面数据无效。");
   return {chart, item:detail.item};
 }
 /**

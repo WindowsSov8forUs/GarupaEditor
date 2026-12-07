@@ -92,7 +92,6 @@ import {
   DEFAULT_SKIN_SELECTION,
   isHabahiroRhythmRipName,
   normalizeSkinSelection,
-  type BestdoriCatalogKind,
   type BestdoriSkinCatalogOptions,
   type SeSkinAssets,
   type SkinAssets,
@@ -437,7 +436,6 @@ function ChartEditorController() {
 
 
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState(false);
-  const [isSkinSettingsOpen, setIsSkinSettingsOpen] = useState(false);
   const [overlayDialog, setOverlayDialog] = useState<OverlayDialogState | null>(null);
   const overlayDialogConfirmActionRef = useRef<(() => void) | null>(null);
   const overlayDialogCancelActionRef = useRef<(() => void) | null>(null);
@@ -683,7 +681,7 @@ function ChartEditorController() {
   const toolTimingGroup = activeTimingGroupId;
   const setTimingGroupPanelOpenForMode = useCallback((value: boolean) => {
     if (value && !isExGarupaEnabled) {
-      showDialog("ExGarupa 模式关闭时不可使用 Timing Group。");
+      showDialog("未开启 ExGarupa 模式，无法使用时间组。");
       return;
     }
     setIsTimingGroupPanelOpen(value);
@@ -696,7 +694,7 @@ function ChartEditorController() {
 
   const createTimingGroup = useCallback(() => {
     if (!isExGarupaEnabled) {
-      showDialog("ExGarupa 模式关闭时不可使用 Timing Group。");
+      showDialog("未开启 ExGarupa 模式，无法使用时间组。");
       return;
     }
     setTimingGroups((previous) => {
@@ -722,7 +720,7 @@ function ChartEditorController() {
    */
   const addTimingGroup = useCallback((): ChartTimingGroupId | null => {
     if (!isExGarupaEnabled) {
-      showDialog("ExGarupa 模式关闭时不可使用 Timing Group。");
+      showDialog("未开启 ExGarupa 模式，无法使用时间组。");
       return null;
     }
     const id = nextTimingGroupId(Object.keys(timingGroupsRef.current));
@@ -732,12 +730,12 @@ function ChartEditorController() {
 
   const deleteTimingGroup = useCallback((groupId: ChartTimingGroupId) => {
     if (!isExGarupaEnabled) {
-      showDialog("ExGarupa 模式关闭时不可使用 Timing Group。");
+      showDialog("未开启 ExGarupa 模式，无法使用时间组。");
       return;
     }
     const normalized = normalizeObjectTimingGroup(groupId);
     if (normalized === GLOBAL_TIMING_GROUP_ID) {
-      showDialog(`${GLOBAL_TIMING_GROUP_DISPLAY_NAME} 不能删除。`);
+      showDialog(`全局时间组 ${GLOBAL_TIMING_GROUP_DISPLAY_NAME} 不可删除。`);
       return;
     }
     setTimingGroups((previous) => {
@@ -917,18 +915,11 @@ function ChartEditorController() {
   const [skinSelection, setSkinSelection] = useState<SkinSelection>(() => normalizeSkinSelection(DEFAULT_SKIN_SELECTION));
   // The saved selection while startup could not load it and shows the builtin default instead; settings keep it.
   const [unloadedSavedSkinSelection, setUnloadedSavedSkinSelection] = useState<SkinSelection | null>(null);
-  const [pendingSkinSelection, setPendingSkinSelection] = useState<SkinSelection>(() =>
+  // Only set (useEditorIoAndShortcuts); the old skin window that showed it was removed.
+  const [, setPendingSkinSelection] = useState<SkinSelection>(() =>
     normalizeSkinSelection(DEFAULT_SKIN_SELECTION),
   );
   const [bestdoriSkinCatalogOptions, setBestdoriSkinCatalogOptions] = useState<BestdoriSkinCatalogOptions | null>(null);
-  const [bestdoriCatalogStatus, setBestdoriCatalogStatus] = useState("尚未获取皮肤列表");
-  const formatTypeLabel = useCallback((kind: BestdoriCatalogKind | null, type: string): string => {
-    const normalized = type.trim();
-    if (normalized.length === 0) return "TYPE?";
-    return kind === null
-      ? normalized
-      : bestdoriSkinCatalogOptions?.labels[kind]?.[normalized] ?? normalized;
-  }, [bestdoriSkinCatalogOptions]);
   const [skinAssets, setSkinAssets] = useState<SkinAssets | null>(null);
   const [appliedSkinResources, setAppliedSkinResources] = useState<AppliedSkinResources | null>(null);
   const [isSkinApplying, setIsSkinApplying] = useState(false);
@@ -937,17 +928,7 @@ function ChartEditorController() {
     let cancelled = false;
     void (async () => {
       const cached = await resourceManager.loadCachedCatalog("bestdori");
-      if (cached.status === "rejected" || cancelled) {
-        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
-        return;
-      }
-      if (cached.value === null) {
-        setBestdoriCatalogStatus("尚未获取皮肤列表");
-        return;
-      }
-      setBestdoriCatalogStatus(cached.value.freshness === "offline-cached"
-        ? `本地皮肤列表（${cached.value.observedAt ?? "时间未知"}）`
-        : `皮肤列表已更新（${cached.value.observedAt ?? "刚刚"}）`);
+      if (cached.status === "rejected" || cancelled || cached.value === null) return;
       const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
       if (listed.status === "rejected" || cancelled) return;
       setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
@@ -959,29 +940,6 @@ function ChartEditorController() {
     };
   }, [resourceManager]);
 
-  useEffect(() => {
-    if (!isSkinSettingsOpen || bestdoriSkinCatalogOptions !== null) return;
-    let cancelled = false;
-    setBestdoriCatalogStatus("正在获取皮肤列表…");
-    void (async () => {
-      const refreshed = await resourceManager.prepareCatalog("bestdori");
-      if (refreshed.status === "rejected" || cancelled) {
-        if (!cancelled) setBestdoriCatalogStatus("无法连接 Bestdori，暂无皮肤列表");
-        return;
-      }
-      setBestdoriCatalogStatus(refreshed.value.freshness === "offline-cached"
-        ? `本地皮肤列表（${refreshed.value.observedAt ?? "时间未知"}）`
-        : `皮肤列表已更新（${refreshed.value.observedAt ?? "刚刚"}）`);
-      const listed = await resourceManager.listResources({ origin: "network", provider: "bestdori" });
-      if (listed.status === "rejected" || cancelled) return;
-      setBestdoriSkinCatalogOptions(buildBestdoriSkinCatalogOptionsFromDescriptors(
-        listed.value.filter((resource) => resource.origin === "network"),
-      ));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isSkinSettingsOpen, bestdoriSkinCatalogOptions, resourceManager]);
   const [spriteAspectRatios, setSpriteAspectRatios] = useState<Record<string, number>>({});
   const isSkinReady = skinAssets !== null;
 
@@ -2544,7 +2502,6 @@ function ChartEditorController() {
     handleJsonImport,
     handleBestdoriV2Import,
     openAppSettings,
-    openSkinSettings,
     handleCoverUpload,
     handleAudioUpload,
     handleMvUpload,
@@ -2608,7 +2565,6 @@ function ChartEditorController() {
     bestdoriV2ImportRef,
     sanitizeFileName,
     setIsAppSettingsOpen,
-    setIsSkinSettingsOpen,
     WINDOW_SIZE_PRESETS,
     LogicalSize,
     getCurrentWindow,
@@ -4148,7 +4104,7 @@ function ChartEditorController() {
         return;
       }
       if (!buffer) {
-        showDialog("音频解码失败，请重试播放。", "error");
+        showDialog("音频解码失败，请检查音频文件或重试。", "error");
         return;
       }
       const shouldStartAudio = safeSeconds < buffer.duration - 1e-3;
@@ -4159,7 +4115,7 @@ function ChartEditorController() {
         }
         const startedAt = startPlaybackBgmAt(buffer, played, safeSeconds, currentPlaybackSpeed);
         if (startedAt === null) {
-          showDialog("音频播放失败，请重试播放。", "error");
+          showDialog("音频播放失败，请重试。", "error");
           return;
         }
         safeSeconds = startedAt;
@@ -4476,7 +4432,7 @@ function ChartEditorController() {
   const requestSpRhythmRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "切换到“基础”模式将对当前谱面执行不可逆修改（方向滑键回退为 Flick，hidden 节点将被移除），并清空撤销与重做记录。是否继续应用？",
+        "切换到「基础」模式将不可逆地修改当前谱面（方向滑键转为普通滑键、移除隐藏节点），并清空撤销记录。是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4486,7 +4442,7 @@ function ChartEditorController() {
   const requestExGarupaRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭“ExGarupa”将对当前谱面执行不可逆修改（SV、非 Global Timing Group、无头/无尾 Slide 和扩展 Slide 节点将回退，超出 7 轨的音符移回轨道内，轨道数恢复为 7），并清空撤销与重做记录。是否继续应用？",
+        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4614,7 +4570,7 @@ function ChartEditorController() {
   const requestHabahiroRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭“HABAHIRO”将对当前谱面执行不可逆修改（多宽音符回退为单宽，并移除变轨位置），并清空撤销与重做记录。是否继续应用？",
+        "关闭「HABAHIRO」将不可逆地修改当前谱面（宽音符转为单宽、移除变轨事件），并清空撤销记录。是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4802,10 +4758,10 @@ function ChartEditorController() {
     let active = true;
     void (async () => {
       const se = await Promise.all(startupSeSources.map(decodePlaybackSeBuffer));
-      if (se.some(buffer => buffer === null)) throw new Error("编辑器音符音效解码失败。");
-      if (audioObjectUrl && !await decodePlaybackBgmBuffer(audioObjectUrl)) throw new Error("当前谱面 BGM 解码失败。");
+      if (se.some(buffer => buffer === null)) throw new Error("音符音效加载失败，请重试。");
+      if (audioObjectUrl && !await decodePlaybackBgmBuffer(audioObjectUrl)) throw new Error("歌曲音频加载失败，请重试。");
       if (active) setStartupAudio({ key: startupAudioKey, error: null });
-    })().catch(error => { if (active) setStartupAudio({ key: startupAudioKey, error: String(error) }); });
+    })().catch(error => { if (active) setStartupAudio({ key: startupAudioKey, error: error instanceof Error ? error.message : String(error) }); });
     return () => { active = false; };
   }, [startingApplication, settingsResourcesReady, isSkinApplying, appliedSkinResources, startupAudioKey, audioObjectUrl, decodePlaybackSeBuffer, decodePlaybackBgmBuffer]);
 
@@ -5517,8 +5473,8 @@ function ChartEditorController() {
     if (purposes.length === 0) return;
     appLog("warn", "editor.chart-media.unavailable", { unavailable: chartMediaLease.unavailable });
     const names = { cover: "封面", mv: "MV", illustBackground: "自定义背景" } as const;
-    showDialog(`工程的${purposes.map(purpose => names[purpose]).join("、")}文件无法读取，可能已丢失或损坏。\n`
-      + "确定：从工程中移除，之后可在歌曲信息中重新导入。关闭：暂时保留。", "warning", { onConfirm: () => {
+    showDialog(`工程中的${purposes.map(purpose => names[purpose]).join("、")}文件无法读取，可能已丢失或损坏。\n`
+      + "点「确定」移除（后续可在「编辑信息」中重新上传）；点「关闭」暂时保留。", "warning", { onConfirm: () => {
         setChartMediaResources(current => Object.freeze({ ...current,
           ...Object.fromEntries(purposes.map(purpose => [purpose, null])) }));
       } });
@@ -5526,7 +5482,7 @@ function ChartEditorController() {
   useStartupReadiness("editor", settingsResourcesReady && !isSkinApplying && isSkinReady
     && isCanvasResourceReady && startupMediaReady,
     settingsResourcesReady && !isSkinApplying ? chartMediaLease.error ?? canvasResourceError
-      ?? (!isSkinReady ? "当前编辑器皮肤未准备完成，请重试资源加载。" : null) : null);
+      ?? (!isSkinReady ? "当前皮肤尚未加载完成，请重试。" : null) : null);
 
   const {
     deleteTimelineEvent,
@@ -5766,16 +5722,16 @@ function ChartEditorController() {
   const openStaticRenderWindow = useCallback(async () => {
     appLog("info", "editor.window.request", { kind: "openStaticRenderWindow" });
     if (!isSkinReady || !isCanvasResourceReady) {
-      showDialog("资源未加载，请稍后再试。");
+      showDialog("皮肤资源尚未就绪，请稍后再试。");
       return;
     }
     const staticRenderPayload = buildStaticRenderPayload();
     if (!staticRenderPayload) {
-      showDialog("数据未完成，请稍后再试。");
+      showDialog("预览数据尚未就绪，请稍后再试。");
       return;
     }
     if (isLastBeatOrderedBpmNegative(metadata.bpm, bpmEvents)) {
-      showDialog("谱面不合法：\n末尾 BPM 不可为负数", "error");
+      showDialog("末尾 BPM 不能为负数。", "error");
       return;
     }
 
@@ -5797,7 +5753,7 @@ function ChartEditorController() {
     };
 
     try {
-      if (!isMobileRuntime()) releasePreparation = await holdAuxiliaryPreparation(requestId, message => { showDialog(`预览窗口显示失败：${message}`, "error"); void renderWindow?.close(); });
+      if (!isMobileRuntime()) releasePreparation = await holdAuxiliaryPreparation(requestId, message => { showDialog(`预览窗口打开失败：${message}`, "error"); void renderWindow?.close(); });
       readyUnlisten = await listen<{ requestId?: string; label?: string }>(
         STATIC_RENDER_WINDOW_READY_EVENT,
         async (event) => {
@@ -5819,7 +5775,7 @@ function ChartEditorController() {
             const message = error instanceof Error ? error.message : String(error);
             releasePreparation?.();
             void renderWindow?.close();
-            showDialog(`预览数据发送失败：\n${message}`, "error");
+            showDialog(`预览数据加载失败：\n${message}`, "error");
           }
         },
       );
@@ -5837,7 +5793,7 @@ function ChartEditorController() {
           payload: staticRenderPayload,
         });
         if (!wrotePayload) {
-          throw new Error("移动端预览数据写入失败。");
+          throw new Error("预览数据加载失败，请重试。");
         }
         window.location.hash = targetUrl.hash;
         // The mobile route reads its payload from storage and never announces readiness.
@@ -5847,7 +5803,7 @@ function ChartEditorController() {
 
       renderWindow = new WebviewWindow(windowLabel, {
         visible: false,
-        title: `${metadata.title} - preview`,
+        title: `${metadata.title} - 预览`,
         width: 1440,
         height: 900,
         minWidth: 980,
@@ -5860,10 +5816,11 @@ function ChartEditorController() {
       renderWindow.once("tauri://error", (event) => {
         releasePreparation?.();
         clearReadySubscription();
-        const message = event?.payload
-          ? JSON.stringify(event.payload)
-          : "未知错误";
-        showDialog(`预览创建失败：\n${message}`, "error");
+        const payload: unknown = event?.payload;
+        const message = typeof payload === "string" ? payload
+          : payload instanceof Error ? payload.message
+          : payload ? JSON.stringify(payload) : "未知错误";
+        showDialog(`预览窗口创建失败：\n${message}`, "error");
       });
       renderWindow.once("tauri://destroyed", () => {
         releasePreparation?.();
@@ -5877,14 +5834,14 @@ function ChartEditorController() {
         clearReadySubscription();
         releasePreparation?.();
         void renderWindow?.close();
-        showDialog("预览窗口握手超时，请重试。", "error");
+        showDialog("预览窗口响应超时，请重试。", "error");
       }, 15000);
     } catch (error) {
       clearReadySubscription();
       const message = error instanceof Error ? error.message : String(error);
       releasePreparation?.();
       void renderWindow?.close();
-      showDialog(`预览启动失败：\n${message}`, "error");
+      showDialog(`预览打开失败：\n${message}`, "error");
     }
   }, [
     bpmEvents,
@@ -5949,12 +5906,10 @@ function ChartEditorController() {
       exit("failed");
       abandon();
       const message = error instanceof Error ? error.message : String(error);
-      // A caller that owns the exit shows its own notice; the cause belongs in the log.
-      if (onExit) appLog("error", "simulator.window.launch-failed", { message });
-      else showDialog(`播放器窗口启动失败：\n${message}`, "error");
+      // The caller owns the exit and shows its own notice; the cause belongs in the log.
+      appLog("error", "simulator.window.launch-failed", { message });
       if (simulatorWindow !== null) void simulatorWindow.close().catch((closeError: unknown) => {
-        if (onExit) appLog("error", "simulator.window.close-failed", { message, closeError: String(closeError) });
-        else showDialog(`播放器窗口启动失败：\n${message}；关闭窗口失败：${String(closeError)}`, "error");
+        appLog("error", "simulator.window.close-failed", { message, closeError: String(closeError) });
       });
     };
     const publishDescriptor = async () => {
@@ -5987,8 +5942,7 @@ function ChartEditorController() {
           if (contextLost) {
             appLog("error", "simulator.window.graphics-context-lost", { boundary });
             showDialog(boundary, "error");
-          } else if (onExit) appLog("error", "simulator.window.launch-rejected", { capability, boundary });
-          else showDialog(`播放器未启动：\n${boundary}`, "error");
+          } else appLog("error", "simulator.window.launch-rejected", { capability, boundary });
         }
       });
       if (!isMobileRuntime()) {
@@ -6004,7 +5958,7 @@ function ChartEditorController() {
         // and transport preparation. Either readiness edge may arrive first.
         simulatorWindow = new WebviewWindow(requestId, {
           visible: false,
-          title: `${metadata.title} - playing`,
+          title: `${metadata.title} - 演出`,
           width, height, center: true, resizable: false,
           parent: getCurrentWebviewWindow(),
           url: targetUrl.toString(),
@@ -6160,7 +6114,6 @@ function ChartEditorController() {
         confirmOverlayDialog,
         cancelOverlayDialog,
         openAppSettings,
-        openSkinSettings,
         metadata,
         chartMediaSources: Object.freeze({
           cover: chartMediaLease.urls.cover ?? null,
@@ -6397,8 +6350,6 @@ function ChartEditorController() {
         isAppSettingsOpen,
         setIsAppSettingsOpen,
         appOptionSettings,
-        isSkinSettingsOpen,
-        setIsSkinSettingsOpen,
         windowPresetId,
         playbackWindowPresetId,
         playbackFps,
@@ -6412,12 +6363,6 @@ function ChartEditorController() {
         setPlaybackMvMode,
         setPlaybackMvAlphaPercent,
         setPlaybackAllPerfectStatusDisplayMode,
-        pendingSkinSelection,
-        setPendingSkinSelection,
-        normalizeSkinSelection,
-        bestdoriSkinCatalogOptions,
-        bestdoriCatalogStatus,
-        formatTypeLabel,
         skinAssets,
         applyWindowPresetById,
         applyAppOptionSettings,
@@ -6430,7 +6375,6 @@ function ChartEditorController() {
         setOfficialMusicSelection: (officialMusicSelection: EditorOptionSettings["officialMusicSelection"]) =>
           setAppOptionSettings(value => JSON.stringify(value.officialMusicSelection) === JSON.stringify(officialMusicSelection)
             ? value : { ...value, officialMusicSelection }),
-        applyBestdoriSkinSelection,
         downloadProgress,
         playbackRuntimeLineRef,
         playbackGuideHostRef,

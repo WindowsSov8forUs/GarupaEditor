@@ -63,18 +63,18 @@ export function buildSimulatorPreAdaptedConfig(
   route: SimulatorSkinRoute,
 ): SimulatorLaunchConfig {
   const live = createOriginalLiveSettings({ ...input, highFrequencyMode: input.fps === 120 });
-  if (live.status !== "ok") throw new Error("Simulator Live settings are outside the original domains.");
+  if (live.status !== "ok") throw new Error("游玩设置参数超出有效范围，请检查设置后重试。");
   // The resolver validates the settings against the original domains before resolving them.
   const skin = resolveOriginalSkinRecipe(input.skin, createSimulatorModeIdentity(input.sessionMode, input.inputMode),
     route.chartMode, route.backgroundMode);
   if (skin.status !== "ok") throw new Error(`${skin.capability}: ${skin.boundary}`);
-  const masterGain = exactUnitPercent(input.masterGainPercent, "Master gain");
+  const masterGain = exactUnitPercent(input.masterGainPercent, "主音量");
   const noteSize = exactFloat32(input.noteSize, "note size");
   const specificSpeed = exactFloat32(input.noteSpeed, "note speed");
-  if (noteSize < 10 || noteSize > 200) throw new Error("Simulator note size must be within [10,200] without clamping.");
-  if (!(specificSpeed > 0)) throw new Error("Simulator note speed must be positive.");
-  const bgmGain = exactUnitPercent(input.bgmGainPercent, "BGM gain");
-  const seGain = exactUnitPercent(input.seGainPercent, "SE gain");
+  if (noteSize < 10 || noteSize > 200) throw new Error("音符大小设置超出有效范围（10～200）。");
+  if (!(specificSpeed > 0)) throw new Error("音符流速必须大于 0。");
+  const bgmGain = exactUnitPercent(input.bgmGainPercent, "音乐音量");
+  const seGain = exactUnitPercent(input.seGainPercent, "音效音量");
   if (input.fps !== 60 && input.fps !== 120) throw new Error("Simulator FPS must be exactly 60 or 120.");
   if (typeof input.syncLine !== "boolean") throw new Error("Simulator SyncLine requires one explicit boolean.");
   if (typeof input.allPerfectStatusDisplayMode !== "boolean") {
@@ -126,7 +126,7 @@ function exactFloat32(value: number, label: string): number {
 
 function exactUnitPercent(value: number, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
-    throw new Error(`${label} percent must be within [0,100] without clamping.`);
+    throw new Error(`${label}设置超出有效范围（0～100）。`);
   }
   return Math.fround(value / 100);
 }

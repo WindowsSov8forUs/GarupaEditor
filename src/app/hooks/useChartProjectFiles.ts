@@ -22,7 +22,7 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     busyRef.current = true; setBusy(true);
     const finish = startOperation(`project.${kind}`, { projectId: draft.projectId });
     try { await action(); finish(); }
-    catch (error) { finish(error); showDialog(`项目${kind === "open" ? "打开" : "保存"}失败：\n${userFacingErrorMessage(error)}`, "error"); }
+    catch (error) { finish(error); showDialog(`工程${kind === "open" ? "打开" : "保存"}失败：\n${userFacingErrorMessage(error)}`, "error"); }
     finally { busyRef.current = false; setBusy(false); }
   };
   const save = () => run("save", async () => {
@@ -33,10 +33,10 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
       // The application writes the archive from its resource store; media bytes never enter the page.
       const path = await exportProjectArchiveNatively(manager, project, fileName, (command, args) => invoke<string | null>(command, args));
       if (path === null) return;
-      if (!isMobileRuntime()) { showDialog(`项目已保存到 ${path.replace(/\\/g, "/")}`); return; }
+      if (!isMobileRuntime()) { showDialog(`工程已保存到 ${path.replace(/\\/g, "/")}`); return; }
       // The system "save as": octet-stream, so that it keeps .gcp rather than adding .zip.
       const name = await saveStagedFileToDevice(path, fileName, "application/octet-stream");
-      if (name !== null) showDialog(`项目已保存为 ${name}`);
+      if (name !== null) showDialog(`工程已保存为 ${name}`);
     } else {
       const bytes = await exportProjectArchive(manager, project);
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
@@ -62,10 +62,10 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     afterOpen.current = undefined; afterCancel.current = undefined;
     const before = latest.current;
     void run("open", async () => {
-      if (!/\.gcp$/i.test(file.name)) throw new Error("请选择 .gcp 项目文件。");
+      if (!/\.gcp$/i.test(file.name)) throw new Error("请选择 .gcp 格式的工程文件。");
       const { importProjectArchive } = await import("../../project/projectArchive");
       const project = await importProjectArchive(manager, new Uint8Array(await file.arrayBuffer()));
-      if (latest.current !== before) throw new Error("读取期间当前谱面发生了修改，已保留当前内容，请重新打开项目。");
+      if (latest.current !== before) throw new Error("读取期间当前谱面已改动，为避免覆盖已取消打开，请重试。");
       restore(project); onLoaded?.();
     });
   };

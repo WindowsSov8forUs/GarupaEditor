@@ -109,7 +109,7 @@ export function useCanvasRenderResources(params: {
   return {
     getImage,
     isReady,
-    error: allUrls.some(url => failedUrls.has(url)) ? "编辑器音符图片解码失败。" : null,
+    error: allUrls.some(url => failedUrls.has(url)) ? "音符贴图加载失败，请重试。" : null,
     version,
   };
 }

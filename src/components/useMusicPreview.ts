@@ -84,7 +84,7 @@ export function useMusicPreview(request: MusicPreviewRequest | null, volume: num
       appLog("warn", "music.preview-failed", { key: wanted.key, error });
       if (!reported.current.has(wanted.key)) {
         reported.current.add(wanted.key);
-        report.current(`试听加载失败：${error instanceof Error ? error.message : String(error)}`);
+        report.current("试听加载失败，请稍后重试。");
       }
     };
     let pending: Voice | null = null;

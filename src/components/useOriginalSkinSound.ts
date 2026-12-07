@@ -49,7 +49,7 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       const tap = await resolve("perfect"), flick = await resolve("flick");
       if (active) setSounds({ resource, tap, flick });
     })().catch(error => {
-      release(); if (active) report.current?.(String(error), isNetworkUnreachable(error));
+      release(); if (active) report.current?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
     }).finally(() => { finished = true; if (!active) release(); });
     return () => {
       active = false;
@@ -70,7 +70,7 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       audio.addEventListener("ended", () => oneShots.current.delete(audio), { once: true });
     }
     audio.volume = gain;
-    void audio.play().catch(error => { oneShots.current.delete(audio); report.current?.(String(error)); });
+    void audio.play().catch(error => { oneShots.current.delete(audio); report.current?.(error instanceof Error ? error.message : String(error)); });
   }, [sounds, resource, gain, mode]);
   return { ready: sounds?.resource === resource, play, stop };
 }

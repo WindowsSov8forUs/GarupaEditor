@@ -1410,7 +1410,7 @@ async fn export_chart_project(
     resource_manager::blocking(move || {
         #[cfg(not(mobile))]
         let path = {
-            let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor Project", &["gcp"])
+            let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor 工程文件", &["gcp"])
                 .set_file_name(&file_name).save_file() else { return Ok(None); };
             ensure_extension(path, "gcp")
         };

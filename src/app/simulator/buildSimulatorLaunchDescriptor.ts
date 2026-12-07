@@ -62,13 +62,13 @@ export async function buildSimulatorLaunchDescriptor(
 ): Promise<PreparedSimulatorLaunchDescriptor> {
   const media = projectDraft(input.project).mediaRefs;
   const metadata = input.project.metadata;
-  if (media.bgm === null) throw new Error("Simulator requires one selected BGM resource.");
-  const title = strictText(metadata.title, "song title");
-  const bandName = strictText(metadata.artist, "artist/band name");
-  const level = strictPositiveInteger(metadata.difficultyLevel, "difficulty level");
-  const mvDelay = strictInt32(metadata.mvOffsetMs, "MV delay");
-  const width = strictPositiveInteger(input.requestedWindowWidth, "window width");
-  const height = strictPositiveInteger(input.requestedWindowHeight, "window height");
+  if (media.bgm === null) throw new Error("请先在「编辑信息」中导入歌曲音频后再开始演出。");
+  const title = strictText(metadata.title, "歌曲名");
+  const bandName = strictText(metadata.artist, "艺术家");
+  const level = strictPositiveInteger(metadata.difficultyLevel, "谱面等级");
+  const mvDelay = strictInt32(metadata.mvOffsetMs, "MV 延迟");
+  const width = strictPositiveInteger(input.requestedWindowWidth, "窗口宽度");
+  const height = strictPositiveInteger(input.requestedWindowHeight, "窗口高度");
   const chart = buildSimulatorGarupaChart(JSON.stringify(projectGarupaChart(input.project)), input.mirror);
   let config: SimulatorLaunchConfig = buildSimulatorPreAdaptedConfig({
     sessionMode: input.sessionMode, inputMode: input.inputMode,
@@ -104,7 +104,7 @@ export async function buildSimulatorLaunchDescriptor(
   const stage = simulatorResourceRef(input.sessionMode === "rehearsal"
     ? "ingameskin/bgskin/skinpractice" : "ingameskin/bgskin/skin00");
   if (input.mvEnabled && media.mv === null) {
-    throw new Error("Simulator MV mode requires one explicit video resource.");
+    throw new Error("当前工程没有可用的 MV，请关闭 MV 开关或先上传 MV。");
   }
   const mvResourceLeadIn = input.mvEnabled ? await bestdoriMovieLeadInMilliseconds(input.manager, media.mv!, mvDelay) : 0;
   const mediaBindings: Record<string, ResourceRef> = {
@@ -186,23 +186,23 @@ export function createSimulatorLaunchRequestId(): string {
 
 function strictText(value: unknown, label: string): string {
   if (typeof value !== "string" || value.trim() !== value || value.length === 0) {
-    throw new Error(`Simulator ${label} requires one non-empty text without trim repair.`);
+    throw new Error(`请先在「编辑信息」中填写有效的${label}（首尾不能留空）。`);
   }
   return value;
 }
 
 function strictPositiveInteger(value: unknown, label: string): number {
   const text = typeof value === "string" ? value : String(value);
-  if (!/^[1-9][0-9]*$/.test(text)) throw new Error(`Simulator ${label} must be a positive integer.`);
+  if (!/^[1-9][0-9]*$/.test(text)) throw new Error(`${label}必须为正整数。`);
   const numeric = Number(text);
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw new Error(`Simulator ${label} exceeds the safe integer domain.`);
+  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw new Error("谱面等级或分辨率数值超出允许范围。");
   return numeric;
 }
 
 function strictInt32(value: unknown, label: string): number {
   const numeric = Number(value);
   if (!Number.isInteger(numeric) || numeric < -2147483648 || numeric > 2147483647) {
-    throw new Error(`Simulator ${label} must be a signed Int32 without clamping.`);
+    throw new Error(`${label}必须是有效整数。`);
   }
   return numeric;
 }

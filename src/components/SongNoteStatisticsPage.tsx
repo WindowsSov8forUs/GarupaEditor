@@ -105,7 +105,7 @@ function NoteThumbnail({ resources, index, label, onError }: {
       });
       context.restore();
       if (active) setPainted(resources);
-    }).catch(error => { if (active) setFailure(error); if (active) onError(`音符缩略图加载失败：${String(error)}`); });
+    }).catch(error => { if (active) setFailure(error); if (active) onError(`音符缩略图加载失败：${error instanceof Error ? error.message : String(error)}`); });
     return () => { active = false; };
   }, [resources, index, onError]);
   return <canvas ref={canvas} width={Math.round(thumbnail.width * 5)} height={Math.round(thumbnail.height * 5)} role="img" aria-label={label}

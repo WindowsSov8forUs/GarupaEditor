@@ -56,8 +56,8 @@ class AppErrorBoundary extends Component<{ children: ReactNode; onError?: (error
               width: "100%",
             }}
           >
-            <h2 style={{ marginTop: 0 }}>界面渲染发生异常</h2>
-            <p style={{ marginBottom: "12px" }}>请把下面错误内容发给开发者：</p>
+            <h2 style={{ marginTop: 0 }}>界面渲染异常</h2>
+            <p style={{ marginBottom: "12px" }}>如问题持续出现，请将下方错误信息反馈给开发者：</p>
             <pre
               style={{
                 margin: 0,

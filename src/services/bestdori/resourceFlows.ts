@@ -4,6 +4,7 @@ import {
 } from "../../chart";
 import type { ChartMetadata } from "../../chartCore";
 import { normalizeSourcePng } from "../../resources/normalizeImagePng";
+import { appLog } from "../../logging/applicationLogger";
 import {
   SONOLUS_TEST_SERVER_ROOT,
   bestdoriCheckSession,
@@ -135,7 +136,8 @@ export async function uploadBestdoriFileFlow(
         reused: true,
       };
     }
-    throw new Error(`bestdori upload prepare failed: ${normalizeBestdoriUploadCode(prepareResult.code) ?? "unknown error"}`);
+    appLog("warn", "bestdori.upload.prepare-failed", { code: normalizeBestdoriUploadCode(prepareResult.code) ?? "unknown error" });
+    throw new Error("Bestdori 拒绝了文件上传请求，请稍后重试。");
   }
 
   const uploadResult = await uploadBestdoriFile(fileName, fileData, {
@@ -143,7 +145,8 @@ export async function uploadBestdoriFileFlow(
     mimeType: params.mimeType,
   });
   if (!uploadResult.result) {
-    throw new Error(`bestdori upload file failed: ${normalizeBestdoriUploadCode(uploadResult.code) ?? "unknown error"}`);
+    appLog("warn", "bestdori.upload.file-failed", { code: normalizeBestdoriUploadCode(uploadResult.code) ?? "unknown error" });
+    throw new Error("上传音频或封面到 Bestdori 失败，请重试。");
   }
 
   const uploadedHash = normalizeBestdoriUploadHash(uploadResult.hash);
@@ -153,7 +156,7 @@ export async function uploadBestdoriFileFlow(
   for (let check = 0; check < maxStatusChecks; check += 1) {
     const statusResult = await fetchBestdoriFileUploadStatus(uploadedHash);
     if (statusResult.result && statusResult.status === "not_found") {
-      throw new Error("bestdori upload status failed: not_found");
+      throw new Error("Bestdori 未找到刚上传的文件，请重试。");
     }
     if (statusResult.result && statusResult.status === "available") {
       return {
@@ -166,7 +169,8 @@ export async function uploadBestdoriFileFlow(
       await sleep(statusCheckIntervalMs);
     }
   }
-  throw new Error(`bestdori upload timeout after ${maxStatusChecks} status checks`);
+  appLog("warn", "bestdori.upload.status-timeout", { hash: uploadedHash, statusChecks: maxStatusChecks });
+  throw new Error("Bestdori 处理上传文件超时，请稍后重试。");
 }
 
 const BESTDORI_POST_URL_ROOT = "https://bestdori.com/community/charts";
@@ -256,8 +260,11 @@ export async function publishBestdoriCommunityChartFlow(
   params.onStage?.("checking-login");
   const session = await bestdoriCheckSession();
   if (session.status === "expired") throw new Error(BESTDORI_SESSION_EXPIRED_MESSAGE);
-  if (session.status === "signed-out") throw new Error("bestdori account is not logged in");
-  if (session.status === "unverified") throw new Error(`无法确认 Bestdori 登录状态：${session.error}`);
+  if (session.status === "signed-out") throw new Error("请先登录 Bestdori 账号后再上传。");
+  if (session.status === "unverified") {
+    appLog("warn", "bestdori.publish.session-unverified", { error: session.error });
+    throw new Error("无法验证 Bestdori 登录状态，请检查网络后重试。");
+  }
 
   const metadata = params.metadata;
   const diff = BESTDORI_DIFFICULTY_TO_DIFF[metadata.difficulty] ?? 0;
@@ -275,10 +282,10 @@ export async function publishBestdoriCommunityChartFlow(
 
   const titleFileStem = sanitizeFileNameSegment(title ?? "chart") || "chart";
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("社区谱面上传需要歌曲音频，请先在谱面信息中上传音频。");
+    throw new Error("上传前请先在「编辑信息」中设置音频。");
   }
   if (!(params.coverFileBytes instanceof Uint8Array) || params.coverFileBytes.byteLength === 0) {
-    throw new Error("社区谱面上传需要歌曲封面，请先在谱面信息中上传封面。");
+    throw new Error("上传前请先在「编辑信息」中设置封面。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("uploading-audio");
@@ -324,23 +331,21 @@ export async function publishBestdoriCommunityChartFlow(
     categoryName: "SELF_POST" as const,
     categoryId: "chart" as const,
   };
-  const requestPayload = buildBestdoriCommunityChartPostPayload(postInput);
-  const requestPayloadText = JSON.stringify(requestPayload, null, 2);
+  // Built here too, so a malformed post fails with its own message before anything is sent.
+  buildBestdoriCommunityChartPostPayload(postInput);
 
   params.onStage?.("posting");
   let response;
   try {
     response = await createBestdoriCommunityChartPost(postInput);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`bestdori post request failed: ${message}\npayload:\n${requestPayloadText}`);
+    appLog("error", "bestdori.publish.post-failed", { error });
+    throw new Error("发布到 Bestdori 失败，请检查网络或稍后重试。");
   }
 
   if (!response.result) {
-    throw new Error(
-      `bestdori post failed: ${normalizeBestdoriUploadCode(response.code) ?? "unknown error"}\n`
-      + `payload:\n${requestPayloadText}`,
-    );
+    appLog("warn", "bestdori.publish.post-rejected", { code: normalizeBestdoriUploadCode(response.code) ?? "unknown error" });
+    throw new Error("Bestdori 拒绝了本次发布，请检查内容后重试。");
   }
 
   const postId = response.id;
@@ -453,7 +458,7 @@ export async function uploadSonolusLevelFlow(
 
   const title = trimNonEmptyStringOrNull(metadata.title) ?? "GarupaEditor Chart";
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("sonolus upload requires audio resource bytes");
+    throw new Error("上传前请先在「编辑信息」中设置音频。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("uploading");
@@ -493,10 +498,10 @@ export async function uploadNotGarupaLevelFlow(
   const author = trimNonEmptyStringOrNull(params.author);
   if (author === null) throw new Error(NOTGARUPA_AUTHOR_REQUIRED);
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("上传至 NotGarupa 服务器需要歌曲音频资源。");
+    throw new Error("上传前请先在「编辑信息」中设置音频。");
   }
   if (!(params.coverFileBytes instanceof Uint8Array) || params.coverFileBytes.byteLength === 0) {
-    throw new Error("上传至 NotGarupa 服务器需要歌曲封面资源。");
+    throw new Error("上传前请先在「编辑信息」中设置封面。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("resolving-cover");

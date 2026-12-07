@@ -4,7 +4,7 @@ import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSetti
 import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
 import { captureChartProject } from "../../project/projectResources";
-import { loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { appLog, loggedInvoke as invoke } from "../../logging/applicationLogger";
 import { useEffect, useRef, useState } from "react";
 import {
   GLOBAL_TIMING_GROUP_ID,
@@ -564,11 +564,11 @@ export function useEditorSessionCache(params: any) {
         if (restoredChart) {
           clearSelection();
           const ignoredMessages = [
-            ignoredBaseBpmCount > 0 ? `忽略 ${ignoredBaseBpmCount} 条非法基础 BPM（需 > 0）` : "",
-            ignoredEventZeroCount > 0 ? `忽略 ${ignoredEventZeroCount} 条 BPM=0 事件` : "",
+            ignoredBaseBpmCount > 0 ? `基础 BPM ${ignoredBaseBpmCount} 处` : "",
+            ignoredEventZeroCount > 0 ? `BPM=0 事件 ${ignoredEventZeroCount} 条` : "",
           ].filter((message) => message.length > 0);
           if (ignoredMessages.length > 0) {
-            showDialog(`已恢复上次的编辑内容，并${ignoredMessages.join("，")}。`);
+            showDialog(`已恢复上次的编辑内容，并自动清理了异常 BPM（${ignoredMessages.join("、")}）。`);
           }
         }
       } catch (error) {
@@ -632,13 +632,13 @@ export function useEditorSessionCache(params: any) {
             legacyMediaFinalizedRef.current = true;
             migratedLegacyMediaRefsRef.current = Object.freeze([]);
             if (!finalized.value.completed) {
-              showDialog(`旧媒体迁移有 ${finalized.value.blockedCount} 项无法安全归档，已保留原记录。`);
+              showDialog(`有 ${finalized.value.blockedCount} 项旧版媒体未能自动迁移，原文件已保留。`);
             }
           }
           lastSavedChartFingerprintRef.current = fingerprint;
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          showDialog(`谱面缓存保存失败：${message}`, "error");
+          appLog("error", "editor.autosave.chart-failed", { error });
+          showDialog("自动保存失败，请检查存储空间后重试。", "error");
         }
       });
     }, SESSION_AUTOSAVE_DELAY_MS);
@@ -712,8 +712,8 @@ export function useEditorSessionCache(params: any) {
           await saveEditorSettingsCache(settingsJson);
           lastSavedSettingsFingerprintRef.current = fingerprint;
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          showDialog(`设置缓存保存失败：${message}`, "error");
+          appLog("error", "editor.autosave.settings-failed", { error });
+          showDialog("设置保存失败，请检查存储空间后重试。", "error");
         }
       })();
     }, SESSION_AUTOSAVE_DELAY_MS);

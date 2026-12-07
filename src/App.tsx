@@ -66,7 +66,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
     if (this.state.hasError) {
       return (
         <StartupResourceDialog title="界面渲染异常"
-          error={this.state.message || "未知错误"} warnings={[]}
+          error={this.state.message || "未知错误"}
           onRetry={this.handleRecover} />
       );
     }

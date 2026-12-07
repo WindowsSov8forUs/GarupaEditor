@@ -67,7 +67,7 @@ pub async fn notgarupa_upload_level(
     let Some(session) = crate::get_bestdori_cookie_header(&auth_state)?.filter(|session| !session.trim().is_empty()) else {
         return Ok(NotGarupaUploadResponse {
             status: 401,
-            body: Some(serde_json::json!({ "error": "上传需要登录 Bestdori 账号。", "code": "login_required" })),
+            body: Some(serde_json::json!({ "error": "请先登录 Bestdori 账号后再上传。", "code": "login_required" })),
             retry_after: None,
         });
     };
