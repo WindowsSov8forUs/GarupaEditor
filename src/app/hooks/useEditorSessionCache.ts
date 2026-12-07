@@ -5,6 +5,7 @@ import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
 import { captureChartProject } from "../../project/projectResources";
 import { appLog, loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { UserFacingError, userFacingReason } from "../../services/userFacingError";
 import { useEffect, useRef, useState } from "react";
 import {
   GLOBAL_TIMING_GROUP_ID,
@@ -342,7 +343,7 @@ export function useEditorSessionCache(params: any) {
             restoreProject(restored);
             restoredChart = true;
           } else {
-            if (parsedUnknown.schemaVersion !== 1) throw new Error("不支持的旧谱面缓存版本");
+            if (parsedUnknown.schemaVersion !== 1) throw new UserFacingError("不支持的旧谱面缓存版本");
           const snapshot = parsedUnknown as Partial<ChartSnapshotV1>;
           const nextSettings = normalizeSettings(
             isRecord(snapshot.settings) ? (snapshot.settings as Partial<ChartSettings>) : {},
@@ -437,7 +438,7 @@ export function useEditorSessionCache(params: any) {
           });
           const sortedNormalizedBpmEvents = sortBpmEvents(normalizedBpmEvents);
           if (isLastBeatOrderedBpmNegative(nextMetadata.bpm, sortedNormalizedBpmEvents)) {
-            throw new Error("会话缓存末尾 BPM 为负数，已阻止恢复。");
+            throw new UserFacingError("缓存中的谱面末尾 BPM 为负数");
           }
 
           const rawSvEvents = Array.isArray(snapshot.svEvents) ? snapshot.svEvents : [];
@@ -572,10 +573,11 @@ export function useEditorSessionCache(params: any) {
           }
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const reason = userFacingReason(error);
+        if (reason === null) appLog("error", "session.restore-failed", { error });
         blockedRestoreProjectIdRef.current = project.projectId;
-        if (!cancelled) setStartupRestoreError(`会话缓存恢复失败：${message}`);
-        showDialog(`会话缓存恢复失败：\n${message}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
+        if (!cancelled) setStartupRestoreError(reason === null ? "会话缓存恢复失败。" : `会话缓存恢复失败：${reason}。`);
+        showDialog(`会话缓存恢复失败${reason === null ? "" : `：\n${reason}`}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
       } finally {
         if (!cancelled) {
           await applyBestdoriSkinSelection(initialSkinSelection);

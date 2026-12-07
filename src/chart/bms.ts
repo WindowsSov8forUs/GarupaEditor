@@ -18,6 +18,7 @@ import type {
 import { GARUPA_HEADER_HABAHIRO, GARUPA_SYSTEM_LANE_CHANGE } from "./garupa";
 import { originalIntroSort } from "./originalIntroSort";
 import { appLog } from "../logging/applicationLogger";
+import { UserFacingError } from "../services/userFacingError";
 
 const UNITS_PER_BAR = 192; // NoteManager.MUSIC_BAR_DIVISION_COUNT
 const UNITS_PER_BEAT = 48;
@@ -25,7 +26,7 @@ const SAMPLES = 200;
 const QUANTUM = UNITS_PER_BAR >> 6; // 3
 const f32 = Math.fround;
 
-export class BmsConversionError extends Error {}
+export class BmsConversionError extends UserFacingError {}
 
 // ---------------------------------------------------------------- header
 

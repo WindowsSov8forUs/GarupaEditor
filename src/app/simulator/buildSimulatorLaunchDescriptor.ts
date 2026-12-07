@@ -5,6 +5,7 @@ import { simulatorResourceRef, simulatorResourceSlot } from "./simulatorResource
 import { projectGarupaChart } from "../../project/projectChartAdapter";
 import type { SimulatorOriginalSkinSettings } from "../../simulator/public/contracts";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
+import { UserFacingError } from "../../services/userFacingError";
 import {
   createResourceRef,
   type ResourceConsumerLease,
@@ -62,7 +63,7 @@ export async function buildSimulatorLaunchDescriptor(
 ): Promise<PreparedSimulatorLaunchDescriptor> {
   const media = projectDraft(input.project).mediaRefs;
   const metadata = input.project.metadata;
-  if (media.bgm === null) throw new Error("请先在「编辑信息」中导入歌曲音频后再开始演出。");
+  if (media.bgm === null) throw new UserFacingError("请先在「编辑信息」中导入歌曲音频后再开始演出。");
   const title = strictText(metadata.title, "歌曲名");
   const bandName = strictText(metadata.artist, "艺术家");
   const level = strictPositiveInteger(metadata.difficultyLevel, "谱面等级");
@@ -104,7 +105,7 @@ export async function buildSimulatorLaunchDescriptor(
   const stage = simulatorResourceRef(input.sessionMode === "rehearsal"
     ? "ingameskin/bgskin/skinpractice" : "ingameskin/bgskin/skin00");
   if (input.mvEnabled && media.mv === null) {
-    throw new Error("当前工程没有可用的 MV，请关闭 MV 开关或先上传 MV。");
+    throw new UserFacingError("当前工程没有可用的 MV，请关闭 MV 开关或先上传 MV。");
   }
   const mvResourceLeadIn = input.mvEnabled ? await bestdoriMovieLeadInMilliseconds(input.manager, media.mv!, mvDelay) : 0;
   const mediaBindings: Record<string, ResourceRef> = {
@@ -186,23 +187,23 @@ export function createSimulatorLaunchRequestId(): string {
 
 function strictText(value: unknown, label: string): string {
   if (typeof value !== "string" || value.trim() !== value || value.length === 0) {
-    throw new Error(`请先在「编辑信息」中填写有效的${label}（首尾不能留空）。`);
+    throw new UserFacingError(`请先在「编辑信息」中填写有效的${label}（首尾不能留空）。`);
   }
   return value;
 }
 
 function strictPositiveInteger(value: unknown, label: string): number {
   const text = typeof value === "string" ? value : String(value);
-  if (!/^[1-9][0-9]*$/.test(text)) throw new Error(`${label}必须为正整数。`);
+  if (!/^[1-9][0-9]*$/.test(text)) throw new UserFacingError(`${label}必须为正整数。`);
   const numeric = Number(text);
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw new Error("谱面等级或分辨率数值超出允许范围。");
+  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw new UserFacingError("谱面等级或分辨率数值超出允许范围。");
   return numeric;
 }
 
 function strictInt32(value: unknown, label: string): number {
   const numeric = Number(value);
   if (!Number.isInteger(numeric) || numeric < -2147483648 || numeric > 2147483647) {
-    throw new Error(`${label}必须是有效整数。`);
+    throw new UserFacingError(`${label}必须是有效整数。`);
   }
   return numeric;
 }

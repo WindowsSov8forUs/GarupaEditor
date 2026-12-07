@@ -1,4 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 import { fetchBestdoriCommunityPostDetails, isBestdoriChartPost, searchBestdoriCommunityCharts,
   type BestdoriPostInfo } from "../services/bestdori/api";
 import type { MusicSelectionEntry } from "./musicSelectionData";
@@ -91,7 +93,10 @@ export class BestdoriMusicSearch {
       this.publish({ entries: this.cached.filter(entry => matchesBestdoriMusic(entry, this.filter)),
         offset: page.nextOffset, hasMore: page.hasMore });
     } catch (error) {
-      if (generation === this.generation) this.publish({ error: String(error), unreachable: isNetworkUnreachable(error) });
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "music-selection.bestdori-search-failed", { error });
+      if (generation === this.generation) this.publish({ error: reason ?? "无法读取 Bestdori 社区的谱面列表，请稍后重试。",
+        unreachable: isNetworkUnreachable(error) });
     } finally {
       if (generation === this.generation) this.publish({ loading: false });
     }

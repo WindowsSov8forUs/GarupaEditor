@@ -14,6 +14,8 @@ import type { OriginalSettingsDraft } from "./originalSettingsPage";
 import { useOriginalSkinSound } from "./useOriginalSkinSound";
 import { OriginalRhythmAdjust, rhythmAdjustRound } from "./originalRhythmAdjust";
 import { SerializedDialogMotion } from "./SerializedDialogMotion";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 
 type Step = "ready" | "sampling" | "done";
 const names = { ready: "rhythmadjustreadydialog", sampling: "rhythmadjustdialog", done: "rhythmadjustdonedialog" };
@@ -31,6 +33,12 @@ const models = Object.fromEntries(Object.entries(names).map(([step, name]) => {
   })];
 })) as Record<Step, OriginalPrefabModel>;
 type Resources = { context: AudioContext; cues: AudioBuffer[]; particles: OriginalPreviewParticlePack };
+/** The reason shown for a failure: the error's own text when written for users, otherwise `fallback` (the error logged). */
+function shownReason(error: unknown, fallback: string, event: string): string {
+  const reason = userFacingReason(error);
+  if (reason === null) appLog("error", event, { error });
+  return reason ?? fallback;
+}
 
 /** LiveCoreSettingsJudgement -> Ready -> sampling -> Done, with original callback ownership. */
 export function OriginalRhythmAdjustDialog({ draft, onDecide, onClose, onError }: {
@@ -76,7 +84,7 @@ export function OriginalRhythmAdjustDialog({ draft, onDecide, onClose, onError }
       }
       const particles = await prepareRhythmAdjustParticles(lease);
       if (active) setResources({ context, cues, particles });
-    })().catch(error => { if (active) { live.current.onError(String(error)); live.current.onClose(); } })
+    })().catch(error => { if (active) { live.current.onError(shownReason(error, "节奏调整资源读取失败。", "settings.rhythm-adjust.load-failed")); live.current.onClose(); } })
       .finally(() => { settled = true; if (!active) release(); });
     return () => { active = false; if (settled) release(); void context.close(); };
   }, [manager]);
@@ -116,7 +124,7 @@ export function OriginalRhythmAdjustDialog({ draft, onDecide, onClose, onError }
     };
     const currentClock = new OriginalRhythmAdjust(); clock.current = currentClock;
     const labelTimes = [-1, -1, -1, -1];
-    const fail = (error: unknown) => { if (active) { live.current.onError(String(error)); live.current.onClose(); } };
+    const fail = (error: unknown) => { if (active) { live.current.onError(shownReason(error, "节奏调整无法运行。", "settings.rhythm-adjust.run-failed")); live.current.onClose(); } };
     void (async () => {
       renderer = await autoDetectRenderer({ canvas, width: getUiViewport().width, height: getUiViewport().height, backgroundAlpha: 0, resolution: devicePixelRatio, autoDensity: true, preference: "webgl" });
       if (!active) { renderer.destroy(); renderer = null; return; }
@@ -191,7 +199,7 @@ export function OriginalRhythmAdjustDialog({ draft, onDecide, onClose, onError }
       const closeFrame = (now: number) => {
         if (!target.isConnected || now >= end || !particles || !renderer) { dispose(); return; }
         try { paint(previous === null ? 0 : (now - previous) / 1000); previous = now; requestAnimationFrame(closeFrame); }
-        catch (error) { dispose(); live.current.onError(String(error)); }
+        catch (error) { dispose(); live.current.onError(shownReason(error, "节奏调整无法运行。", "settings.rhythm-adjust.run-failed")); }
       };
       requestAnimationFrame(closeFrame);
     };

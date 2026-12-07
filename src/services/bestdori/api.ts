@@ -3,7 +3,7 @@ import { isPlainRecord as isRecord } from "../../isRecord";
 import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
-import { userFacingErrorMessage } from "../downloadError";
+import { UserFacingError, wrappedFailure } from "../userFacingError";
 import { downloadBytes } from "../download";
 import { appLog } from "../../logging/applicationLogger";
 import {
@@ -210,16 +210,16 @@ export function normalizeBestdoriAssetServer(value: string | null | undefined): 
 }
 
 /** An error answer from a host in the browser build, as the user reads it; the request's label goes to the log. */
-function httpStatusError(label: string, status: number, hostScope: RequestHostScope = "bestdori"): Error {
+function httpStatusError(label: string, status: number, hostScope: RequestHostScope = "bestdori"): UserFacingError {
   appLog("warn", "bestdori.http-status", { label, status, hostScope });
-  return new Error(hostScope === "sonolus" ? `无法连接测试服（HTTP ${status}），请稍后重试。`
+  return new UserFacingError(hostScope === "sonolus" ? `无法连接测试服（HTTP ${status}），请稍后重试。`
     : hostScope === "community-media" ? `无法下载试听音频（HTTP ${status}），请稍后重试。`
     : `无法连接 Bestdori（HTTP ${status}），请稍后重试。`);
 }
 
 function ensureBestdoriBackendAvailable(): void {
   if (!isTauriRuntimeEnvironment()) {
-    throw new Error("网页版暂不支持 Bestdori 账号功能，请使用桌面版。");
+    throw new UserFacingError("网页版暂不支持 Bestdori 账号功能，请使用桌面版。");
   }
 }
 
@@ -982,7 +982,7 @@ export async function uploadSonolusLevel(params: SonolusUploadLevelParams): Prom
   const bgmFileName = normalizeBestdoriUploadFileName(params.bgmFileName);
   const bgmFileBytes = normalizeBestdoriFileBytes(params.bgmFileBytes);
   if (bgmFileBytes.length <= 0) {
-    throw new Error("歌曲音频文件为空，请重新上传音频。");
+    throw new UserFacingError("歌曲音频文件为空，请重新上传音频。");
   }
   const fields: Record<string, string> = {
     title,
@@ -1043,7 +1043,7 @@ interface NotGarupaUploadResponse {
  */
 export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): Promise<string> {
   if (!isTauriRuntimeEnvironment()) {
-    throw new Error("网页版暂不支持上传到 NotGarupa，请使用桌面版。");
+    throw new UserFacingError("网页版暂不支持上传到 NotGarupa，请使用桌面版。");
   }
   const title = normalizeSonolusUploadTitle(params.title);
   const chart = normalizeSonolusUploadChart(params.chart);
@@ -1082,7 +1082,7 @@ export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): 
   // The server found the Bestdori login expired: check it here too, which clears it and tells
   // the account UI, as any expired login does.
   if (failure?.code === "login_expired") void bestdoriCheckSession().catch(() => {});
-  throw new Error(describeNotGarupaUploadFailure(response.status, failure, response.retryAfter));
+  throw new UserFacingError(describeNotGarupaUploadFailure(response.status, failure, response.retryAfter));
 }
 
 /**
@@ -1126,7 +1126,7 @@ export async function fetchBestdoriOfficialBms(
   const bucket = Math.ceil(normalizedChartId / 10) * 10;
   const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/musicscore/musicscore${bucket}_rip/${encodeURIComponent(bgmFile)}_${normalizedDifficulty}.txt`;
   const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
-  if (text.trimStart().startsWith("<")) throw new Error("该服务器暂无此难度的官方谱面。");
+  if (text.trimStart().startsWith("<")) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
   return text;
 }
 
@@ -1289,7 +1289,7 @@ export async function searchBestdoriCommunityCharts(search: string, order: "TIME
     appLog("warn", "bestdori.community-list.invalid-post", { offset, index, path: error.path, message: error.message }));
   if (!response.result) {
     appLog("warn", "bestdori.community-search.failed", { code: response.code });
-    throw new Error("Bestdori 社区搜索失败，请稍后重试。");
+    throw new UserFacingError("Bestdori 社区搜索失败，请稍后重试。");
   }
   return response;
 }
@@ -1455,7 +1455,7 @@ export async function fetchBestdoriOfficialChartImportPayload(
   try {
     songInfo = snapshot?.songInfo ?? await fetchBestdoriSongInfo(normalizedChartId);
   } catch (error) {
-    throw new Error(`获取歌曲信息失败：${userFacingErrorMessage(error)}`);
+    throw wrappedFailure("获取歌曲信息失败", error, "bestdori.official-chart.song-info-failed");
   }
 
   const server = snapshot?.server ?? resolveBestdoriSongServerName(songInfo);
@@ -1463,14 +1463,14 @@ export async function fetchBestdoriOfficialChartImportPayload(
   try {
     bms = await fetchBestdoriOfficialBms(normalizedChartId, normalizedDifficulty, songInfo, server);
   } catch (error) {
-    throw new Error(`获取官方谱面失败：${userFacingErrorMessage(error)}`);
+    throw wrappedFailure("获取官方谱面失败", error, "bestdori.official-chart.bms-failed");
   }
 
   let bands: BestdoriBandsAll1;
   try {
     bands = snapshot?.bands ?? await fetchBestdoriBandsAll1();
   } catch (error) {
-    throw new Error(`获取乐队信息失败：${userFacingErrorMessage(error)}`);
+    throw wrappedFailure("获取乐队信息失败", error, "bestdori.official-chart.bands-failed");
   }
 
   const resources = await fetchBestdoriSongResourceUrls(normalizedChartId, { songInfo, server });
@@ -1500,17 +1500,17 @@ export async function fetchBestdoriOfficialChartImportPayload(
 export function resolveTestServerResourceUrl(value: string): string {
   const url = new URL(/^https?:\/\//i.test(value) ? value : `${SONOLUS_TEST_SERVER_ROOT}/${value.replace(/^\/+/, "")}`);
   if (url.protocol !== "https:" || !["sonolus.ayachan.fun", "chengdu.sov8.cn", "notgarupa.sov8.cn"].includes(url.hostname))
-    throw new Error("测试服音频或封面来源不受支持，无法加载。");
+    throw new UserFacingError("测试服音频或封面来源不受支持，无法加载。");
   return url.href;
 }
 /** A missing or expired level is HTTP 404; the level page is a Sonolus ServerItemDetails<LevelItem>. */
 export async function fetchTestServerChart(id: string): Promise<{chart: unknown[]; item: SonolusLevelItem}> {
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("测试服谱面 ID 无效。");
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new UserFacingError("测试服谱面 ID 无效。");
   const endpoint = `${SONOLUS_TEST_LEVELS_ENDPOINT}/${encodeURIComponent(id)}`;
   const detail = parseSonolusItemDetails(await requestBestdoriJson<unknown>(endpoint, "test server level", {hostScope:"sonolus"}),
     parseSonolusLevelItem);
   const chart = await requestBestdoriJson<unknown>(`${endpoint}/bdv2.json`, "test server chart", {hostScope:"sonolus"});
-  if (!Array.isArray(chart)) throw new Error("测试服返回的谱面数据无效。");
+  if (!Array.isArray(chart)) throw new UserFacingError("测试服返回的谱面数据无效。");
   return {chart, item:detail.item};
 }
 /**

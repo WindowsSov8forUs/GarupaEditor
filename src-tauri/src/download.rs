@@ -96,6 +96,11 @@ impl CommandError {
     pub(super) fn http_status(message: String) -> Self {
         Self { message, user_message: None, kind: Some("http-status") }
     }
+
+    /// A failure with a reason written for the user; `message` stays the diagnostic for the log.
+    pub(super) fn for_user(message: String, user_message: &str) -> Self {
+        Self { message, user_message: Some(user_message.to_owned()), kind: None }
+    }
 }
 
 impl From<String> for CommandError {

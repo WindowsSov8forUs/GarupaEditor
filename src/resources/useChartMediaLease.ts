@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ApplicationResourceManager } from "./applicationResourceManager";
-import type { ResourceConsumerLease } from "./contracts";
+import { appLog } from "../logging/applicationLogger";
+import { userFacingReason } from "../services/userFacingError";
+import { resourceFailureAsError, type ResourceConsumerLease } from "./contracts";
 import type { ApplicationResourceSlot, ChartMediaResources } from "./selections";
 
 export type ChartMediaPurpose = "bgm" | "cover" | "mv" | "illustBackground";
@@ -17,9 +19,9 @@ interface ChartMediaLeaseState {
   readonly paths: Readonly<Partial<Record<ChartMediaPurpose, string>>>;
   readonly urls: Readonly<Partial<Record<ChartMediaPurpose, string>>>;
   readonly mediaTypes: Readonly<Partial<Record<ChartMediaPurpose, string>>>;
-  /** The media that could not be opened (their file gone or unreadable), with why: the others open regardless. */
+  /** The media that could not be opened (their file gone or unreadable), with why (for the log): the others open regardless. */
   readonly unavailable: Readonly<Partial<Record<ChartMediaPurpose, string>>>;
-  /** The selection itself was refused. */
+  /** The selection itself was refused: text written for users. */
   readonly error: string | null;
 }
 
@@ -77,7 +79,7 @@ export function useChartMediaLease(
         "chart-media.illust-background": media.illustBackground,
       };
       const selected = manager.replaceSelection(changes);
-      if (selected.status === "rejected") throw new Error(`${selected.failure.capability}: ${selected.failure.boundary}`);
+      if (selected.status === "rejected") throw resourceFailureAsError(selected.failure, `${selected.failure.capability}: ${selected.failure.boundary}`);
       const purposes = (Object.keys(SLOT_BY_PURPOSE) as ChartMediaPurpose[])
         .filter((purpose) => media[purpose] !== null);
       if (purposes.length === 0) {
@@ -111,7 +113,9 @@ export function useChartMediaLease(
       }));
     })().catch((error) => {
       releaseAll();
-      if (!disposed) setState(Object.freeze({ ...EMPTY_STATE, error: error instanceof Error ? error.message : String(error) }));
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "editor.chart-media.selection-failed", { error });
+      if (!disposed) setState(Object.freeze({ ...EMPTY_STATE, error: reason ?? "工程媒体文件加载失败，请重新打开工程。" }));
     });
     return () => {
       disposed = true;

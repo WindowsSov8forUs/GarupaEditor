@@ -1,4 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +44,9 @@ export function useOriginalPreviewParticleResources(settings: SimulatorOriginalS
       const pack = await prepareOriginalPreviewParticlePack(lease, recipe);
       if (active) setResult({ key, pack });
     })().catch(error => {
-      if (active) report.current?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "skin-preview.particles-failed", { error });
+      if (active) report.current?.(reason ?? "皮肤资源读取失败。", isNetworkUnreachable(error));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };

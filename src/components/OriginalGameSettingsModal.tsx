@@ -1,6 +1,7 @@
 import { originalLoading } from "./originalLoadingState";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import type { EditorSettingsModalProps } from "./EditorSettingsModal";
@@ -24,6 +25,7 @@ import { OriginalSpecialSkinSelectDialog, OriginalSpecialSkinDetailDialog } from
 import { useOriginalSpecialSkinPreparation } from "./useOriginalSpecialSkinPreparation";
 import { hasAppliedSpecialComponent, selectSpecialSkin, selectableSpecialSkins, specialSkinMaster, type SelectedSpecialSkin } from "./originalSpecialSkinSelection";
 
+/** `onSettingsError`'s message is the reason, written for users; empty when there is none to show. */
 type Props = EditorSettingsModalProps & { onSettingsError?: (message: string, unreachable?: boolean) => void };
 const shell = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const tabComponents = [...shell.components.values()].filter(item => item.kind === "LockableTabButton")
@@ -142,7 +144,9 @@ export function OriginalGameSettingsModal(props: Props) {
       if (skinRequest.current !== request) return;
       commitSpecial(special); setSpecialDialogClosing(true);
     } catch (cause) {
-      if (skinRequest.current === request) props.onSettingsError?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "settings.special-skin-prepare-failed", { cause });
+      if (skinRequest.current === request) props.onSettingsError?.(reason ?? "限定皮肤资源读取失败。", isNetworkUnreachable(cause));
     } finally {
       loading.release();
       if (lease) void lease.release().catch(console.error);
@@ -185,7 +189,7 @@ export function OriginalGameSettingsModal(props: Props) {
       finish(); setReady(false); props.onClose();
     } catch (error) {
       finish(error);
-      props.onSettingsError?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
+      props.onSettingsError?.(userFacingReason(error) ?? "", isNetworkUnreachable(error));
     } finally { savingRef.current = false; setSaving(false); }
   };
   const components: Record<number, OriginalData> = {};

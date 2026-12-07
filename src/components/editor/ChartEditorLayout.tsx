@@ -2075,7 +2075,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             ? message
             : unreachable
               ? "无法连接 Bestdori，请检查网络后重试。"
-              : `设置失败：${message}`,
+              : message ? `设置失败：${message}` : "设置失败。",
           "error",
         )}
         onAccount={openBestdoriLoginModal}

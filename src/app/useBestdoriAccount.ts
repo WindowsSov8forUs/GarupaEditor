@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bestdoriCheckSession, bestdoriLogin, bestdoriLogout, onBestdoriSessionExpired } from "../services/bestdori/api";
 import { appLog } from "../logging/applicationLogger";
-import { userFacingErrorMessage } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
 import type { BestdoriLoginModal } from "../components/BestdoriLoginModal";
 
 type ModalProps = Parameters<typeof BestdoriLoginModal>[0];
@@ -90,7 +90,8 @@ export function useBestdoriAccount({ report, onExpired }: {
       setPasswordInput("");
     } catch (error) {
       appLog("error", "auth.login-failed", { error });
-      reportRef.current(`Bestdori 登录失败：${userFacingErrorMessage(error)}`);
+      const reason = userFacingReason(error);
+      reportRef.current(reason === null ? "Bestdori 登录失败。" : `Bestdori 登录失败：\n${reason}`);
     } finally {
       authBusy.current = false;
       setSubmitting(false);
@@ -110,7 +111,8 @@ export function useBestdoriAccount({ report, onExpired }: {
       setPasswordInput("");
     } catch (error) {
       appLog("error", "auth.logout-failed", { error });
-      reportRef.current(`Bestdori 退出登录失败：${userFacingErrorMessage(error)}`);
+      const reason = userFacingReason(error);
+      reportRef.current(reason === null ? "Bestdori 退出登录失败。" : `Bestdori 退出登录失败：\n${reason}`);
     } finally {
       authBusy.current = false;
       setSubmitting(false);

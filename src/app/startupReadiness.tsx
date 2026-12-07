@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect } from "react";
 
 export type StartupPart = "session" | "editor-audio" | "editor" | "sound" | "home-image" | "home-page" | "background";
+/** `error` is shown to the user as the startup failure, so it must be text written for users (docs/UX_WRITING.md §3). */
 export interface StartupReadiness {
   report(part: StartupPart, ready: boolean, error?: string | null): void;
 }

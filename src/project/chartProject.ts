@@ -4,6 +4,7 @@ import type { SlideChain } from "../app/editorHelpers";
 import type { ChartMediaResources } from "../resources/selections";
 import type { ObservedIntegrity, ResourceRef } from "../resources/contracts";
 import { createResourceRef } from "../resources/contracts";
+import { UserFacingError } from "../services/userFacingError";
 
 export const PROJECT_FORMAT = "GarupaEditor.ChartProject";
 export const PROJECT_VERSION = 1;
@@ -91,7 +92,7 @@ export function projectContent(project: Omit<ChartProject, "contentHash"> | Char
 }
 
 function requireValue(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message);
+  if (!ok) throw new UserFacingError(message);
 }
 const record = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

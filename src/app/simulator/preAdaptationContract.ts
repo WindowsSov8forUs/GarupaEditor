@@ -1,5 +1,6 @@
 import { createOriginalLiveSettings, createSimulatorModeIdentity, resolveOriginalSkinRecipe } from "../../simulator/public/settings";
 import type { SimulatorLaunchConfig, SimulatorOriginalSkinSettings } from "../../simulator/public/contracts";
+import { UserFacingError } from "../../services/userFacingError";
 
 export const SIMULATOR_PRE_ADAPTATION_DEFAULTS = Object.freeze({
   sessionMode: "live" as const,
@@ -63,7 +64,7 @@ export function buildSimulatorPreAdaptedConfig(
   route: SimulatorSkinRoute,
 ): SimulatorLaunchConfig {
   const live = createOriginalLiveSettings({ ...input, highFrequencyMode: input.fps === 120 });
-  if (live.status !== "ok") throw new Error("游玩设置参数超出有效范围，请检查设置后重试。");
+  if (live.status !== "ok") throw new UserFacingError("游玩设置参数超出有效范围，请检查设置后重试。");
   // The resolver validates the settings against the original domains before resolving them.
   const skin = resolveOriginalSkinRecipe(input.skin, createSimulatorModeIdentity(input.sessionMode, input.inputMode),
     route.chartMode, route.backgroundMode);
@@ -71,8 +72,8 @@ export function buildSimulatorPreAdaptedConfig(
   const masterGain = exactUnitPercent(input.masterGainPercent, "主音量");
   const noteSize = exactFloat32(input.noteSize, "note size");
   const specificSpeed = exactFloat32(input.noteSpeed, "note speed");
-  if (noteSize < 10 || noteSize > 200) throw new Error("音符大小设置超出有效范围（10～200）。");
-  if (!(specificSpeed > 0)) throw new Error("音符流速必须大于 0。");
+  if (noteSize < 10 || noteSize > 200) throw new UserFacingError("音符大小设置超出有效范围（10～200）。");
+  if (!(specificSpeed > 0)) throw new UserFacingError("音符流速必须大于 0。");
   const bgmGain = exactUnitPercent(input.bgmGainPercent, "音乐音量");
   const seGain = exactUnitPercent(input.seGainPercent, "音效音量");
   if (input.fps !== 60 && input.fps !== 120) throw new Error("Simulator FPS must be exactly 60 or 120.");
@@ -126,7 +127,7 @@ function exactFloat32(value: number, label: string): number {
 
 function exactUnitPercent(value: number, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
-    throw new Error(`${label}设置超出有效范围（0～100）。`);
+    throw new UserFacingError(`${label}设置超出有效范围（0～100）。`);
   }
   return Math.fround(value / 100);
 }

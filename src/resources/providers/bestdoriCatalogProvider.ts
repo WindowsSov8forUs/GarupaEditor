@@ -1,4 +1,5 @@
-import { DownloadFailure, networkFailureKind, withCommonCause, type DownloadFailureKind } from "../../services/downloadError";
+import { networkFailureKind, withCommonCause, type DownloadFailureKind } from "../../services/downloadError";
+import { userFacingReason } from "../../services/userFacingError";
 import { appLog } from "../../logging/applicationLogger";
 import { detectUserMediaType } from "../userMediaFormat";
 import type {
@@ -167,7 +168,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         "catalog-unavailable",
         "resources.bestdori.catalog-refresh-failed",
         error instanceof Error ? error.message : String(error),
-        error instanceof DownloadFailure ? `更新资源目录失败：${error.userMessage}` : undefined,
+        failureNotice("更新资源目录失败", error),
         networkFailureKind(error),
       );
     }
@@ -219,7 +220,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
           "resource-transaction-failed",
           "resources.bestdori.media-download-failed",
           error instanceof Error ? error.message : String(error),
-        error instanceof DownloadFailure ? `获取媒体失败：${error.userMessage}` : undefined,
+        failureNotice("获取媒体失败", error),
         networkFailureKind(error),
         );
       }
@@ -244,7 +245,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
         "resource-unavailable",
         "resources.bestdori.manifest-fetch-failed",
         error instanceof Error ? error.message : String(error),
-        error instanceof DownloadFailure ? `获取资源清单失败：${error.userMessage}` : undefined,
+        failureNotice("获取资源清单失败", error),
         networkFailureKind(error),
       );
     }
@@ -268,7 +269,7 @@ export class BestdoriApplicationResourceProvider implements ResourceCatalogProvi
           "resource-transaction-failed",
           "resources.bestdori.package-download-failed",
           `${logicalPath}: ${error instanceof Error ? error.message : String(error)}`,
-        error instanceof DownloadFailure ? `获取资源文件失败：${error.userMessage}` : undefined,
+        failureNotice("获取资源文件失败", error),
         networkFailureKind(error),
         );
       }
@@ -558,6 +559,12 @@ function titleFor(
     if (name !== undefined) return name.trim();
   }
   return nativeId;
+}
+
+/** A rejected resource's notice for users: `{what}：{reason}` when the error carries a reason written for users. */
+function failureNotice(what: string, error: unknown): string | undefined {
+  const reason = userFacingReason(error);
+  return reason === null ? undefined : `${what}：${reason}`;
 }
 
 function normalizeManifest(value: unknown): ResourceResult<readonly string[]> {

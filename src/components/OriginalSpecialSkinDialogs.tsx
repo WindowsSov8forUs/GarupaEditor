@@ -1,4 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 import { resourceFailureAsError } from "../resources/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import profile from "../data/originalSpecialSkinProfile.json";
@@ -90,7 +92,12 @@ function useThumbnails(enabled: boolean, onError?: (message: string, unreachable
         // Each thumbnail is shown as soon as it is open, not after the whole package.
         if (active) setUrls(previous => ({ ...previous, [`${server}/${row.thumbnailFileName}`]: url }));
       }
-    })().catch(cause => { if (active) report.current?.(String(cause), isNetworkUnreachable(cause)); release(); })
+    })().catch(cause => {
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "settings.limited-thumbnails-failed", { cause });
+      if (active) report.current?.(reason ?? "限定皮肤预览图加载失败。", isNetworkUnreachable(cause));
+      release();
+    })
       .finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
   }, [manager, enabled]);

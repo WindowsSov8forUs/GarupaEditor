@@ -5,6 +5,7 @@ import {
 import type { ChartMetadata } from "../../chartCore";
 import { normalizeSourcePng } from "../../resources/normalizeImagePng";
 import { appLog } from "../../logging/applicationLogger";
+import { UserFacingError } from "../userFacingError";
 import {
   SONOLUS_TEST_SERVER_ROOT,
   bestdoriCheckSession,
@@ -137,7 +138,7 @@ export async function uploadBestdoriFileFlow(
       };
     }
     appLog("warn", "bestdori.upload.prepare-failed", { code: normalizeBestdoriUploadCode(prepareResult.code) ?? "unknown error" });
-    throw new Error("Bestdori 拒绝了文件上传请求，请稍后重试。");
+    throw new UserFacingError("Bestdori 拒绝了文件上传请求，请稍后重试。");
   }
 
   const uploadResult = await uploadBestdoriFile(fileName, fileData, {
@@ -146,7 +147,7 @@ export async function uploadBestdoriFileFlow(
   });
   if (!uploadResult.result) {
     appLog("warn", "bestdori.upload.file-failed", { code: normalizeBestdoriUploadCode(uploadResult.code) ?? "unknown error" });
-    throw new Error("上传音频或封面到 Bestdori 失败，请重试。");
+    throw new UserFacingError("上传音频或封面到 Bestdori 失败，请重试。");
   }
 
   const uploadedHash = normalizeBestdoriUploadHash(uploadResult.hash);
@@ -156,7 +157,7 @@ export async function uploadBestdoriFileFlow(
   for (let check = 0; check < maxStatusChecks; check += 1) {
     const statusResult = await fetchBestdoriFileUploadStatus(uploadedHash);
     if (statusResult.result && statusResult.status === "not_found") {
-      throw new Error("Bestdori 未找到刚上传的文件，请重试。");
+      throw new UserFacingError("Bestdori 未找到刚上传的文件，请重试。");
     }
     if (statusResult.result && statusResult.status === "available") {
       return {
@@ -170,7 +171,7 @@ export async function uploadBestdoriFileFlow(
     }
   }
   appLog("warn", "bestdori.upload.status-timeout", { hash: uploadedHash, statusChecks: maxStatusChecks });
-  throw new Error("Bestdori 处理上传文件超时，请稍后重试。");
+  throw new UserFacingError("Bestdori 处理上传文件超时，请稍后重试。");
 }
 
 const BESTDORI_POST_URL_ROOT = "https://bestdori.com/community/charts";
@@ -259,11 +260,11 @@ export async function publishBestdoriCommunityChartFlow(
 ): Promise<PublishBestdoriCommunityChartFlowResult> {
   params.onStage?.("checking-login");
   const session = await bestdoriCheckSession();
-  if (session.status === "expired") throw new Error(BESTDORI_SESSION_EXPIRED_MESSAGE);
-  if (session.status === "signed-out") throw new Error("请先登录 Bestdori 账号后再上传。");
+  if (session.status === "expired") throw new UserFacingError(BESTDORI_SESSION_EXPIRED_MESSAGE);
+  if (session.status === "signed-out") throw new UserFacingError("请先登录 Bestdori 账号后再上传。");
   if (session.status === "unverified") {
     appLog("warn", "bestdori.publish.session-unverified", { error: session.error });
-    throw new Error("无法验证 Bestdori 登录状态，请检查网络后重试。");
+    throw new UserFacingError("无法验证 Bestdori 登录状态，请检查网络后重试。");
   }
 
   const metadata = params.metadata;
@@ -282,10 +283,10 @@ export async function publishBestdoriCommunityChartFlow(
 
   const titleFileStem = sanitizeFileNameSegment(title ?? "chart") || "chart";
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("上传前请先在「编辑信息」中设置音频。");
+    throw new UserFacingError("上传前请先在「编辑信息」中设置音频。");
   }
   if (!(params.coverFileBytes instanceof Uint8Array) || params.coverFileBytes.byteLength === 0) {
-    throw new Error("上传前请先在「编辑信息」中设置封面。");
+    throw new UserFacingError("上传前请先在「编辑信息」中设置封面。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("uploading-audio");
@@ -340,12 +341,12 @@ export async function publishBestdoriCommunityChartFlow(
     response = await createBestdoriCommunityChartPost(postInput);
   } catch (error) {
     appLog("error", "bestdori.publish.post-failed", { error });
-    throw new Error("发布到 Bestdori 失败，请检查网络或稍后重试。");
+    throw new UserFacingError("发布到 Bestdori 失败，请检查网络或稍后重试。");
   }
 
   if (!response.result) {
     appLog("warn", "bestdori.publish.post-rejected", { code: normalizeBestdoriUploadCode(response.code) ?? "unknown error" });
-    throw new Error("Bestdori 拒绝了本次发布，请检查内容后重试。");
+    throw new UserFacingError("Bestdori 拒绝了本次发布，请检查内容后重试。");
   }
 
   const postId = response.id;
@@ -458,7 +459,7 @@ export async function uploadSonolusLevelFlow(
 
   const title = trimNonEmptyStringOrNull(metadata.title) ?? "GarupaEditor Chart";
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("上传前请先在「编辑信息」中设置音频。");
+    throw new UserFacingError("上传前请先在「编辑信息」中设置音频。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("uploading");
@@ -496,12 +497,12 @@ export async function uploadNotGarupaLevelFlow(
   const title = trimNonEmptyStringOrNull(metadata.title) ?? "GarupaEditor Chart";
   const artists = trimNonEmptyStringOrNull(metadata.artist) ?? "Unknown Artist";
   const author = trimNonEmptyStringOrNull(params.author);
-  if (author === null) throw new Error(NOTGARUPA_AUTHOR_REQUIRED);
+  if (author === null) throw new UserFacingError(NOTGARUPA_AUTHOR_REQUIRED);
   if (!(params.audioFileBytes instanceof Uint8Array) || params.audioFileBytes.byteLength === 0) {
-    throw new Error("上传前请先在「编辑信息」中设置音频。");
+    throw new UserFacingError("上传前请先在「编辑信息」中设置音频。");
   }
   if (!(params.coverFileBytes instanceof Uint8Array) || params.coverFileBytes.byteLength === 0) {
-    throw new Error("上传前请先在「编辑信息」中设置封面。");
+    throw new UserFacingError("上传前请先在「编辑信息」中设置封面。");
   }
   params.onStage?.("resolving-audio");
   params.onStage?.("resolving-cover");

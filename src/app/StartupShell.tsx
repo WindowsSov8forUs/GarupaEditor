@@ -9,6 +9,7 @@ import type { StartupPart, StartupReadiness } from "./startupReadiness";
 import { appLog } from "../logging/applicationLogger";
 import PreparedApplication from "./PreparedApplication";
 import { TitleNavigationContext } from "./titleNavigation";
+import { UserFacingError, userFacingReason } from "../services/userFacingError";
 
 const LoadingIndicators = lazy(() => import("../components/OriginalLoadingIndicators").then(module => ({ default: module.OriginalLoadingIndicators })));
 const StartupResourceDialog = lazy(() => import("./StartupResourceDialog"));
@@ -76,14 +77,15 @@ export default function StartupShell() {
     running.current = false; prepared.current = false;
     endDownload();
     setManager(null);
-    setError(value instanceof Error ? value.message : String(value));
+    setError(userFacingReason(value) ?? "本地资源加载失败，请重试。");
     appLog("error", "application.startup.failed", { error: value });
   }, [endDownload]);
   const readiness = useMemo<StartupReadiness>(() => {
     const current = generation.current;
     return { report(part, ready, failure) {
     if (current !== generation.current) return;
-    if (failure) { failed(failure); return; }
+    // A readiness failure is text written for the user (StartupReadiness); its source logs the error.
+    if (failure) { failed(new UserFacingError(failure)); return; }
     const changed = readyParts.current.has(part) !== ready;
     if (ready) readyParts.current.add(part); else readyParts.current.delete(part);
     if (changed) appLog("info", "application.startup.part", { part, ready,

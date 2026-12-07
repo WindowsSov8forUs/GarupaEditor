@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 import { createResourceRef, type ResourceConsumerLease, type ResourceRef } from "../resources/contracts";
 import profile from "../data/originalSettingsGuides.json";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 
 /** Verified guide images ship with the UI; unrelated tutorials cannot block this action. */
 export function useOriginalSettingsGuideResources(open: boolean, names: readonly string[],
@@ -43,7 +45,9 @@ export function useOriginalSettingsGuideResources(open: boolean, names: readonly
       if (failure?.status === "rejected") throw failure.reason;
       if (active) setResult({ key, urls });
     })().catch(error => {
-      if (active) report.current(error instanceof Error ? error.message : String(error));
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "settings.guide-failed", { error });
+      if (active) report.current(reason ?? "说明图片加载失败。");
       release();
     }).finally(() => { settled = true; if (!active) release(); });
     return () => { active = false; if (settled) release(); };

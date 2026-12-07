@@ -17,7 +17,8 @@ import { createResourceRef, resourceAccepted, resourceRejected, type NetworkReso
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
-import { isNetworkUnreachable, networkFailureKind, userFacingErrorMessage, withCommonCause } from "./downloadError";
+import { isNetworkUnreachable, networkFailureKind, withCommonCause } from "./downloadError";
+import { UserFacingError, userFacingReason } from "./userFacingError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
 export type OfficialDifficulty = typeof OFFICIAL_DIFFICULTIES[number];
@@ -52,6 +53,8 @@ export interface OfficialLibrary {
   unreachable?: boolean;
 }
 const owner = "official-music";
+/** The library's failure as the user reads it when the error carries no reason written for the user. */
+const OFFICIAL_LIBRARY_UNAVAILABLE = "官方曲库暂时无法加载，请检查网络或稍后重试。";
 /**
  * The stored library, read with its full model. Older stores lack masters, songServers,
  * difficultyServers, jacketUrls or sourceMedia; those are earlier formats, not damage. Anything
@@ -145,8 +148,13 @@ function cachedSourceMedia(metadata: LibraryMetadata | undefined): OfficialSourc
   return result;
 }
 function accepted<T>(result: ResourceResult<T>): T {
-  // The failure goes with the error: what kind of failure it was outlives the rewording.
-  if (result.status === "rejected") throw Object.assign(new Error(`${result.failure.capability}: ${result.failure.boundary}`), { failure: result.failure });
+  // The failure goes with the error: what kind of failure it was outlives the rewording. Its reason written for the
+  // user, if it has one, is the error's.
+  if (result.status === "rejected") {
+    const { failure } = result;
+    throw Object.assign(failure.userMessage !== undefined ? new UserFacingError(failure.userMessage)
+      : new Error(`${failure.capability}: ${failure.boundary}`), { failure });
+  }
   return result.value;
 }
 function descriptor(path: string, url: string, kind: "json" | "image" | "audio", server: BestdoriSongServerName = "jp"): NetworkResourceDescriptor {
@@ -242,7 +250,7 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
   const manager = mediaManager;
   if (!candidates?.length || !manager) {
     appLog("warn", "official.media-unlisted", { slot, manager: !!manager });
-    return Promise.reject(new Error(`暂未找到该歌曲的官方${slot.startsWith("preview.") ? "试听" : "封面"}。`));
+    return Promise.reject(new UserFacingError(`暂未找到该歌曲的官方${slot.startsWith("preview.") ? "试听" : "封面"}。`));
   }
   let pending = mediaReads.get(slot);
   if (!pending) {
@@ -257,14 +265,17 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
           try { return await lease.readBytes(slot, "payload"); }
           finally { await lease.release(); }
         } catch (failure) {
-          attempts.push(`${resource.source.server}: ${userFacingErrorMessage(failure)}`);
+          attempts.push(`${resource.source.server}: ${failure instanceof Error ? failure.message : String(failure)}`);
           failures.push(failure);
         }
       }
       appLog("warn", "official.media-unavailable", { slot, attempts });
       // The same reason from several servers is named once; the log above keeps which server gave which.
-      const reasons = [...new Set(failures.map(failure => userFacingErrorMessage(failure).replace(/。$/, "")))];
-      throw withCommonCause(new Error(`官方资源下载失败：${reasons.join("；")}。`), failures);
+      const reasons = [...new Set(failures.flatMap(failure => {
+        const reason = userFacingReason(failure);
+        return reason === null ? [] : [reason.replace(/。$/, "")];
+      }))];
+      throw withCommonCause(new UserFacingError(reasons.length ? `官方资源下载失败：${reasons.join("；")}。` : "官方资源下载失败。"), failures);
     })().finally(() => mediaReads.delete(slot));
     mediaReads.set(slot, pending);
   }
@@ -325,7 +336,7 @@ export function ensureOfficialMusicLibrary(
   emitLibraryChanged();
   const run = initialize(manager, progress, { cacheOnly: false, forceRefresh: options.force === true }).catch((error): Initialized => {
     appLog("error", "official.startup-failed", { error });
-    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingErrorMessage(error), mediaFailures: [],
+    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE, mediaFailures: [],
       unreachable: isNetworkUnreachable(error) } };
   }).then(async ({ library: result, revalidate }) => {
     library = result;
@@ -401,7 +412,8 @@ async function initialize(
             const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
             try { return [server, await counted(refreshOfficialMaster(stored, server))] as const; }
             catch (failure) {
-              masterFailures.push(`${server} 主表下载失败：${userFacingErrorMessage(failure)}`);
+              const reason = userFacingReason(failure);
+              masterFailures.push(reason === null ? `${server} 主表下载失败。` : `${server} 主表下载失败：${reason}`);
               masterFailureCauses.push(failure);
               appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
               return [server, stored] as const;
@@ -427,7 +439,7 @@ async function initialize(
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
           if (!base) {
             appLog("error", "official.master-none", { failures: masterFailures });
-            throw withCommonCause(new Error("官方曲库暂时无法加载，请检查网络或稍后重试。"), masterFailureCauses);
+            throw withCommonCause(new UserFacingError(OFFICIAL_LIBRARY_UNAVAILABLE), masterFailureCauses);
           }
           if (masterFailures.length) refreshFailure = masterFailures.join("；");
           const capturedAt = Date.now();
@@ -503,8 +515,8 @@ async function initialize(
       } catch (error) {
         // Keep the complete old master while reusing this attempt's media scan.
         if (resource.ref.id === metadataDescriptor.ref.id && previous) {
-          refreshFailure = String(error);
-          appLog("warn", "official.catalog-offline", { error: refreshFailure });
+          refreshFailure = userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE;
+          appLog("warn", "official.catalog-offline", { error });
           try {
             const sourceMedia = await (mediaScan ?? fetchOfficialSourceMedia(cachedSourceMedia(previous)));
             metadata = { ...previous, sourceMedia };
@@ -515,7 +527,8 @@ async function initialize(
             appLog("warn", "official.media-catalog-repair-failed", { error: repairError });
           }
         }
-        return resourceRejected("catalog-unavailable", "official.download-failed", String(error), undefined, networkFailureKind(error));
+        return resourceRejected("catalog-unavailable", "official.download-failed", String(error), userFacingReason(error) ?? undefined,
+          networkFailureKind(error));
       }
     },
   };
@@ -541,9 +554,8 @@ async function initialize(
       const installed = lastMetadataInstall;
       return installed.seq === before ? { metadata: undefined, error: "" } : { metadata: installed.metadata, error: installed.failure };
     } catch (failure) {
-      const error = String(failure);
-      appLog("warn", "official.catalog-offline", { error });
-      return { metadata: previous, error, unreachable: isNetworkUnreachable(failure) };
+      appLog("warn", "official.catalog-offline", { error: failure });
+      return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE, unreachable: isNetworkUnreachable(failure) };
     }
   };
   if (options.cacheOnly && !previous) {

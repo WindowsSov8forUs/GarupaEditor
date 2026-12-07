@@ -4,6 +4,7 @@ import { useApplicationResourceManager } from "../resources/applicationResourceC
 import type { ResourceConsumerLease } from "../resources/contracts";
 import { simulatorBuiltinResourceRef } from "../resources/builtin/simulatorBuiltinResourceCatalog";
 import { OriginalUiAudio } from "./originalUiAudio";
+import { userFacingReason } from "../services/userFacingError";
 
 // Authored buttons use ClickSEType; Carousel uses SoundEffectType 30.
 // Cancel source: GirlsBandParty-Reverse 2888c106, original APK CommonSE.acb stream 79.
@@ -24,6 +25,7 @@ export const useOriginalUiSound = () => useContext(Context);
 
 /** StarUIButton validates the click, starts its authored SE, then invokes the action. */
 export function OriginalUiSoundProvider({ volumePercent, masterPercent, onError, children }: {
+  /** `onError`'s message is developer text, for the log only. */
   volumePercent: number; masterPercent: number; onError: (message: string) => void; children: ReactNode;
 }) {
   const manager = useApplicationResourceManager();
@@ -119,7 +121,8 @@ export function OriginalUiSoundProvider({ volumePercent, masterPercent, onError,
       release();
       if (active) {
         const message = `UI SE: ${error instanceof Error ? error.message : String(error)}`;
-        setPrepareError(message); live.current.onError(message);
+        // The startup screen shows prepareError; the onError message goes to the log only.
+        setPrepareError(userFacingReason(error) ?? "界面音效初始化失败。"); live.current.onError(message);
       }
     }).finally(() => { finished = true; if (!active) release(); });
     return () => {

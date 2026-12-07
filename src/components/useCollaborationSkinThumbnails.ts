@@ -1,5 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
 import { appLog } from "../logging/applicationLogger";
+import { userFacingReason } from "../services/userFacingError";
 import { resourceFailureAsError } from "../resources/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -38,7 +39,11 @@ export function useCollaborationSkinThumbnails(enabled: boolean, onError?: (mess
       // Unreachable only when every thumbnail failed for want of the network.
       if (failures.length) appLog("warn", "settings.collaboration-thumbnails-failed", { failures });
       if (active && failures.length) report.current?.("部分联动皮肤预览图加载失败，已跳过显示。", causes.every(isNetworkUnreachable));
-    })().catch(cause => { if (active) report.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause)); })
+    })().catch(cause => {
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "settings.collaboration-thumbnails-failed", { cause });
+      if (active) report.current?.(reason ?? "联动皮肤预览图加载失败。", isNetworkUnreachable(cause));
+    })
       .finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
   }, [enabled, manager]);

@@ -1,4 +1,5 @@
 import { isRecord } from "../isRecord";
+import { UserFacingError } from "../services/userFacingError";
 import type {
   BestdoriV2ChartJson,
   BestdoriV2ChartJsonBpmItem,
@@ -41,7 +42,7 @@ function parseFiniteNumber(value: unknown, label: string): number {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) {
     const field = /\.(\w+)$/.exec(label)?.[1];
-    throw new Error(`${describeJsonItem(label)}的「${field ?? label}」必须是有效数字。`);
+    throw new UserFacingError(`${describeJsonItem(label)}的「${field ?? label}」必须是有效数字。`);
   }
   return numeric;
 }
@@ -54,13 +55,13 @@ function parseDirection(value: unknown, label: string): GarupaChartJsonDirection
   if (value === "Left" || value === "Right") {
     return value;
   }
-  throw new Error(`${describeJsonItem(label)}的方向必须为 Left 或 Right。`);
+  throw new UserFacingError(`${describeJsonItem(label)}的方向必须为 Left 或 Right。`);
 }
 
 function parsePositiveInteger(value: unknown, label: string): number {
   const numeric = parseFiniteNumber(value, label);
   if (!Number.isInteger(numeric) || numeric < 1) {
-    throw new Error(`${describeJsonItem(label)}的宽度必须是正整数。`);
+    throw new UserFacingError(`${describeJsonItem(label)}的宽度必须是正整数。`);
   }
   return numeric;
 }
@@ -78,7 +79,7 @@ function parseTimingGroup(value: unknown, label: string): string | undefined {
     if (/^#[A-Za-z0-9 -]+$/.test(trimmed)) {
       return trimmed;
     }
-    throw new Error(`${describeJsonItem(label)}的时间组编号无效。`);
+    throw new UserFacingError(`${describeJsonItem(label)}的时间组编号无效。`);
   }
   const numeric = parseFiniteNumber(value, label);
   const normalized = Math.max(0, Math.round(numeric));
@@ -93,7 +94,7 @@ function shiftAndClampBeat(beat: number, offset: number): number {
 function findMinBpmBeatFromGarupa(items: GarupaChartJson): number {
   const bpmItems = items.filter((item): item is GarupaChartJsonBpmItem => item.type === "BPM");
   if (bpmItems.length === 0) {
-    throw new Error("谱面至少需要包含一个 BPM 事件。");
+    throw new UserFacingError("谱面至少需要包含一个 BPM 事件。");
   }
   return bpmItems.reduce((minBeat, item) => Math.min(minBeat, item.beat), bpmItems[0].beat);
 }
@@ -101,7 +102,7 @@ function findMinBpmBeatFromGarupa(items: GarupaChartJson): number {
 function findMinBpmBeatFromBestdori(items: BestdoriV2ChartJson): number {
   const bpmItems = items.filter((item): item is BestdoriV2ChartJsonBpmItem => item.type === "BPM");
   if (bpmItems.length === 0) {
-    throw new Error("谱面至少需要包含一个 BPM 事件。");
+    throw new UserFacingError("谱面至少需要包含一个 BPM 事件。");
   }
   return bpmItems.reduce((minBeat, item) => Math.min(minBeat, item.beat), bpmItems[0].beat);
 }
@@ -213,19 +214,19 @@ function parseGarupaDirectionalNote(
 
 export function parseGarupaChartJson(input: unknown): GarupaChartJson {
   if (!Array.isArray(input)) {
-    throw new Error("谱面文件格式无效：最外层必须是数组。");
+    throw new UserFacingError("谱面文件格式无效：最外层必须是数组。");
   }
 
   const items: GarupaChartJsonItem[] = [];
 
   input.forEach((rawItem, itemIndex) => {
     if (!isRecord(rawItem)) {
-      throw new Error(`谱面第 ${itemIndex + 1} 项格式无效，必须是对象。`);
+      throw new UserFacingError(`谱面第 ${itemIndex + 1} 项格式无效，必须是对象。`);
     }
 
     const rawType = rawItem.type;
     if (typeof rawType !== "string") {
-      throw new Error(`谱面第 ${itemIndex + 1} 项缺少音符类型（type）。`);
+      throw new UserFacingError(`谱面第 ${itemIndex + 1} 项缺少音符类型（type）。`);
     }
 
     const label = `item[${itemIndex}]`;
@@ -252,15 +253,15 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
     if (rawType === "Slide") {
       const rawConnections = rawItem.connections;
       if (!Array.isArray(rawConnections)) {
-        throw new Error(`谱面${describeJsonItem(label)}滑条的节点列表必须是数组。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}滑条的节点列表必须是数组。`);
       }
       if (rawConnections.length < 2) {
-        throw new Error(`谱面${describeJsonItem(label)}滑条至少需要 2 个节点。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}滑条至少需要 2 个节点。`);
       }
 
       const connections: GarupaChartJsonSlideConnection[] = rawConnections.map((rawConnection, connectionIndex) => {
         if (!isRecord(rawConnection)) {
-          throw new Error(`谱面${describeJsonItem(`${label}.connections[${connectionIndex}]`)}格式无效，必须是对象。`);
+          throw new UserFacingError(`谱面${describeJsonItem(`${label}.connections[${connectionIndex}]`)}格式无效，必须是对象。`);
         }
         const connectionLabel = `${label}.connections[${connectionIndex}]`;
         const connectionType = rawConnection.type;
@@ -270,14 +271,14 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
         if (connectionType === "Directional") {
           return parseGarupaDirectionalNote(rawConnection, connectionLabel);
         }
-        throw new Error(`谱面${describeJsonItem(connectionLabel)}包含不支持的音符类型：${String(connectionType)}。`);
+        throw new UserFacingError(`谱面${describeJsonItem(connectionLabel)}包含不支持的音符类型：${String(connectionType)}。`);
       });
 
       if (rawItem.long !== undefined && rawItem.long !== true) {
-        throw new Error(`谱面${describeJsonItem(label)}的 long 字段只能为 true。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}的 long 字段只能为 true。`);
       }
       if (rawItem.long === true && !isGarupaLongSlideShape({ connections })) {
-        throw new Error(`谱面${describeJsonItem(label)}长押格式无效：需要首尾两个节点且尾节点在头节点之后。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}长押格式无效：需要首尾两个节点且尾节点在头节点之后。`);
       }
       const timingGroup = parseTimingGroup(rawItem.timingGroup, `${label}.timingGroup`);
       items.push({
@@ -291,10 +292,10 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
 
     if (rawType === "Header") {
       if (rawItem.beat !== undefined) {
-        throw new Error(`谱面${describeJsonItem(label)}的谱面头不能包含拍数。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}的谱面头不能包含拍数。`);
       }
       if (rawItem.data !== GARUPA_HEADER_HABAHIRO) {
-        throw new Error(`谱面${describeJsonItem(label)}的谱面头内容无效：${String(rawItem.data)}。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}的谱面头内容无效：${String(rawItem.data)}。`);
       }
       items.push({ type: "Header", data: GARUPA_HEADER_HABAHIRO });
       return;
@@ -302,7 +303,7 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
 
     if (rawType === "System") {
       if (rawItem.data !== GARUPA_SYSTEM_LANE_CHANGE) {
-        throw new Error(`谱面${describeJsonItem(label)}的系统事件内容无效：${String(rawItem.data)}。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}的系统事件内容无效：${String(rawItem.data)}。`);
       }
       items.push({
         type: "System",
@@ -313,7 +314,7 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
     }
 
     if (rawType === "Hidden") {
-      throw new Error(`谱面${describeJsonItem(label)}有误：隐藏节点只能放在滑条连接中。`);
+      throw new UserFacingError(`谱面${describeJsonItem(label)}有误：隐藏节点只能放在滑条连接中。`);
     }
 
     if (rawType === "Single" || rawType === "Flick" || rawType === "Skill") {
@@ -326,12 +327,12 @@ export function parseGarupaChartJson(input: unknown): GarupaChartJson {
       return;
     }
 
-    throw new Error(`谱面${describeJsonItem(label)}包含不支持的音符类型：${rawType}。`);
+    throw new UserFacingError(`谱面${describeJsonItem(label)}包含不支持的音符类型：${rawType}。`);
   });
 
   const bpmCount = items.filter((item) => item.type === "BPM").length;
   if (bpmCount === 0) {
-    throw new Error("谱面至少需要包含一个 BPM 事件。");
+    throw new UserFacingError("谱面至少需要包含一个 BPM 事件。");
   }
   validateGarupaChartHeaders(items);
 
@@ -343,28 +344,28 @@ export function validateGarupaChartHeaders(items: GarupaChartJson): void {
   const headerCount = items.filter((item) => item.type === "Header").length;
   const laneChangeCount = items.filter((item) => item.type === "System").length;
   if (headerCount > 1) {
-    throw new Error(`谱面中最多只能包含一个 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
+    throw new UserFacingError(`谱面中最多只能包含一个 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
   }
   if (laneChangeCount > 0 && headerCount === 0) {
-    throw new Error(`使用变轨事件前需要先添加 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
+    throw new UserFacingError(`使用变轨事件前需要先添加 ${GARUPA_HEADER_HABAHIRO} 谱面头。`);
   }
 }
 
 export function parseBestdoriV2ChartJson(input: unknown): BestdoriV2ChartJson {
   if (!Array.isArray(input)) {
-    throw new Error("谱面文件格式无效：最外层必须是数组。");
+    throw new UserFacingError("谱面文件格式无效：最外层必须是数组。");
   }
 
   const items: BestdoriV2ChartJsonItem[] = [];
 
   input.forEach((rawItem, itemIndex) => {
     if (!isRecord(rawItem)) {
-      throw new Error(`谱面第 ${itemIndex + 1} 项格式无效，必须是对象。`);
+      throw new UserFacingError(`谱面第 ${itemIndex + 1} 项格式无效，必须是对象。`);
     }
 
     const rawType = rawItem.type;
     if (typeof rawType !== "string") {
-      throw new Error(`谱面第 ${itemIndex + 1} 项缺少音符类型（type）。`);
+      throw new UserFacingError(`谱面第 ${itemIndex + 1} 项缺少音符类型（type）。`);
     }
 
     const type = rawType.trim();
@@ -411,14 +412,14 @@ export function parseBestdoriV2ChartJson(input: unknown): BestdoriV2ChartJson {
     if (type === "Slide" || type === "Long") {
       const rawConnections = rawItem.connections;
       if (!Array.isArray(rawConnections)) {
-        throw new Error(`谱面${describeJsonItem(label)}滑条的节点列表必须是数组。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}滑条的节点列表必须是数组。`);
       }
       if (rawConnections.length === 0) {
-        throw new Error(`谱面${describeJsonItem(label)}滑条的节点列表不能为空。`);
+        throw new UserFacingError(`谱面${describeJsonItem(label)}滑条的节点列表不能为空。`);
       }
       const connections = rawConnections.map((rawConnection, connectionIndex) => {
         if (!isRecord(rawConnection)) {
-          throw new Error(`谱面${describeJsonItem(`${label}.connections[${connectionIndex}]`)}格式无效，必须是对象。`);
+          throw new UserFacingError(`谱面${describeJsonItem(`${label}.connections[${connectionIndex}]`)}格式无效，必须是对象。`);
         }
         const connectionLabel = `${label}.connections[${connectionIndex}]`;
         const beat = parseFiniteNumber(rawConnection.beat, `${connectionLabel}.beat`);
@@ -441,12 +442,12 @@ export function parseBestdoriV2ChartJson(input: unknown): BestdoriV2ChartJson {
       return;
     }
 
-    throw new Error(`谱面${describeJsonItem(label)}包含不支持的音符类型：${rawType}。`);
+    throw new UserFacingError(`谱面${describeJsonItem(label)}包含不支持的音符类型：${rawType}。`);
   });
 
   const bpmCount = items.filter((item) => item.type === "BPM").length;
   if (bpmCount === 0) {
-    throw new Error("谱面至少需要包含一个 BPM 事件。");
+    throw new UserFacingError("谱面至少需要包含一个 BPM 事件。");
   }
 
   return items;
@@ -533,7 +534,7 @@ function convertBestdoriItemToGarupa(item: BestdoriV2ChartJsonItem, position: nu
   const connections = item.connections.map((connection) => convertBestdoriSlideConnectionToGarupa(connection));
   if (item.type === "Long") {
     if (!isGarupaLongSlideShape({ connections })) {
-      throw new Error(`谱面第 ${position + 1} 项长押格式无效：需要首尾两个节点且尾节点在头节点之后。`);
+      throw new UserFacingError(`谱面第 ${position + 1} 项长押格式无效：需要首尾两个节点且尾节点在头节点之后。`);
     }
     return { type: "Slide", connections, long: true };
   }

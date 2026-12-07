@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntimeEnvironment } from "../../services/bestdori/transport";
 import { isMobileRuntime, saveStagedFileToDevice } from "../mobileRuntime";
 import { startOperation } from "../../logging/applicationLogger";
-import { userFacingErrorMessage } from "../../services/downloadError";
+import { UserFacingError, userFacingReason } from "../../services/userFacingError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { captureChartProject } from "../../project/projectResources";
 import type { ChartProject, ChartProjectDraft } from "../../project/chartProject";
@@ -22,7 +22,11 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     busyRef.current = true; setBusy(true);
     const finish = startOperation(`project.${kind}`, { projectId: draft.projectId });
     try { await action(); finish(); }
-    catch (error) { finish(error); showDialog(`工程${kind === "open" ? "打开" : "保存"}失败：\n${userFacingErrorMessage(error)}`, "error"); }
+    catch (error) {
+      finish(error);
+      const what = `工程${kind === "open" ? "打开" : "保存"}失败`, reason = userFacingReason(error);
+      showDialog(reason === null ? `${what}。` : `${what}：\n${reason}`, "error");
+    }
     finally { busyRef.current = false; setBusy(false); }
   };
   const save = () => run("save", async () => {
@@ -62,10 +66,10 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     afterOpen.current = undefined; afterCancel.current = undefined;
     const before = latest.current;
     void run("open", async () => {
-      if (!/\.gcp$/i.test(file.name)) throw new Error("请选择 .gcp 格式的工程文件。");
+      if (!/\.gcp$/i.test(file.name)) throw new UserFacingError("请选择 .gcp 格式的工程文件。");
       const { importProjectArchive } = await import("../../project/projectArchive");
       const project = await importProjectArchive(manager, new Uint8Array(await file.arrayBuffer()));
-      if (latest.current !== before) throw new Error("读取期间当前谱面已改动，为避免覆盖已取消打开，请重试。");
+      if (latest.current !== before) throw new UserFacingError("读取期间当前谱面已改动，为避免覆盖已取消打开，请重试。");
       restore(project); onLoaded?.();
     });
   };

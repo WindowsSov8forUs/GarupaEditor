@@ -1,4 +1,4 @@
-import { withCause } from "./downloadError";
+import { UserFacingError, wrappedFailure } from "./userFacingError";
 import { invokeTauriCommand } from "./bestdori/transport";
 import { appLog } from "../logging/applicationLogger";
 import { checkOfficialMasterShape, schemaFingerprint } from "./officialMasterShape";
@@ -166,8 +166,8 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
   const request = async <T>(args: Record<string, string>, stage: string): Promise<T> => {
     try { return await invokeTauriCommand<T>("official_music_request", args); }
-    // The command's failure arrives as an Error now; its text is what the command used to reject with.
-    catch (error) { throw withCause(new Error(`${server} ${stage}失败：${error instanceof Error ? error.message : String(error)}`), error); }
+    // The command's reason written for the user, if it has one, is named; the failure itself stays the cause.
+    catch (error) { throw wrappedFailure(`${server} ${stage}失败`, error, "official.master-request-failed"); }
   };
   const requestVersion = async () => {
     const version = await request<AppVersion>({ clientVersion, server }, "主表版本检查");
@@ -205,7 +205,7 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
     : version.appStatus === "available" && version.clientStatus === "latest";
   if (!readable || version.clientVersion !== clientVersion
     || !versionPattern.test(version.dataVersion) || !masterVersionPattern.test(version.masterDataVersion))
-    throw new Error("官方服务器可能正在维护或版本暂不兼容，请稍后再试。");
+    throw new UserFacingError("官方服务器可能正在维护或版本暂不兼容，请稍后再试。");
   appLog("info", "official.master-version-checked", { server, appStatus: version.appStatus, clientStatus: version.clientStatus, clientVersion, dataVersion: version.dataVersion, masterDataVersion: version.masterDataVersion, previousMasterDataVersion: previous?.masterDataVersion });
   const schema = await schemaFingerprint(server);
   if (previous && previous.masterDataVersion === version.masterDataVersion && previous.dataVersion === version.dataVersion

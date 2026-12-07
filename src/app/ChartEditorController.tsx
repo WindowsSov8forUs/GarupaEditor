@@ -17,6 +17,7 @@ import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEd
 import { captureChartProject, rememberProjectMedia } from "../project/projectResources";
 import { downloadBytes } from "../services/download";
 import { appLog } from "../logging/applicationLogger";
+import { UserFacingError, failureText, userFacingReason } from "../services/userFacingError";
 import { stretchAudioBuffer } from "../audio/stretchAudioBuffer";
 
 import {
@@ -4620,7 +4621,7 @@ function ChartEditorController() {
             syncingHabahiroSkinRef.current = false;
           });
       } catch (error) {
-        showDialog(error instanceof Error ? error.message : String(error), "error");
+        showDialog(failureText("切换模式时加载皮肤失败", error, "editor.skin.mode-sync-failed"), "error");
       }
       return;
     }
@@ -4633,7 +4634,7 @@ function ChartEditorController() {
             syncingHabahiroSkinRef.current = false;
           });
       } catch (error) {
-        showDialog(error instanceof Error ? error.message : String(error), "error");
+        showDialog(failureText("切换模式时加载皮肤失败", error, "editor.skin.mode-sync-failed"), "error");
       }
     }
   }, [
@@ -4758,10 +4759,14 @@ function ChartEditorController() {
     let active = true;
     void (async () => {
       const se = await Promise.all(startupSeSources.map(decodePlaybackSeBuffer));
-      if (se.some(buffer => buffer === null)) throw new Error("音符音效加载失败，请重试。");
-      if (audioObjectUrl && !await decodePlaybackBgmBuffer(audioObjectUrl)) throw new Error("歌曲音频加载失败，请重试。");
+      if (se.some(buffer => buffer === null)) throw new UserFacingError("音符音效加载失败，请重试。");
+      if (audioObjectUrl && !await decodePlaybackBgmBuffer(audioObjectUrl)) throw new UserFacingError("歌曲音频加载失败，请重试。");
       if (active) setStartupAudio({ key: startupAudioKey, error: null });
-    })().catch(error => { if (active) setStartupAudio({ key: startupAudioKey, error: error instanceof Error ? error.message : String(error) }); });
+    })().catch(error => {
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "editor.startup-audio.failed", { error });
+      if (active) setStartupAudio({ key: startupAudioKey, error: reason ?? "编辑器音频加载失败，请重试。" });
+    });
     return () => { active = false; };
   }, [startingApplication, settingsResourcesReady, isSkinApplying, appliedSkinResources, startupAudioKey, audioObjectUrl, decodePlaybackSeBuffer, decodePlaybackBgmBuffer]);
 
@@ -5753,7 +5758,7 @@ function ChartEditorController() {
     };
 
     try {
-      if (!isMobileRuntime()) releasePreparation = await holdAuxiliaryPreparation(requestId, message => { showDialog(`预览窗口打开失败：${message}`, "error"); void renderWindow?.close(); });
+      if (!isMobileRuntime()) releasePreparation = await holdAuxiliaryPreparation(requestId, message => { showDialog(failureText("预览窗口打开失败", message, "static-render.window.present-failed"), "error"); void renderWindow?.close(); });
       readyUnlisten = await listen<{ requestId?: string; label?: string }>(
         STATIC_RENDER_WINDOW_READY_EVENT,
         async (event) => {
@@ -5772,10 +5777,9 @@ function ChartEditorController() {
               },
             );
           } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
             releasePreparation?.();
             void renderWindow?.close();
-            showDialog(`预览数据加载失败：\n${message}`, "error");
+            showDialog(failureText("预览数据加载失败", error, "static-render.payload-send-failed"), "error");
           }
         },
       );
@@ -5793,7 +5797,7 @@ function ChartEditorController() {
           payload: staticRenderPayload,
         });
         if (!wrotePayload) {
-          throw new Error("预览数据加载失败，请重试。");
+          throw new UserFacingError("预览数据加载失败，请重试。");
         }
         window.location.hash = targetUrl.hash;
         // The mobile route reads its payload from storage and never announces readiness.
@@ -5817,10 +5821,7 @@ function ChartEditorController() {
         releasePreparation?.();
         clearReadySubscription();
         const payload: unknown = event?.payload;
-        const message = typeof payload === "string" ? payload
-          : payload instanceof Error ? payload.message
-          : payload ? JSON.stringify(payload) : "未知错误";
-        showDialog(`预览窗口创建失败：\n${message}`, "error");
+        showDialog(failureText("预览窗口创建失败", payload, "static-render.window.create-failed"), "error");
       });
       renderWindow.once("tauri://destroyed", () => {
         releasePreparation?.();
@@ -5838,10 +5839,9 @@ function ChartEditorController() {
       }, 15000);
     } catch (error) {
       clearReadySubscription();
-      const message = error instanceof Error ? error.message : String(error);
       releasePreparation?.();
       void renderWindow?.close();
-      showDialog(`预览打开失败：\n${message}`, "error");
+      showDialog(failureText("预览打开失败", error, "static-render.open-failed"), "error");
     }
   }, [
     bpmEvents,
@@ -5902,8 +5902,16 @@ function ChartEditorController() {
     };
     const fail = (error: unknown) => {
       if (abandoned) return;
-      // The opener's cover and notice settle before the start Loading is released.
-      exit("failed");
+      // A reason written for the user (no audio, no level, …) says why the chart cannot be played as it stands;
+      // anything else is the opener's resource-read notice. The cover and notice settle before the start Loading
+      // is released.
+      const reason = userFacingReason(error);
+      if (reason !== null) {
+        showDialog(reason, "error");
+        exit("blocked");
+      } else {
+        exit("failed");
+      }
       abandon();
       const message = error instanceof Error ? error.message : String(error);
       // The caller owns the exit and shows its own notice; the cause belongs in the log.

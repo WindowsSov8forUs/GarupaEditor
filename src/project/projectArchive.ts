@@ -3,6 +3,7 @@ import type { ApplicationResourceManager } from "../resources/applicationResourc
 import { createResourceRef, ResourceFailureError, type UserMediaPurpose } from "../resources/contracts";
 import { observeResourceIntegrity } from "../resources/sha256";
 import { appLog } from "../logging/applicationLogger";
+import { UserFacingError } from "../services/userFacingError";
 import { canonicalJson, PROJECT_MEDIA_ROLES, readChartProject, type ChartProject } from "./chartProject";
 import { leaseProjectMedia, rememberProjectMedia } from "./projectResources";
 
@@ -44,10 +45,10 @@ export async function readProjectArchive(bytes: Uint8Array): Promise<{ project: 
   let manifestCount = 0;
   const manifest = unzipSync(bytes, { filter: file => {
     if (file.name !== "project.json") return false;
-    if (++manifestCount !== 1) throw new Error("工程文件格式损坏（清单重复）。");
+    if (++manifestCount !== 1) throw new UserFacingError("工程文件格式损坏（清单重复）。");
     return true;
   } })["project.json"];
-  if (!manifest) throw new Error("工程文件格式无效（缺少工程清单）。");
+  if (!manifest) throw new UserFacingError("工程文件格式无效（缺少工程清单）。");
   const project = await readChartProject(new TextDecoder("utf-8", { fatal: true }).decode(manifest));
   const wanted = new Map(Object.values(project.media).flatMap(m => m ? [[mediaPath(m.integrity.sha256), m] as const] : []));
   const seen = new Set<string>();
@@ -55,7 +56,7 @@ export async function readProjectArchive(bytes: Uint8Array): Promise<{ project: 
     const expected = wanted.get(file.name); if (!expected) return false;
     if (seen.has(file.name) || file.originalSize !== expected.integrity.byteLength) {
       appLog("warn", "project.archive.media-mismatch", { file: file.name, size: file.originalSize, expected: expected.integrity.byteLength });
-      throw new Error("工程文件中的媒体清单不匹配，文件可能已损坏。");
+      throw new UserFacingError("工程文件中的媒体清单不匹配，文件可能已损坏。");
     }
     seen.add(file.name); return true;
   } });
@@ -63,13 +64,13 @@ export async function readProjectArchive(bytes: Uint8Array): Promise<{ project: 
     const data = media[path];
     if (!data) {
       appLog("warn", "project.archive.media-missing", { file: path, fileName: expected.fileName });
-      throw new Error("工程文件缺少媒体资源，无法完整打开。");
+      throw new UserFacingError("工程文件缺少媒体资源，无法完整打开。");
     }
     const hash = await observeResourceIntegrity(data);
     if (hash.status === "rejected") throw new ResourceFailureError(hash.failure);
     if (hash.value.sha256 !== expected.integrity.sha256) {
       appLog("warn", "project.archive.media-corrupt", { file: path, fileName: expected.fileName });
-      throw new Error("工程文件中的媒体已损坏，无法打开。");
+      throw new UserFacingError("工程文件中的媒体已损坏，无法打开。");
     }
   }
   return { project, media };
@@ -97,7 +98,7 @@ export async function importProjectArchive(manager: ApplicationResourceManager, 
     if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
     if (installed.value.files?.[0]?.integrity.sha256 !== item.integrity.sha256) {
       appLog("warn", "project.archive.media-install-mismatch", { fileName: item.fileName, sha256: item.integrity.sha256 });
-      throw new Error("工程媒体导入校验失败，请重试。");
+      throw new UserFacingError("工程媒体导入校验失败，请重试。");
     }
     item.ref = installed.value.ref;
   }

@@ -38,7 +38,7 @@ import { BestdoriMusicFilterDialog } from "./BestdoriMusicFilterDialog";
 import { bestdoriSearchKey, BestdoriMusicSearch, DEFAULT_BESTDORI_FILTER, normalizeBestdoriMusicFilter, type BestdoriSearchState } from "./bestdoriMusicSearch";
 import { OriginalChoiceDialog } from "./OriginalChoiceDialog";
 import { OverlayDialogModal } from "./OverlayDialogModal";
-import { userFacingErrorMessage } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
 import { originalLoading } from "./originalLoadingState";
 import { useOriginalUiSound } from "./OriginalUiSound";
 
@@ -565,7 +565,7 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
       }
     } catch (failure) {
       appLog("error", "music-selection.load-failed", { source: entry.source, id: entry.id, destination, error: failure });
-      if (active.current) setError(userFacingErrorMessage(failure));
+      if (active.current) setError(userFacingReason(failure) ?? "谱面加载失败，请重试。");
     }
     finally { loading.release(); releaseLoad.current = null; running.current = false; if (active.current) setBusy(false); }
   };

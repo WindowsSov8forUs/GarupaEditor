@@ -9,6 +9,7 @@ import { useApplicationPresentation } from "../app/titleNavigation";
 import { originalPageMotion } from "./originalPageMotion";
 import { getUiViewport } from "./useUiViewport";
 import { ORIGINAL_SCREEN_WIDTH_BASE } from "../simulator/scene/originalSurfaceLayout";
+import { failureText } from "../services/userFacingError";
 import "./OriginalPageSwitch.css";
 
 type Page = { logicalId: string; pageId: string; title: string; section: string; showPageBack: boolean; content: ReactNode };
@@ -168,7 +169,7 @@ export function OriginalPageSwitch({ workspaceReady = true, open, title, section
             setReady(previous => new Set(previous).add(slot.pageId));
           }} onError={cause => {
             if (desired.current !== slot.pageId) return;
-            setError(cause instanceof Error ? cause.message : String(cause));
+            setError(failureText("页面加载失败", cause, "page.prepare-failed"));
             if (actions.current.onRestorePage) actions.current.onRestorePage(retained.current.find(slot => slot.pageId === visible.current)?.logicalId ?? null, visible.current); else actions.current.onBack();
           }}><div className="original-page-content">{slot.pageId === requested ? page : slot.content}</div></PagePreparation>
         </OriginalPageExiting.Provider>

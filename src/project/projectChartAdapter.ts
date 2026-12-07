@@ -2,9 +2,10 @@ import { GLOBAL_TIMING_GROUP_ID, sortNotes, sortBpmEvents, sortSvEvents, type Ch
 import { GARUPA_HEADER_HABAHIRO, GARUPA_SYSTEM_LANE_CHANGE, invalidLongDirectionalTail, isGarupaLongSlideShape } from "../chart";
 import type { GarupaChartJson, GarupaChartJsonSlideConnection, GarupaChartJsonTopLevelNote } from "../chart";
 import type { ChartProjectDraft } from "./chartProject";
+import { UserFacingError } from "../services/userFacingError";
 
 /** A chart the editor holds but cannot play or export as it stands. */
-export class ChartProjectionError extends Error {}
+export class ChartProjectionError extends UserFacingError {}
 
 /** The reason the chart cannot be played or exported as it stands, or null. */
 export function chartProjectionError(project: Pick<ChartProjectDraft, "metadata" | "chart">): string | null {
