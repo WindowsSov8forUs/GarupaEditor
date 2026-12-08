@@ -53,16 +53,16 @@ pub struct DownloadError {
 impl DownloadError {
     fn network(error: reqwest::Error) -> Self {
         let retryable = error.is_timeout() || error.is_connect() || error.is_body() || error.is_decode() || error.is_request();
-        let summary = if error.is_timeout() { "网络连接或读取超时" }
-            else if error.is_connect() { "无法连接资源服务器" }
-            else if error.is_body() || error.is_decode() { "资源传输中断" }
-            else { "资源请求失败" }.to_owned();
+        let summary = if error.is_timeout() { "网络连接超时，请检查网络后重试。" }
+            else if error.is_connect() { "无法连接服务器，请检查网络后重试。" }
+            else if error.is_body() || error.is_decode() { "下载中断，请检查网络后重试。" }
+            else { "网络请求失败，请检查网络后重试。" }.to_owned();
         let kind = request_error_kind(&error);
         Self { message: super::describe_request_error(error), summary, kind, retryable, retry_after: None }
     }
 
     pub(super) fn local(error: std::io::Error) -> Self {
-        Self { message: format!("download destination failed: {error}"), summary: "无法写入下载文件，请检查存储空间和目录权限".to_owned(),
+        Self { message: format!("download destination failed: {error}"), summary: "无法写入本地文件，请检查存储空间和权限。".to_owned(),
             kind: "local", retryable: false, retry_after: None }
     }
 }
@@ -95,6 +95,11 @@ impl CommandError {
     /// An answer whose HTTP status is an error.
     pub(super) fn http_status(message: String) -> Self {
         Self { message, user_message: None, kind: Some("http-status") }
+    }
+
+    /// A failure with a reason written for the user; `message` stays the diagnostic for the log.
+    pub(super) fn for_user(message: String, user_message: &str) -> Self {
+        Self { message, user_message: Some(user_message.to_owned()), kind: None }
     }
 }
 
@@ -189,9 +194,13 @@ async fn receive<W: Write>(
                     .and_then(|value| value.parse::<u64>().ok().map(Duration::from_secs)
                         .or_else(|| httpdate::parse_http_date(value).ok()
                             .map(|time| time.duration_since(std::time::SystemTime::now()).unwrap_or_default())));
+                let retryable = matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504);
+                // The server asked for a wait longer than this action waits (see the retry below).
+                let busy = retryable && attempt < ATTEMPTS && retry_after.is_some_and(|delay| delay > Duration::from_secs(30));
+                let summary = if busy { format!("服务器繁忙（HTTP {}），请稍后再试。", status.as_u16()) }
+                    else { format!("服务器返回异常（HTTP {}），请稍后重试。", status.as_u16()) };
                 return Err(DownloadError { message: format!("http status {status} at {}", endpoint(url)),
-                    summary: format!("资源服务器返回 HTTP {}", status.as_u16()), kind: "http-status",
-                    retryable: matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504), retry_after });
+                    summary, kind: "http-status", retryable, retry_after });
             }
             let mut output = destination().map_err(DownloadError::local)?;
             let total = response.content_length();
@@ -215,10 +224,6 @@ async fn receive<W: Write>(
                 // Do not retry before Retry-After, or keep an action waiting indefinitely.
                 if !error.retryable || attempt == ATTEMPTS || delay > Duration::from_secs(30) {
                     error.message = format!("{}; attempts={attempt}/{ATTEMPTS}", error.message);
-                    error.summary = format!("{}（已尝试 {attempt} 次）", error.summary);
-                    if delay > Duration::from_secs(30) && error.retryable && attempt < ATTEMPTS {
-                        error.summary.push_str("，服务器要求稍后重试");
-                    }
                     log::error!(target: "garupa::download", "failed endpoint={} {}", endpoint(url), error.message);
                     return Err(error);
                 }

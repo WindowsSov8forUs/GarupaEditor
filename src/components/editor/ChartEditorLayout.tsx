@@ -10,10 +10,14 @@ import { hitTestEventBubble, type EventBubbleHit, type TimelineEventTarget } fro
 import type { EventBubbleHandlers } from "../../app/hooks/usePlayfieldRenderers";
 import { EditorBpmDialog } from "./EditorBpmDialog";
 import { EditorSvDialog } from "./EditorSvDialog";
-import { DEFAULT_METADATA, GLOBAL_TIMING_GROUP_ID, noteLaneSpanStart, toolPreviewNoteType } from "../../chartCore";
+import { DEFAULT_METADATA, GLOBAL_TIMING_GROUP_ID, noteLaneSpanStart, toolPreviewNoteType, type NoteType } from "../../chartCore";
+import { appLog } from "../../logging/applicationLogger";
 import { EditorBeatDivisionButton } from "./EditorBeatDivision";
 import { EditorOptionsButton } from "./EditorOptionsButton";
 import { EditorOptionsDrawer } from "./EditorOptionsDrawer";
+import { recordingQualityName, useVideoRecording, VideoRecordingSettingsDialog, type VideoRecordingSettings } from "./VideoRecordingDialogs";
+import { useRecordingEncoders } from "../useRecordingEncoders";
+import { effectiveRecordingEncoder } from "../../app/videoExport/videoEncoderChoice";
 import { EditorControlColumn, EditorHistoryTools, EditorMirrorTools, EditorPlaybackClock, EditorSquareTool } from "./EditorControlColumn";
 import { EditorNotePropertiesDialog } from "./EditorNotePropertiesDialog";
 import { editorLeftGridSpan, SidebarActionButton } from "./SidebarPanel";
@@ -49,7 +53,6 @@ import { MusicSelectionPage } from "../MusicSelectionPage";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
 import { DownloadProgressModal } from "../DownloadProgressModal";
 import { OverlayDialogModal } from "../OverlayDialogModal";
-import { SkinSettingsModal } from "../SkinSettingsModal";
 import { useBestdoriAccount } from "../../app/useBestdoriAccount";
 import { isMobileRuntime } from "../../app/mobileRuntime";
 import { SidebarPanel } from "./SidebarPanel";
@@ -65,6 +68,16 @@ const STANDARD_LANE_COUNT = 7;
 /** 创建工程 starts from a new project's song: no name or artist (filled in before 确定), default settings, no media. */
 const NEW_PROJECT_METADATA = Object.freeze({ ...DEFAULT_METADATA, title: "", artist: "" });
 const NO_MEDIA = Object.freeze({ cover: null, mv: null, illustBackground: null, audio: null });
+/** Note names in the board's hover hints. */
+const NOTE_TYPE_NAMES: Record<NoteType, string> = {
+  single: "单键",
+  flick: "滑键",
+  skill: "技能键",
+  slide: "滑条节点",
+  directional_flick_right: "右方向滑键",
+  directional_flick_left: "左方向滑键",
+  hidden: "隐藏节点",
+};
 
 /**
  * Extended lane counts: white dashed lines at the track zone's edges, and faint ones between the outer lanes
@@ -215,7 +228,8 @@ const RIGHT_COLUMN_LABEL_INSET = 6;
 export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const returnToTitle = useReturnToTitle();
   const presentation = useApplicationPresentation();
-  const uiViewport = useUiViewport();
+  // The editor workspace's projection (pages take StarUI's safe area, the workspace keeps the system one).
+  const uiViewport = useUiViewport("editor");
   const sidebarPlay = useStableEvent(() => { setIsAppSettingsOpen(false); setPageStack(stack => openDetailPage(stack, "live")); });
   const sidebarPreview = useStableEvent(() => { void openStaticRenderWindow(); });
   const sidebarUndo = useStableEvent(() => vm.undoLastNote());
@@ -281,10 +295,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     confirmOverlayDialog,
     cancelOverlayDialog,
     openAppSettings,
-    openSkinSettings,
     metadata,
     chartMediaSources,
-    audioDurationSec,
     visibleNoteCount,
     isSkinReady,
     isToolArmed,
@@ -370,8 +382,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     isAppSettingsOpen,
     setIsAppSettingsOpen,
     appOptionSettings,
-    isSkinSettingsOpen,
-    setIsSkinSettingsOpen,
     windowPresetId,
     playbackWindowPresetId,
     playbackFps,
@@ -385,15 +395,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     setPlaybackMvMode,
     setPlaybackMvAlphaPercent,
     setPlaybackAllPerfectStatusDisplayMode,
-    pendingSkinSelection,
-    setPendingSkinSelection,
-    normalizeSkinSelection,
-    bestdoriSkinCatalogOptions,
-    bestdoriCatalogStatus,
-    formatTypeLabel,
     applyWindowPresetById,
     applyAppOptionSettings,
-    applyBestdoriSkinSelection,
     downloadProgress,
     playbackRuntimeLineRef,
     playbackGuideHostRef,
@@ -470,7 +473,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const editorTrackRecipe = useMemo(() => resolveOriginalPreviewSkin(appOptionSettings.simulatorSettings.skin),
     [appOptionSettings.simulatorSettings.skin]);
   const editorTrackPreview = useOriginalSkinPreviewResources(editorTrackRecipe,
-    message => vm.showDialog(`轨道贴图失败：${message}`, "error"), { includeSamples: false });
+    message => vm.showDialog(`轨道贴图加载失败：${message}`, "error"), { includeSamples: false });
   const [flatTrackLane, setFlatTrackLane] = useState<string | null>(null);
   useEffect(() => {
     const url = editorTrackPreview.lane;
@@ -487,26 +490,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const [viewportRight, setViewportRight] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
   const [timelineLabelX, setTimelineLabelX] = useState(8);
-  const rhythmSkinTypes = bestdoriSkinCatalogOptions?.rhythm ?? [];
-  const directionalSkinTypes = bestdoriSkinCatalogOptions?.directional ?? [];
-  const rhythmSeSkinTypes = bestdoriSkinCatalogOptions?.rhythmSe ?? [];
-  const directionalSeSkinTypes = bestdoriSkinCatalogOptions?.directionalSe ?? [];
-  const bgSkinTypes = bestdoriSkinCatalogOptions?.bg ?? [];
-  const fieldSkinTypes = bestdoriSkinCatalogOptions?.field ?? [];
-  const judgeSkinTypes = bestdoriSkinCatalogOptions?.judge ?? [];
-  const catalogResource = (kind: keyof NonNullable<typeof bestdoriSkinCatalogOptions>["resources"], value: string) =>
-    bestdoriSkinCatalogOptions?.resources[kind]?.[value] ?? null;
-  /** A category's type change: the chosen type, with the catalog's rip and server for it when it lists one. */
-  const changeSkinType = (kind: Parameters<typeof catalogResource>[0], typeKey: string, ripKey: string, serverKey: string) =>
-    (value: string) => setPendingSkinSelection((current: any) => {
-      const resource = catalogResource(kind, value);
-      return normalizeSkinSelection({
-        ...current,
-        [typeKey]: value,
-        [ripKey]: resource?.id ?? current[ripKey],
-        [serverKey]: resource?.server ?? current[serverKey],
-      });
-    });
   const [pageStack, setPageStack] = useState<PageStack>(HOME_STACK);
   const page = topPage(pageStack);
   // A project always has its audio: the editor, entered without one (none set, or its file unreadable), sends the
@@ -535,7 +518,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   // Song select only records the selection; files are fetched when live preparation starts, as in the original.
   const [playSelection, setPlaySelection] = useState<MusicPlaySelection | null>(null);
   const loadedPlay = useRef<{ key: string; withMv: boolean } | null>(null);
-  const pendingLaunch = useRef<{ mode: SimulatorModeSelection; done(): void } | null>(null);
+  const pendingLaunch = useRef<{ mode: SimulatorModeSelection; record: boolean; done(): void } | null>(null);
+  // The 录制 mode of 演出准备: 录制开始 records the auto play as a video instead of playing it.
+  const [recordMode, setRecordMode] = useState(false);
+  const [recordingSettings, setRecordingSettings] = useState<VideoRecordingSettings>(
+    () => ({ resolution: mobileRuntime ? "720p" : "1080p" }));
+  const [recordingSettingsOpening, setRecordingSettingsOpening] = useState<number | null>(null);
+  // The encoder chosen in 系统设置, or the one this device can use instead; undefined until the device has answered.
+  const recordingEncoders = useRecordingEncoders();
+  const recordingEncoder = recordingEncoders === null ? undefined
+    : effectiveRecordingEncoder(appOptionSettings.simulatorSettings.recordingEncoder, recordingEncoders);
+  const recording = useVideoRecording(vm.playbackClockTotalSec);
   const [launchRevision, setLaunchRevision] = useState(0);
   const [mvDownloadAnswer, setMvDownloadAnswer] = useState<((confirmed: boolean) => void) | null>(null);
   const [preview, setPreview] = useState<{ request: MusicPreviewRequest | null; paused: boolean }>({ request: null, paused: false });
@@ -576,13 +569,19 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     const pending = pendingLaunch.current;
     if (pending === null) return;
     pendingLaunch.current = null;
+    if (pending.record) { pending.done(); void recordLive(); return; }
     setLiveSong(currentLiveSong());
     void openSimulatorWindow(pending.mode, endLive).finally(pending.done);
   }, [launchRevision]);
+  // The chart loaded for play is current in the render that records; the sample comes back afterwards, as after a live.
+  const recordLive = () => recording.record(recordingSettings.resolution, recordingEncoder ?? null, vm.exportChartVideoToFile)
+    .finally(() => setPreviewStopped(false));
   const startLive = async (mode: SimulatorModeSelection) => {
     const selection = playSelection;
     const key = selection === null ? null : `${selection.source}:${selection.id}:${selection.officialDifficulty ?? ""}`;
-    const withMv = selection !== null && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
+    const record = recordMode;
+    // A recording leaves the MV out, so it needs no MV download.
+    const withMv = selection !== null && !record && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
     const needsMv = withMv && !(loadedPlay.current?.key === key && loadedPlay.current.withMv);
     // liveStart asks before downloading a missing selected MV; cancel stays on this page.
     if (needsMv && !await new Promise<boolean>(answer => setMvDownloadAnswer(() => answer))) return;
@@ -590,6 +589,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     // gameplay surface is presented; transfers add the download gauge.
     const releaseLoading = downloadActivity.holdScreen();
     try {
+      if (selection === null && record) {
+        samplePlayer.stop(SAMPLE_START_GAME_FADE_SECONDS); setPreviewStopped(true);
+        void recordLive(); return;
+      }
       if (selection === null) { setLiveSong(currentLiveSong()); return await openSimulatorWindow(mode, endLive); }
       if (loadedPlay.current?.key !== key || needsMv) {
         await vm.beginPlaySession();
@@ -602,7 +605,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       }
       // startGame: StopBGM(0.5) fades the sample out under the Loading screen.
       samplePlayer.stop(SAMPLE_START_GAME_FADE_SECONDS); setPreviewStopped(true);
-      await new Promise<void>(done => { pendingLaunch.current = { mode, done }; setLaunchRevision(value => value + 1); });
+      await new Promise<void>(done => { pendingLaunch.current = { mode, record, done }; setLaunchRevision(value => value + 1); });
     } finally { releaseLoading(); }
   };
   useStartupReadiness("home-page", backgroundPage === "entrance");
@@ -623,7 +626,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   };
   const bestdoriAccount = useBestdoriAccount({
     report: message => showDialog(message, "error"),
-    onExpired: () => showDialog("Bestdori 登录已失效，\n请重新登录。"),
+    onExpired: () => showDialog("Bestdori 登录已失效，请重新登录。"),
   });
   const openBestdoriLoginModal = bestdoriAccount.open;
   // 谱面作者 follows the Bestdori login: its nickname (the username for an account without one) once signed in,
@@ -1442,7 +1445,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               style={{ left: (laneToColumn(lane) + 0.5) * LANE_WIDTH, top: y,
                 width: editorNoteTokenWidth(span, false, LANE_WIDTH, noteVisualScale),
                 height: editorHiddenButtonHeight(LANE_WIDTH, noteVisualScale) }}
-              title={`Hidden | Lane ${note.lane} | Beat ${formatBeat(note.beat)}`}
+              title={`隐藏节点 | 轨道 ${note.lane} | 第 ${formatBeat(note.beat)} 拍`}
               onMouseDown={handleSharedNoteMouseDown}
               onClick={handleSharedNoteClick}
               onContextMenu={handleSharedNoteContextMenu}
@@ -1453,7 +1456,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             </button>
           );
         }
-        const spec = NOTE_SPECS[note.type];
         const isDirectional = isDirectionalNoteType(note.type);
         const spanLanes = getNoteSpanLanes(note);
         const [renderLane, renderBeat, renderY] = [placedLane, placedBeat, placedY];
@@ -1483,7 +1485,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           "--sprite-aspect-ratio": `${spriteAspectRatio}`,
         } as CSSProperties;
         const widthHint = isDirectionalNoteType(note.type)
-          ? ` | Width ${note.width ?? 1}`
+          ? ` | 宽 ${note.width ?? 1}`
           : "";
         const isNoteSelected = selectedNoteIdSet.has(note.id)
           || (isSlideBuilding && slideBuildSelectedIdSet.has(note.id));
@@ -1497,7 +1499,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             data-note-id={note.id}
             className={noteTokenClassName}
             style={style}
-            title={`${spec.label} | Lane ${note.lane} | Beat ${formatBeat(note.beat)}${widthHint}`}
+            title={`${NOTE_TYPE_NAMES[note.type as NoteType]} | 轨道 ${note.lane} | 第 ${formatBeat(note.beat)} 拍${widthHint}`}
             onMouseDown={handleSharedNoteMouseDown}
             onClick={handleSharedNoteClick}
             onContextMenu={handleSharedNoteContextMenu}
@@ -1538,8 +1540,11 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   );
   return (
     <OriginalUiSoundProvider volumePercent={appOptionSettings.simulatorSettings.systemSeVolumePercent}
-      masterPercent={appOptionSettings.simulatorSettings.masterVolumePercent} onError={message => vm.showDialog(`界面音效失败：${message}`, "error")}>
-    <OriginalMenuBackground type={page === "live" ? (preparationMode.sessionMode === "rehearsal" ? 2 : 1)
+      masterPercent={appOptionSettings.simulatorSettings.masterVolumePercent} onError={message => {
+        appLog("error", "editor.ui-sound.failed", { message });
+        vm.showDialog("界面音效播放失败。", "error");
+      }}>
+    <OriginalMenuBackground type={page === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
       : page === "search" ? 1 : page === "song" || page === "songEdit" ? 257 : page === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
@@ -1578,8 +1583,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           .map(entry => pageSwitchKey(entry, appOptionSettings.musicSelectionSource))}
         pageId={page}
         section={page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
-        title={page === "live" ? profile.wording[preparationMode.sessionMode === "rehearsal"
-          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"] : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
+        title={page === "live" ? (recordMode ? "录制" : profile.wording[preparationMode.sessionMode === "rehearsal"
+          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         onBack={() => {
           if (page === "entrance") handleReturnToTitle();
@@ -1591,10 +1596,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         mvEnabled={playbackMvMode} hasMv={playSelection ? playSelection.hasMv : !!chartMediaSources.mv}
         hasSpecialNotes={playSelection ? playSelection.hasSpecialNotes : songHasSpecialNotes(notes, vm.slideChains)}
         onMvChange={setPlaybackMvMode} onSettings={() => setPreparationSettingsOpen(true)}
-        resourcesReady={vm.settingsResourcesReady} onStart={startLive} /> : page === "search" ?
+        resourcesReady={vm.settingsResourcesReady} onStart={startLive}
+        recordMode={recordMode} onRecordModeChange={setRecordMode} recordingQuality={recordingQualityName(recordingSettings.resolution)}
+        onRecordingSettings={() => setRecordingSettingsOpening(Date.now())} /> : page === "search" ?
       <MusicSelectionPage source={appOptionSettings.musicSelectionSource} onSourceChange={vm.setMusicSelectionSource}
         persisted={appOptionSettings.officialMusicSelection} onPersist={vm.setOfficialMusicSelection}
-        onResourceWarning={message => vm.showDialog(message, "error")} onPreview={(request, paused) => setPreview(current => current.request?.key === request?.key && current.paused === paused ? current : { request, paused })} onLoad={(source, id, progress, _destination, difficulty) => {
+        onResourceWarning={message => vm.showDialog(message, "info")} onPreview={(request, paused) => setPreview(current => current.request?.key === request?.key && current.paused === paused ? current : { request, paused })} onLoad={(source, id, progress, _destination, difficulty) => {
           vm.endPlaySession(); loadedPlay.current = null;
           return source === "official"
             ? vm.loadOfficialChart({ id, difficulty: difficulty!, preserveForPlay: false, progress }).then(Boolean) : source === "bestdori"
@@ -1610,12 +1617,11 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           if (vm.hasProjectContent) setPageStack(stack => pushPage(stack, "editor"));
           else setConfirmingCreate(true);
         }}
-        onImportProject={() => vm.projectFiles.choose(() => setPageStack(EDITOR_STACK),
-          () => vm.showDialog("未选择项目文件"))}
+        onImportProject={() => vm.projectFiles.choose(() => setPageStack(EDITOR_STACK))}
         onSearchCharts={() => setPageStack(stack => pushPage(stack, "search"))} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
-        audioDurationSec={audioDurationSec}
+        durationSec={vm.playbackClockTotalSec}
         noteCount={visibleNoteCount}
         notes={notes}
         slideChains={vm.slideChains}
@@ -1639,7 +1645,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         style={{ position: "relative", gap: SONG_INFORMATION_CONTENT_BOUNDS.columnGap * uiViewport.scale }}>
         <EditorOptionsButton onClick={() => setEditorOptionsOpen(true)} scale={uiViewport.scale}
           top={uiViewport.safeInsets.top - workspaceTop} right={uiViewport.safeInsets.right - viewportRight}
-          leading={<EditorPlaybackClock getSeconds={vm.getPlaybackClockSec} maxSeconds={vm.audioDurationSec} />}
+          leading={<EditorPlaybackClock getSeconds={vm.getPlaybackClockSec} maxSeconds={vm.playbackClockTotalSec} />}
           leadingBottom={ORIGINAL_HEADER_TITLE_BOTTOM} />
         <EditorBpmDialog open={bpmEditOpen} title="BPM 编辑" value={bpmEditTarget?.bpm ?? 0}
           onClose={() => setBpmEditOpen(false)}
@@ -2021,7 +2027,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             </div>
           ) : (
             <div className="playfield-loading">
-              {isSkinApplying ? "皮肤下载中，完成后渲染可视化谱面。" : "当前皮肤不可用，无法渲染可视化谱面。"}
+              {isSkinApplying ? "正在加载皮肤……" : "当前皮肤加载失败，无法显示谱面。"}
             </div>
           )}
 
@@ -2095,10 +2101,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             ? message
             : unreachable
               ? "无法连接 Bestdori，请检查网络后重试。"
-              : `设置操作失败：${message}`,
+              : message ? `设置失败：${message}` : "设置失败。",
           "error",
         )}
-        onSimulator={openSimulatorWindow} onSkinLibrary={openSkinSettings} onAccount={openBestdoriLoginModal}
+        onAccount={openBestdoriLoginModal}
         open={isAppSettingsOpen}
         onClose={() => setIsAppSettingsOpen(false)}
         windowPresetId={windowPresetId}
@@ -2133,6 +2139,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onPublishTestServer={() => { setEditorOptionsOpen(false); setPublishTarget("upload-test"); downloadJson(); }}
         onPublishBestdori={() => { setEditorOptionsOpen(false); setPublishTarget("upload"); downloadJson(); }}
         onPublishNotGarupa={() => { setEditorOptionsOpen(false); setPublishTarget("upload-server"); downloadJson(); }} />
+      <VideoRecordingSettingsDialog key={recordingSettingsOpening ?? 0} open={recordingSettingsOpening !== null}
+        onClose={() => setRecordingSettingsOpening(null)} fps={vm.videoExportFps} encoder={recordingEncoder} settings={recordingSettings}
+        onConfirm={setRecordingSettings} />
+      {recording.dialog}
       <OriginalChoiceDialog open={confirmingCreate} title="创建工程" message="是否创建新的谱面工程？"
         onClose={() => setConfirmingCreate(false)} choices={[
           { label: "取消", action: () => setConfirmingCreate(false) },
@@ -2144,37 +2154,11 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           { label: "确定", tone: "pink", action: () => { setConfirmingCancelCreate(false); cancelSongCreate(); } },
         ]} />
       <OriginalChoiceDialog open={confirmingReplaceProject} title="新建工程"
-        message="已有一个进行中的谱面，继续将会删除之前的工程。是否继续？"
+        message="当前已有进行中的工程，新建将会覆盖当前内容，是否继续？"
         onClose={() => setConfirmingReplaceProject(false)} choices={[
           { label: "取消", action: () => setConfirmingReplaceProject(false) },
           { label: "确定", tone: "pink", action: () => { setConfirmingReplaceProject(false); openSongCreate(); } },
         ]} />
-      <SkinSettingsModal
-        open={isSkinSettingsOpen}
-        onClose={() => setIsSkinSettingsOpen(false)}
-        pendingSkinSelection={pendingSkinSelection}
-        catalogStatus={bestdoriCatalogStatus}
-        rhythmTypeTitle={isHabahiroEnabled ? "节奏图示样式（幅广）" : "节奏图示样式"}
-        rhythmCatalogKind={isHabahiroEnabled ? "habahiroRhythm" : "rhythm"}
-        onRhythmTypeChange={changeSkinType(isHabahiroEnabled ? "habahiroRhythm" : "rhythm", "rhythmType", "rhythmRipName", "rhythmServer")}
-        onDirectionalTypeChange={changeSkinType("directional", "directionalType", "directionalRipName", "directionalServer")}
-        onRhythmSeTypeChange={changeSkinType("rhythmSe", "rhythmSeType", "rhythmSeRipName", "rhythmSeServer")}
-        onDirectionalSeTypeChange={changeSkinType("directionalSe", "directionalSeType", "directionalSeRipName", "directionalSeServer")}
-        onBgTypeChange={changeSkinType("bg", "bgType", "bgSkinRipName", "bgSkinServer")}
-        onFieldTypeChange={changeSkinType("field", "fieldType", "fieldSkinRipName", "fieldSkinServer")}
-        onJudgeTypeChange={changeSkinType("judge", "judgeType", "judgeSkinRipName", "judgeSkinServer")}
-        // HABAHIRO locks the note skin to the HABAHIRO skin the mode applied.
-        rhythmSkinTypes={isHabahiroEnabled ? [pendingSkinSelection.rhythmType] : rhythmSkinTypes}
-        directionalSkinTypes={directionalSkinTypes}
-        rhythmSeSkinTypes={rhythmSeSkinTypes}
-        directionalSeSkinTypes={directionalSeSkinTypes}
-        bgSkinTypes={bgSkinTypes}
-        fieldSkinTypes={fieldSkinTypes}
-        judgeSkinTypes={judgeSkinTypes}
-        formatTypeLabel={formatTypeLabel}
-        isSkinApplying={isSkinApplying}
-        onApplySkinSelection={() => void applyBestdoriSkinSelection(pendingSkinSelection)}
-      />
 
       <input ref={vm.projectFiles.input} type="file" accept=".gcp" hidden onChange={vm.projectFiles.open} />
       {/* Opened from the drawer's 发布到 Bestdori, 发布到 NotGarupa or 发布到测试服: that page's settings, then 上传. */}

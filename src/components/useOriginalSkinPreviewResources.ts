@@ -1,4 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
+import { UserFacingError, userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 import { resourceFailureAsError } from "../resources/contracts";
 import { lowerBasename } from "../skin/lowerBasename";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
@@ -77,7 +79,7 @@ export function useOriginalSkinPreviewResources(
         )).filter((entry): entry is readonly [string, ResourceRef] => entry !== null);
         if (availableEntries.length === 0) {
           throw snapshot?.status === "rejected" ? resourceFailureAsError(snapshot.failure)
-            : catalog.status === "rejected" ? resourceFailureAsError(catalog.failure) : new Error("无法加载皮肤预览图");
+            : catalog.status === "rejected" ? resourceFailureAsError(catalog.failure) : new UserFacingError("无法加载皮肤预览图");
         }
         activeRefs = Object.fromEntries(availableEntries);
         snapshot = await manager.createSnapshotFromRefs(activeRefs);
@@ -100,7 +102,9 @@ export function useOriginalSkinPreviewResources(
       requests.forEach((row, index) => { next[row.kind][row.setting] = rows[index]!; });
       if (active) setSamples(next);
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "skin-preview.resources-failed", { cause });
+      if (active) error.current?.(reason ?? "皮肤资源读取失败。", isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
@@ -140,7 +144,9 @@ export function useOriginalSkinPreviewResources(
       if (!judge) throw new Error("Original preview requires the game_play_line Sprite.");
       if (active) setField({ key, lane, judge, background });
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "skin-preview.resources-failed", { cause });
+      if (active) error.current?.(reason ?? "皮肤资源读取失败。", isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };
@@ -183,7 +189,9 @@ export function useOriginalFieldLane(fieldResource: string | null, onError?: (me
       const url = await image(lease, "preview.field", "bg_line_rhythm.png");
       if (active) setLoaded({ resource: fieldResource, url });
     })().catch(cause => {
-      if (active) error.current?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "skin-preview.resources-failed", { cause });
+      if (active) error.current?.(reason ?? "皮肤资源读取失败。", isNetworkUnreachable(cause));
       release();
     }).finally(() => { finished = true; if (!active) release(); });
     return () => { active = false; if (finished) release(); };

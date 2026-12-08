@@ -50,12 +50,15 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
           && ["AbortError", "TimeoutError", "NetworkError"].includes(error.name));
         if (!retryable || attempt === attempts || delay > 30_000) {
           appLog("error", "download.failed", { url, attempt, attempts, error });
-          const summary = status !== undefined ? `资源服务器返回 HTTP ${status}`
-            : controller.signal.aborted ? "网络连接或读取超时" : "资源请求失败或传输中断";
+          const summary = status !== undefined ? `服务器返回异常（HTTP ${status}）`
+            : controller.signal.aborted ? "网络连接超时" : "网络连接中断";
+          // A server that asks for a longer wait says so in place of the usual advice.
+          const advice = delay > 30_000 ? "，服务器繁忙，请稍后再试"
+            : status !== undefined ? "，请稍后重试" : "，请检查网络后重试";
           // A fetch that fails without an answer names no reason: it is counted as no connection.
           throw Object.assign(new DownloadFailure(
             `${error instanceof Error ? error.message : String(error)} at ${endpoint}; attempts=${attempt}/${attempts}`,
-            `${summary}（已尝试 ${attempt} 次）${delay > 30_000 ? "，服务器要求稍后重试" : ""}`,
+            `${summary}${advice}。`,
             status !== undefined ? "http-status" : controller.signal.aborted ? "timeout" : "connection",
           ), { cause: error });
         }

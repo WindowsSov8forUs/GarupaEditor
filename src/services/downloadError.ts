@@ -60,8 +60,3 @@ export function withCause<E extends Error>(error: E, cause: unknown): E {
 export function withCommonCause<E extends Error>(error: E, causes: readonly unknown[]): E {
   return causes.length > 0 && causes.every(isNetworkUnreachable) ? withCause(error, causes[0]) : error;
 }
-
-export function userFacingErrorMessage(error: unknown): string {
-  return error instanceof DownloadFailure ? error.userMessage
-    : error instanceof Error ? error.message : String(error);
-}

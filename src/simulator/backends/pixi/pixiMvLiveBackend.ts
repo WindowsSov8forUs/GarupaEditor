@@ -32,8 +32,8 @@ export const PIXI_MV_LIVE_SPRITE_LABEL = "GarupaSimulatorMvLiveVideo";
 export const PIXI_MV_LIVE_DARK_COVER_LABEL = "GarupaSimulatorMvLiveDarkCover";
 export const PIXI_MV_LIVE_BACKGROUND_LABEL = "GarupaSimulatorMvLiveBackground";
 // InGameMovie prefab widgets (authored units, centred siblings of the movie-only vertical fit).
-const ORIGINAL_MV_BACKGROUND_SIZE = [1400, 1010] as const;
-const ORIGINAL_MV_DARK_COVER_SIZE = [1334, 1002] as const;
+export const ORIGINAL_MV_BACKGROUND_SIZE = [1400, 1010] as const;
+export const ORIGINAL_MV_DARK_COVER_SIZE = [1334, 1002] as const;
 
 // The scene is composed in linear colour: its textures are sRGB-format, which the GPU linearises as it samples
 // them. A video frame cannot be given that format: the browser then converts every frame on the CPU instead of
@@ -41,7 +41,7 @@ const ORIGINAL_MV_DARK_COVER_SIZE = [1334, 1002] as const;
 // therefore an ordinary one, and this shader linearises what it samples.
 let movieProgram: GlProgram | null = null;
 /** The movie's quad: `width` by `height` from its own origin, drawing `texture` as linear colour. */
-function createMovieMesh(texture: Texture, width: number, height: number): { mesh: Mesh<MeshGeometry, Shader>; shader: Shader } {
+export function createMovieMesh(texture: Texture, width: number, height: number): { mesh: Mesh<MeshGeometry, Shader>; shader: Shader } {
   movieProgram ??= GlProgram.from({ name: "garupa-mv-live-srgb-video", vertex: `
     in vec2 aPosition; in vec2 aUV; out vec2 vUV;
     uniform mat3 uProjectionMatrix; uniform mat3 uWorldTransformMatrix; uniform mat3 uTransformMatrix;
@@ -64,7 +64,7 @@ function createMovieMesh(texture: Texture, width: number, height: number): { mes
   }) });
   return { mesh, shader };
 }
-function destroyMovieMesh(mesh: Mesh<MeshGeometry, Shader>, shader: Shader | null): void {
+export function destroyMovieMesh(mesh: Mesh<MeshGeometry, Shader>, shader: Shader | null): void {
   mesh.removeFromParent();
   // The program is shared with the next session's movie; only this quad's bindings and geometry go.
   shader?.destroy(false);

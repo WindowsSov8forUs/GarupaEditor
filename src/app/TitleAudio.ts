@@ -1,6 +1,6 @@
 import cueUrl from "../assets/game/title/title-start.wav?url";
 import { loadEditorSettingsCache } from "./editorSettingsCache";
-import { DEFAULT_SIMULATOR_MENU_SETTINGS } from "./simulator/menuSettings";
+import { restoreSimulatorMenuSettings } from "./simulator/menuSettings";
 
 /** Bundled title cue is ready before input, independently of resource bootstrap. */
 export class TitleAudio {
@@ -17,12 +17,12 @@ export class TitleAudio {
       }).then(bytes => this.context.decodeAudioData(bytes)),
       loadEditorSettingsCache(),
     ]);
-    const settings = json ? JSON.parse(json)?.appOptionSettings?.simulatorSettings : null;
-    const percent = (key: "masterVolumePercent" | "systemSeVolumePercent") => {
-      const value = settings?.[key] ?? DEFAULT_SIMULATOR_MENU_SETTINGS[key];
-      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) throw new Error(`Invalid ${key}`);
-      return value / 100;
-    };
+    // Damaged settings never keep the title from starting: they take their defaults here, and the editor names
+    // them in its notice when it reads the same cache (restoreSimulatorMenuSettings).
+    let stored: unknown;
+    try { stored = json ? JSON.parse(json)?.appOptionSettings?.simulatorSettings : undefined; } catch { stored = undefined; }
+    const { settings } = restoreSimulatorMenuSettings(stored);
+    const percent = (key: "masterVolumePercent" | "systemSeVolumePercent") => settings[key] / 100;
     this.buffer = buffer;
     this.gain = percent("masterVolumePercent") * percent("systemSeVolumePercent");
   }

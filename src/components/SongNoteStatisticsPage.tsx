@@ -11,6 +11,7 @@ import { OriginalPageViewport } from "./OriginalPageViewport";
 import { useOriginalAnimatedSkinResources, type OriginalAnimatedSkinResources } from "./useOriginalAnimatedSkinResources";
 import type { OriginalPreviewSprite } from "./originalPreviewSprites";
 import { SONG_NOTE_KINDS, SONG_NOTE_ROLES } from "./songNoteStatistics";
+import { failureText } from "../services/userFacingError";
 
 const pageSource = new OriginalPrefabModel(source.prefabs.profileNoteStatistics as OriginalPrefab, {
   nodes: { 309: { x: 0 } }, components: { 768: { mText: "音符统计" } },
@@ -105,7 +106,7 @@ function NoteThumbnail({ resources, index, label, onError }: {
       });
       context.restore();
       if (active) setPainted(resources);
-    }).catch(error => { if (active) setFailure(error); if (active) onError(`音符缩略图加载失败：${String(error)}`); });
+    }).catch(error => { if (active) setFailure(error); if (active) onError(failureText("音符缩略图加载失败", error, "song-statistics.thumbnail-failed")); });
     return () => { active = false; };
   }, [resources, index, onError]);
   return <canvas ref={canvas} width={Math.round(thumbnail.width * 5)} height={Math.round(thumbnail.height * 5)} role="img" aria-label={label}

@@ -10,6 +10,7 @@ import { useUiViewport } from "./useUiViewport";
 import { ORIGINAL_PORTRAIT_HEIGHT, PORTRAIT_LEFT } from "./originalPortraitLayout";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { useStartupReadiness } from "../app/startupReadiness";
+import { userFacingReason } from "../services/userFacingError";
 
 /** Original Home edit sprite, mounted at the mode-change button's LeftTop anchor.
  * Source: home-display-button-10-1-4, 99aa7841d08ce4032500c42048a3dbf8ffb3c715.
@@ -53,7 +54,8 @@ export function HomeDisplayImage() {
     })().catch(cause => {
       if (lease && displayedLease.current !== lease) void lease.release();
       appLog("error", "home.display-image.load-failed", { cause });
-      if (active) setError(`展示图片读取失败：${String(cause)}`);
+      const reason = userFacingReason(cause);
+      if (active) setError(reason === null ? "首页展示图片加载失败。" : `首页展示图片加载失败：${reason}`);
     });
     return () => { active = false; };
   }, [manager, revision]);
@@ -71,7 +73,7 @@ export function HomeDisplayImage() {
       setRevision(value => value + 1);
     } catch (cause) {
       appLog("error", "home.display-image.replace-failed", { cause });
-      setError(`展示图片更换失败：${String(cause)}`);
+      setError("展示图片更换失败，请检查图片格式后重试。");
     } finally { setBusy(false); }
   };
   const left = viewport.safeInsets.left / viewport.scale;

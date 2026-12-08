@@ -15,6 +15,17 @@ import radioLayout from "../data/originalSettingsRadioLayout.json";
 import type { SimulatorMenuSettings } from "../app/simulator/menuSettings";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
 import type { OriginalButtonBinding, OriginalRadioBinding, OriginalSliderBinding, OriginalViewBindings } from "./OriginalPrefabView";
+import { ORIGINAL_SCROLL_POPUP_WIDTH, originalScrollPopupBox } from "./OriginalScrollPopupList";
+
+/**
+ * The 录制 section on the 系统设置 page holds the encoder list: it is drawn in place of the おすすめストーリー紹介 title
+ * bar's sprite (this id), under the 画面固定 bar renamed 编码器, the list's row lined up with the bar's ends.
+ */
+export const RECORDING_ENCODER_HOST = 453;
+const RECORDING_ENCODER_BAR_WIDTH = 920, RECORDING_ENCODER_INDENT = 24;
+/** The list's own width such that its row spans the bar from the indent to the bar's right end. */
+export const RECORDING_ENCODER_LIST_WIDTH = RECORDING_ENCODER_BAR_WIDTH - RECORDING_ENCODER_INDENT
+  - (originalScrollPopupBox().width - ORIGINAL_SCROLL_POPUP_WIDTH);
 
 export interface OriginalSettingsDraft {
   options: EditorOptionSettings; fps: number; mv: boolean; alpha: number; combo: boolean;
@@ -26,7 +37,7 @@ export const ORIGINAL_SETTINGS_PAGES = ["livesettingstabpage", "liveeffectvolume
 type PageUpdate = (change: (previous: OriginalSettingsDraft) => OriginalSettingsDraft) => void;
 
 export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsDraft, update: PageUpdate,
-  openGuide?: (key: OriginalSettingsGuideKey) => void, openRhythmAdjust?: () => void) {
+  openGuide?: (key: OriginalSettingsGuideKey) => void, openRhythmAdjust?: () => void, recordingSection = false) {
   const source = new OriginalPrefabModel(ORIGINAL_PREFABS[ORIGINAL_SETTINGS_PAGES[page]!]!);
   const components: Record<number, OriginalData> = {};
   const nodes: NonNullable<OriginalOverrides["nodes"]> extends Readonly<infer T> ? T : never = {};
@@ -245,8 +256,27 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     }
   }
   if (page === 3) {
-    hideChildren("Contents/ScrollView/Contents", ["Row_System", "Row_Download", "UnderMultiPlayMVDownloadCaution"]);
+    hideChildren("Contents/ScrollView/Contents", ["Row_Download", "UnderMultiPlayMVDownloadCaution",
+      ...recordingSection ? [] : ["Row_System"]]);
     hideChildren("Contents/ScrollView/Contents/SystemVolumeRow", ["ROW3"]);
+    // 录制: the original's システム row, moved up by the hidden ボイス row (its pitch from the SE row), keeping its caption
+    // and one item: 画面固定's title bar as 编码器, widened to the volume rows' bars, and the encoder list under it.
+    const system = "Contents/ScrollView/Contents/Row_System";
+    place(system, -600 + (368 - 211));
+    hideChildren(system, ["BatteryCaution", "LifeBoostCheck", "Description", "EnableInteractionTalkCostumeDialog",
+      "AutoSelectMusicNotification", "EnableInteractionTalkCostumeDialogDescription", "ShowHiSpeedDialogCheck",
+      "AutoSelectDescription", "HiSpeedDescription"]);
+    hideChildren(`${system}/ScreenOrientation`, ["Body"]);
+    hideChildren(`${system}/RecommendStory`, ["Body"]);
+    hideChildren(`${system}/RecommendStory/SubTitle/base`, ["label"]);
+    components[433] = { mText: "录制" };
+    components[443] = { mText: "编码器" };
+    components[418] = { mWidth: RECORDING_ENCODER_BAR_WIDTH };
+    const box = originalScrollPopupBox(RECORDING_ENCODER_LIST_WIDTH);
+    // The list's row sits under the bar with the volume rows' bar-to-control gap, its left end on the Body's indent
+    // (the host is left-middle pivoted).
+    place(`${system}/RecommendStory`, -51 - 62, -476 + RECORDING_ENCODER_INDENT);
+    components[RECORDING_ENCODER_HOST] = { mWidth: box.width, mHeight: box.height };
     volume(345, draft.options.simulatorSettings.systemBgmVolumePercent,
       value => native("systemBgmVolumePercent", value), 0.01);
     volume(477, draft.options.simulatorSettings.systemSeVolumePercent,

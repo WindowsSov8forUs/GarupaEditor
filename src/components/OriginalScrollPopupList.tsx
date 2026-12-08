@@ -57,7 +57,10 @@ const CELL_ID = 1_000_000;
 export interface OriginalScrollPopupOption { key: string; label: string }
 
 /** The prefab with one runtime cell per option under the grid, and the runtime state written to the authored nodes. */
-function buildModel(options: readonly OriginalScrollPopupOption[], value: string, scroll: number, open: boolean, width: number) {
+function buildModel(options: readonly OriginalScrollPopupOption[], value: string, scroll: number, open: boolean, width: number,
+  oneLine: boolean) {
+  // One line: a label too long for the row shrinks (the label's own ShrinkContent) instead of wrapping.
+  const lines = oneLine ? { mMaxLineCount: 1 } : {};
   // Width change: parts anchored to an edge move by half of it, parts spanning the width grow by all of it.
   const change = width - ORIGINAL_SCROLL_POPUP_WIDTH;
   const triggerLabelNode = base.nodes.get(triggerLabel.node)!, arrowNode = base.nodes.get(arrow.node)!;
@@ -76,7 +79,7 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
     id: CELL_ID + index, node: CELL_ID + index, kind: "UILabel", data: {
       ...triggerLabel.data, mText: option.label, mFontSize: popupList.data.fontSize, mColor: fontColor,
       mWidth: runtime.cell.labelWidth + change, mHeight: cellHeight, mPivot: 4, mAlignment: runtime.cell.labelAlignment,
-      mSpacingX: runtime.cell.labelSpacingX, mOverflow: runtime.cell.labelOverflow, mDepth: popupList.data.cellDepth,
+      mSpacingX: runtime.cell.labelSpacingX, mOverflow: runtime.cell.labelOverflow, mDepth: popupList.data.cellDepth, ...lines,
     },
   }));
   const index = Math.max(0, options.findIndex(option => option.key === value));
@@ -107,7 +110,7 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
       [base.componentAt(selected.id, "UISprite")!.id]: wider(base.componentAt(selected.id, "UISprite")!),
       [base.componentAt(clipBase.id, "UIPanel")!.id]: widerClip(base.componentAt(clipBase.id, "UIPanel")!),
       [clip.id]: widerClip(clip),
-      [triggerLabel.id]: { mText: options.find(option => option.key === value)?.label ?? "", ...wider(triggerLabel) },
+      [triggerLabel.id]: { mText: options.find(option => option.key === value)?.label ?? "", ...wider(triggerLabel), ...lines },
       [arrow.id]: { mFlip: open ? runtime.open.arrowFlip : runtime.close.arrowFlip },
       [base.componentAt(thumb.id, "UISprite")!.id]: { mHeight: thumbHeight },
     },
@@ -116,13 +119,15 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
 
 const originStyle = (box: { x: number; y: number }): CSSProperties => ({ left: -box.x, top: -box.y });
 
-export function OriginalScrollPopupList({ label, options, value, onChange, width = ORIGINAL_SCROLL_POPUP_WIDTH }: {
+export function OriginalScrollPopupList({ label, options, value, onChange, width = ORIGINAL_SCROLL_POPUP_WIDTH, oneLine = false }: {
   label: string;
   options: readonly OriginalScrollPopupOption[];
   value: string;
   onChange(key: string): void;
   /** Width of the row and the list in design units (the original's 400 by default). */
   width?: number;
+  /** Keep every label on one line, shrinking a long one, as for long device names. */
+  oneLine?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -133,7 +138,8 @@ export function OriginalScrollPopupList({ label, options, value, onChange, width
   const content = options.length * cellHeight, view = listHeight - softness * 2;
   const travel = Math.max(0, content - view);
   const shown = open || closing;
-  const model = useMemo(() => buildModel(options, value, scroll, shown && !closing, width), [options, value, scroll, shown, closing, width]);
+  const model = useMemo(() => buildModel(options, value, scroll, shown && !closing, width, oneLine),
+    [options, value, scroll, shown, closing, width, oneLine]);
   const triggerBox = model.rect(model.components.get(triggerCollider.id)!);
   const listWidth = clipWidth + width - ORIGINAL_SCROLL_POPUP_WIDTH;
   const closeTimer = useRef<number | undefined>(undefined);

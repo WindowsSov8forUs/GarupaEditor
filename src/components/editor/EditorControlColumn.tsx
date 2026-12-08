@@ -26,7 +26,7 @@ export function formatPlaybackClock(seconds: number, withHours: boolean): string
 }
 const hasHours = (seconds: number) => Number.isFinite(seconds) && seconds >= 3600;
 
-/** The rehearsal-style time HUD: current playback time over the audio length. */
+/** The rehearsal-style time HUD: current playback time over how long playback runs (the BGM or, past it, the last note). */
 export function EditorPlaybackClock({ getSeconds, maxSeconds, designUnits = false }: { getSeconds(): number; maxSeconds: number;
   designUnits?: boolean }) {
   const withHours = hasHours(maxSeconds);

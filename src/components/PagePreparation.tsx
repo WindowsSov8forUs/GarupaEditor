@@ -1,6 +1,7 @@
 import { Component, createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { originalLoading } from "./originalLoadingState";
 import { downloadActivity } from "../services/downloadActivity";
+import { UserFacingError } from "../services/userFacingError";
 
 type Preparation = { report(owner: object, pending: boolean, error?: unknown): void; remove(owner: object): void };
 const Context = createContext<Preparation | null>(null);
@@ -84,7 +85,7 @@ export function PagePreparation({ children, onReady, onError }: {
         const owner = {}; coordinator.api.report(owner, true);
         const dispose = () => { media.removeEventListener("loadedmetadata", loaded); media.removeEventListener("error", failed); cleanup.delete(media); coordinator.api.remove(owner); };
         const loaded = () => { dispose(); };
-        const failed = () => { dispose(); coordinator.api.report(owner, false, new Error("视频元数据读取失败")); };
+        const failed = () => { dispose(); coordinator.api.report(owner, false, new UserFacingError("视频无法读取，请检查文件是否损坏。")); };
         cleanup.set(media, { src, dispose }); media.addEventListener("loadedmetadata", loaded); media.addEventListener("error", failed);
         if (media.error) failed();
       }

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="54" viewBox="0 0 60 54">
+  <path d="M 45.8 19.4 A 17.6 17.4 0 0 0 30.2 9.8" fill="none" stroke="#505050" stroke-width="5.4" stroke-linecap="round"/>
+  <polygon points="23.5,9.7 30.0,3.3 30.0,16.1" fill="#505050" stroke="#505050" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 15.6 34.4 A 17.6 17.4 0 0 0 31.1 44.0" fill="none" stroke="#505050" stroke-width="5.4" stroke-linecap="round"/>
+  <polygon points="37.8,43.9 31.3,37.5 31.3,50.3" fill="#505050" stroke="#505050" stroke-width="2.5" stroke-linejoin="round"/>
+  <g transform="translate(-36.2, -14.2)" fill="#505050">
+    <ellipse cx="47.2" cy="36.6" rx="4.55" ry="3.95" transform="rotate(-12 47.2 36.6)"/>
+    <rect x="50.45" y="25.55" width="1.15" height="10.95"/>
+    <path d="M 51.55 25.55 C 51.97 26.90 55.70 26.40 57.15 29.65 L 57.15 33.90 C 55.70 30.65 51.97 31.15 51.55 29.80 Z"/>
+  </g>
+  <g fill="#505050">
+    <rect x="40.6" y="26.4" width="10.6" height="11.2" rx="1.6"/>
+    <path d="M 52.4 29.7 L 56.6 27.0 Q 57.4 26.5 57.4 27.5 L 57.4 36.5 Q 57.4 37.5 56.6 37.0 L 52.4 34.3 Z"/>
+  </g>
+</svg>

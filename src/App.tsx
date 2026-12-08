@@ -13,6 +13,7 @@ import { StartupReadinessContext } from "./app/startupReadiness";
 import { isMobileRuntime } from "./app/mobileRuntime";
 import { SimulatorLoadingBoundary } from "./app/simulator/SimulatorLoadingBoundary";
 import StartupResourceDialog from "./app/StartupResourceDialog";
+import { userFacingReason } from "./services/userFacingError";
 
 const ChartEditorController = lazy(() => import("./app/ChartEditorController"));
 let preparedEditor: typeof ChartEditorController | typeof import("./app/ChartEditorController").default;
@@ -48,13 +49,13 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
   static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
     return {
       hasError: true,
-      message: error instanceof Error ? error.message : "Unknown error",
+      message: userFacingReason(error) ?? "发生未知错误，请重试。",
     };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error("Unhandled app render error:", error, info);
-    this.context?.report("editor", false, String(error));
+    this.context?.report("editor", false, userFacingReason(error) ?? "编辑器界面加载失败，请重试。");
   }
 
   private handleRecover = () => {
@@ -66,7 +67,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
     if (this.state.hasError) {
       return (
         <StartupResourceDialog title="界面渲染异常"
-          error={this.state.message || "未知错误"} warnings={[]}
+          error={this.state.message || "发生未知错误，请重试。"}
           onRetry={this.handleRecover} />
       );
     }

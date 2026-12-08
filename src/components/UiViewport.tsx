@@ -1,24 +1,42 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useUiViewport } from "./useUiViewport";
+import { useUiViewport, type UiProjection, type UiProjectionName } from "./useUiViewport";
 import "./UiViewport.css";
 
-/** Window-level values also reach portals, bootstrap screens and separate window routes. */
+/** A projection's CSS variables: the window's (pages) at the root, the editor workspace's on its element. */
+export function uiProjectionVariables(view: UiProjection): Record<string, string> {
+  return {
+    "--ui-scale": String(view.scale),
+    "--ui-logical-width": `${view.logicalWidth}px`,
+    "--ui-logical-height": `${view.logicalHeight}px`,
+    "--ui-safe-left": `${view.safeInsets.left}px`, "--ui-safe-right": `${view.safeInsets.right}px`,
+    "--ui-safe-top": `${view.safeInsets.top}px`, "--ui-safe-bottom": `${view.safeInsets.bottom}px`,
+    "--ui-safe-logical-width": `${(view.width - view.safeInsets.left - view.safeInsets.right) / view.scale}px`,
+    "--ui-safe-logical-height": `${(view.height - view.safeInsets.top - view.safeInsets.bottom) / view.scale}px`,
+  };
+}
+
+/** The variables of a projection for an element's style (React re-renders it with the viewport). */
+export function useUiProjectionStyle(projection: UiProjectionName): CSSProperties {
+  return uiProjectionVariables(useUiViewport(projection)) as CSSProperties;
+}
+
+/**
+ * Window-level values also reach portals, bootstrap screens and separate window routes. The editor's own values are
+ * there too (--ui-editor-*), for the shell that frames its workspace.
+ */
 export function UiViewportRoot({ children }: { children: ReactNode }) {
-  const view = useUiViewport();
+  const view = useUiViewport("page"), editor = useUiViewport("editor");
   useLayoutEffect(() => {
     const root = document.documentElement;
     const values = {
-      "--ui-scale": String(view.scale),
-      "--ui-logical-width": `${view.logicalWidth}px`,
-      "--ui-logical-height": `${view.logicalHeight}px`,
-      "--ui-safe-left": `${view.safeInsets.left}px`, "--ui-safe-right": `${view.safeInsets.right}px`,
-      "--ui-safe-top": `${view.safeInsets.top}px`, "--ui-safe-bottom": `${view.safeInsets.bottom}px`,
-      "--ui-safe-logical-width": `${(view.width - view.safeInsets.left - view.safeInsets.right) / view.scale}px`,
-      "--ui-safe-logical-height": `${(view.height - view.safeInsets.top - view.safeInsets.bottom) / view.scale}px`,
+      ...uiProjectionVariables(view),
+      "--ui-editor-scale": String(editor.scale),
+      "--ui-editor-safe-left": `${editor.safeInsets.left}px`, "--ui-editor-safe-right": `${editor.safeInsets.right}px`,
+      "--ui-editor-safe-top": `${editor.safeInsets.top}px`, "--ui-editor-safe-bottom": `${editor.safeInsets.bottom}px`,
     };
     for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
     root.dataset.uiLayout = view.stacked ? "stacked" : "columns";
-  }, [view]);
+  }, [view, editor]);
   return children;
 }
 

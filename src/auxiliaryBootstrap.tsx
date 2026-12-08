@@ -12,6 +12,7 @@ import { ApplicationResourceProvider } from "./resources/applicationResourceCont
 import { bootstrapApplicationResources } from "./resources/applicationResources";
 import { SimulatorLoadingBoundary } from "./app/simulator/SimulatorLoadingBoundary";
 import { isMobileRuntime } from "./app/mobileRuntime";
+import { userFacingReason } from "./services/userFacingError";
 
 interface AppErrorBoundaryState {
   hasError: boolean;
@@ -25,8 +26,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode; onError?: (error
   };
 
   static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
-    const message = error instanceof Error ? error.message : String(error);
-    return { hasError: true, message };
+    return { hasError: true, message: userFacingReason(error) ?? "窗口出现异常，请关闭后重试。" };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
@@ -56,19 +56,8 @@ class AppErrorBoundary extends Component<{ children: ReactNode; onError?: (error
               width: "100%",
             }}
           >
-            <h2 style={{ marginTop: 0 }}>界面渲染发生异常</h2>
-            <p style={{ marginBottom: "12px" }}>请把下面错误内容发给开发者：</p>
-            <pre
-              style={{
-                margin: 0,
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-                color: "#ffd6de",
-                fontFamily: "Consolas, monospace",
-              }}
-            >
-              {this.state.message || "Unknown error"}
-            </pre>
+            <h2 style={{ marginTop: 0 }}>界面渲染异常</h2>
+            <p style={{ margin: 0 }}>{this.state.message}</p>
           </section>
         </main>
       );
@@ -97,7 +86,7 @@ void connectNativeDownloads().then(() => bootstrapApplicationResources()).then(a
       ) : (
         <main className="ui-fallback-page">
           <section className="ui-fallback-content ui-design-scale">
-            资源系统初始化失败：{resources.failure.capability}：{resources.failure.boundary}
+            窗口初始化失败，请关闭后重试。
           </section>
         </main>
       )}
@@ -106,6 +95,6 @@ void connectNativeDownloads().then(() => bootstrapApplicationResources()).then(a
   if (resources.status === "rejected") await presentAuxiliaryWindow();
 }).catch(async (error: unknown) => {
   finishBootstrap(error); appLog("error", "application.bootstrap.exception", { error });
-  renderApplication(<main className="ui-fallback-page"><section className="ui-fallback-content ui-design-scale">资源系统初始化失败：{error instanceof Error ? error.message : String(error)}</section></main>);
+  renderApplication(<main className="ui-fallback-page"><section className="ui-fallback-content ui-design-scale">窗口初始化失败，请关闭后重试。</section></main>);
   await presentAuxiliaryWindow();
 });

@@ -6,7 +6,8 @@ export type OfficialMasterSources = Partial<Record<MasterServer, OfficialMasterS
 export function mergeOfficialMusic(sources: OfficialMasterSources, now: number) {
   const ordered = OFFICIAL_SERVER_ORDER
     .flatMap(server => sources[server] ? [{ server, master: sources[server]!.master }] : []);
-  if (!ordered.length) throw new Error("没有可用的完整官方主表");
+  // The library checks for a master before merging; this is an internal assertion, never shown.
+  if (!ordered.length) throw new Error("mergeOfficialMusic: no master to merge");
   const master: OfficialMaster = structuredClone(ordered[0]!.master);
   master.masterMusicList.entries = [];
   master.masterMusicDifficultyList.entries = [];

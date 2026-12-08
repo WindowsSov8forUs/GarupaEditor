@@ -1,4 +1,5 @@
 import type { DownloadFailureKind } from "../services/downloadError";
+import { UserFacingError } from "../services/userFacingError";
 export type ResourceOrigin = "builtin" | "network" | "workspace" | "user";
 
 export type ResourceKind =
@@ -197,10 +198,12 @@ export interface ResourceFailure {
 }
 
 /**
- * A plain error for a rejected resource operation, worded `message` (by default the failure's boundary) and
- * carrying the failure: what kind of failure it was (a download's, say) outlives the wording.
+ * An error for a rejected resource operation, carrying the failure: what kind of failure it was (a download's, say)
+ * outlives the wording. Worded for users (a UserFacingError) when the failure has a userMessage; otherwise a plain
+ * error worded `message` (by default the failure's boundary).
  */
 export function resourceFailureAsError(failure: ResourceFailure, message: string = failure.boundary): Error {
+  if (failure.userMessage !== undefined) return Object.assign(new UserFacingError(failure.userMessage), { failure });
   return Object.assign(new Error(message), { failure });
 }
 

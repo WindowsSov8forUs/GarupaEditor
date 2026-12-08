@@ -11,6 +11,15 @@ import { OriginalPrefabModel, ORIGINAL_PREFABS } from "./originalPrefabModel";
 import { OriginalSkinPreviewMotion } from "./originalSkinPreviewMotion";
 import type { OriginalAnimatedSkinResources } from "./useOriginalAnimatedSkinResources";
 import type { OriginalSkinPreviewResources } from "./useOriginalSkinPreviewResources";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
+
+/** The reason shown when the preview fails: the error's own text when written for users, otherwise a short one. */
+function previewFailureReason(error: unknown): string {
+  const reason = userFacingReason(error);
+  if (reason === null) appLog("error", "settings.skin-preview-render-failed", { error });
+  return reason ?? "皮肤预览无法显示。";
+}
 
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.skinpreview!);
 const field = source.rect(source.components.get(49)!);
@@ -132,7 +141,7 @@ export function OriginalSkinPreview({ resources, animated, effects, speed, noteS
         target.dataset.previewEffectPack = next.effects?.profile.packIdentity ?? "unavailable";
         setPrepared(true);
       } catch (error) {
-        if (active && revision === generation) failure.current?.(error instanceof Error ? error.message : String(error));
+        if (active && revision === generation) failure.current?.(previewFailureReason(error));
       } finally {
         created.forEach(texture => texture.destroy(true)); replacement?.dispose();
       }
@@ -239,7 +248,7 @@ export function OriginalSkinPreview({ resources, animated, effects, speed, noteS
       try { paint(timestamp); }
       catch (error) {
         frame = 0;
-        failure.current?.(error instanceof Error ? error.message : String(error));
+        failure.current?.(previewFailureReason(error));
       }
     };
     const show = () => {
@@ -255,7 +264,7 @@ export function OriginalSkinPreview({ resources, animated, effects, speed, noteS
       canvas.style.display = "block"; target.appendChild(canvas);
       controller.current = { update: () => { void prepare(); }, show };
       await prepare(); show();
-    })().catch(error => { if (active) failure.current?.(error instanceof Error ? error.message : String(error)); });
+    })().catch(error => { if (active) failure.current?.(previewFailureReason(error)); });
     return () => {
       active = false; generation++; controller.current = null;
       cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", resetClock);

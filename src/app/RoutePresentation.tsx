@@ -46,7 +46,7 @@ export async function presentAuxiliaryWindow() {
       await current.show();
       // The live window takes input as soon as its gameplay surface is presented.
       if (location.hash.startsWith("#simulator")) await current.setFocus();
-    } catch (cause) { error = String(cause); }
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     await emit("application:page-presented", { requestId, error });
   }
 }

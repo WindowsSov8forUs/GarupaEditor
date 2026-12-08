@@ -13,6 +13,7 @@ import { useUiViewport } from "../components/useUiViewport";
 import { appLog, loggedInvoke as invoke } from "../logging/applicationLogger";
 import { useApplicationResourceManager, useApplicationResourceUrl } from "../resources/applicationResourceContext";
 import type { ResourceSnapshotId } from "../resources/contracts";
+import { UserFacingError, userFacingReason } from "../services/userFacingError";
 import { decodeAppliedSkinResources, type AppliedSkinResources } from "../skin/resourceSkinDecoder";
 import { projectSkinRuntimeResourceMap } from "../skin/resourceSkinProjection";
 import {
@@ -95,7 +96,7 @@ function drawCover(context: CanvasRenderingContext2D, image: HTMLImageElement, w
 }
 
 /** A field lane image unprojected flat (previewLaneStrip), or null while it loads or for no URL. */
-function useFlatLane(url: string | null, onError: (message: string) => void): HTMLCanvasElement | null {
+function useFlatLane(url: string | null, onError: () => void): HTMLCanvasElement | null {
   const [lane, setLane] = useState<{ url: string; art: HTMLCanvasElement } | null>(null);
   const error = useRef(onError); error.current = onError;
   useEffect(() => {
@@ -105,7 +106,7 @@ function useFlatLane(url: string | null, onError: (message: string) => void): HT
       .then(image => { if (!cancelled) setLane({ url, art: unprojectFieldRows(image) }); })
       .catch(cause => {
         appLog("error", "static-render.lane-art.failed", { error: cause });
-        if (!cancelled) error.current(cause instanceof Error ? cause.message : String(cause));
+        if (!cancelled) error.current();
       });
     return () => { cancelled = true; };
   }, [url]);
@@ -144,7 +145,8 @@ export default function StaticChartRenderWindow() {
     let unlisten: (() => void) | null = null;
     void (async () => {
       if (!requestId) {
-        setErrorMessage("缺少预览请求标识，无法接收数据。");
+        appLog("error", "static-render.request-id-missing", {});
+        setErrorMessage("预览初始化失败，请关闭窗口后重试。");
         return;
       }
       if (isMobileRoute || isMobileRuntime()) {
@@ -166,7 +168,7 @@ export default function StaticChartRenderWindow() {
         await emit("static-render:ready", { requestId, label: currentWindow.label });
       } catch (error) {
         appLog("error", "static-render.operation.failed", { error });
-        if (!disposed) setErrorMessage(`预览窗口初始化失败：${error instanceof Error ? error.message : String(error)}`);
+        if (!disposed) setErrorMessage("预览初始化失败，请关闭窗口后重试。");
       }
     })();
     return () => {
@@ -183,7 +185,9 @@ export default function StaticChartRenderWindow() {
 
   const validPayload = payload !== null && payload.schemaVersion === 3 ? payload : null;
   useEffect(() => {
-    if (payload !== null && payload.schemaVersion !== 3) setErrorMessage("静态渲染请求使用了不受支持的数据格式。");
+    if (payload === null || payload.schemaVersion === 3) return;
+    appLog("error", "static-render.payload-unsupported", {});
+    setErrorMessage("预览数据格式不兼容，请重启应用后重试。");
   }, [payload]);
 
   return <main className="static-render-page">
@@ -219,7 +223,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       setSkinResources(owned);
     })().catch(error => {
       appLog("error", "static-render.resources.failed", { error });
-      if (!disposed) errorRef.current(`静态渲染资源加载失败：${error instanceof Error ? error.message : String(error)}`);
+      if (!disposed) errorRef.current("预览资源加载失败，请关闭窗口后重试。");
     });
     return () => {
       disposed = true;
@@ -243,18 +247,22 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
   }, [resourceUrls]);
 
   // The background and the lane art, as the skin settings pick them (the editor's track uses the same lane art).
-  const skinPreview = useOriginalSkinPreviewResources(payload.skinRecipe, message => errorRef.current(`轨道贴图失败：${message}`), { includeSamples: false });
+  const laneFailed = () => errorRef.current("轨道贴图加载失败。");
+  const laneError = (message: string) => {
+    appLog("error", "static-render.lane-art.failed", { error: message });
+    laneFailed();
+  };
+  const skinPreview = useOriginalSkinPreviewResources(payload.skinRecipe, laneError, { includeSamples: false });
   const backgroundUrl = skinPreview.background ?? defaultBackground;
   // A HABAHIRO chart's lane art is the skin00 field, then the HABAHIRO one from the lane change; an ordinary chart's is
   // the skin settings' field.
   const habahiro = payload.habahiroLane;
-  const laneError = (message: string) => errorRef.current(`轨道贴图失败：${message}`);
   const beforeLaneUrl = useOriginalFieldLane(habahiro ? habahiro.beforeField : null, laneError);
   const afterLaneUrl = useOriginalFieldLane(habahiro && habahiro.swapTimeSec !== null ? habahiro.afterField : null, laneError);
   const firstLaneUrl = habahiro ? beforeLaneUrl : skinPreview.lane;
   const secondLaneUrl = habahiro && habahiro.swapTimeSec !== null ? afterLaneUrl : null;
-  const firstLane = useFlatLane(firstLaneUrl, laneError);
-  const secondLane = useFlatLane(secondLaneUrl, laneError);
+  const firstLane = useFlatLane(firstLaneUrl, laneFailed);
+  const secondLane = useFlatLane(secondLaneUrl, laneFailed);
   const laneArt = useMemo<PreviewImages["laneArt"]>(() => {
     if (firstLane === null) return null;
     if (habahiro?.swapTimeSec == null) return { before: firstLane, after: null, swapTimeSec: null };
@@ -436,7 +444,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
     const ratio = Math.min(MAX_RENDER_DPR, Math.max(1, window.devicePixelRatio || 1), MAX_EXPORT_CANVAS_WIDTH / width,
       MAX_EXPORT_CANVAS_HEIGHT / height, Math.sqrt(MAX_EXPORT_CANVAS_PIXELS / (width * height)));
     if (ratio < 0.5) {
-      onDialog({ tone: "error", message: `导出尺寸超过浏览器可处理上限（${width}×${height}）。\n请缩小后重试。` });
+      onDialog({ tone: "error", message: `导出图片尺寸超出上限（${width}×${height}），请缩小预览比例后重试。` });
       return;
     }
     setExporting(true);
@@ -445,12 +453,15 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       const context = canvas.getContext("2d");
-      if (!context) throw new Error("无法创建导出画布。");
+      if (!context) throw new UserFacingError("无法生成导出图片，请缩小比例后重试。");
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "high";
       // As the window shows it: the background and the mask under the columns.
-      drawCover(context, await loadImage(backgroundUrl), width, height);
+      const background = await loadImage(backgroundUrl).catch((cause: unknown) => {
+        throw new UserFacingError("背景图片读取失败。", cause);
+      });
+      drawCover(context, background, width, height);
       context.fillStyle = MASK_COLOR;
       context.fillRect(0, 0, width, height);
       current.columns.forEach((info, column) =>
@@ -464,10 +475,11 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       const savedPath = isMobileRuntime()
         ? await saveFileToDevice(defaultFileName, "image/png", Uint8Array.from(atob(base64), char => char.charCodeAt(0)))
         : await invoke<string | null>("save_chart_png_via_dialog", { defaultFileName, pngBase64: base64 });
-      onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `导出完成：${savedPath}` : "已取消导出。" });
+      onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `图片已导出到 ${savedPath.replace(/\\/g, "/")}` : "已取消导出。" });
     } catch (error) {
       appLog("error", "static-render.operation.failed", { error });
-      onDialog({ tone: "error", message: `导出失败：${error instanceof Error ? error.message : String(error)}` });
+      const reason = userFacingReason(error);
+      onDialog({ tone: "error", message: reason === null ? "图片导出失败。" : `图片导出失败：\n${reason}` });
     } finally {
       setExporting(false);
     }

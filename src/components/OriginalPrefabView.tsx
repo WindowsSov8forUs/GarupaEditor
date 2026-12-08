@@ -314,7 +314,9 @@ function OriginalPrefabViewInner({ model: source, root, bindings: initialBinding
     {components.map(component => {
       if (covers.has(component.id) || sliderParts.has(component.id)) return null;
       switch (component.kind) {
-        case "UISprite": return <SpriteView key={component.id} model={model} component={component} />;
+        case "UISprite": return bindings.textures?.[component.id] !== undefined
+          ? <div key={component.id} style={{ ...rectStyle(model, component), pointerEvents: "none" }}>{bindings.textures[component.id]}</div>
+          : <SpriteView key={component.id} model={model} component={component} />;
         case "UILabel": return <LabelView key={component.id} model={model} component={component} fontRevision={fontRevision}
           onMeasured={bindings.labelMeasurements?.[component.id]} naturalSize={bindings.labelNaturalSizes?.[component.id]}
           horizontalScroll={bindings.horizontalScrollLabels?.has(component.id)} />;

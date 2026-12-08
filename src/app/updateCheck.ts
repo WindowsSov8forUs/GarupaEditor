@@ -3,6 +3,8 @@
  * offered pre-releases and releases; a release build only releases.
  */
 
+import { UserFacingError } from "../services/userFacingError";
+
 export const PROJECT_REPOSITORY_URL = "https://github.com/WindowsSov8forUs/GarupaEditor";
 const RELEASES_API = "https://api.github.com/repos/WindowsSov8forUs/GarupaEditor/releases?per_page=20";
 
@@ -51,7 +53,8 @@ const CHECK_CACHE_MS = 5 * 60 * 1000;
 let cachedCheck: { at: number; current: string; result: UpdateCheckResult } | null = null;
 
 /** A failed check, its reason in words for the window (GitHub's status, or no connection). */
-export class UpdateCheckError extends Error {}
+/** A failed update check; its message is written for the user. */
+export class UpdateCheckError extends UserFacingError {}
 
 /**
  * The newest release against `current`. A result from the last few minutes is reused (GitHub limits unauthenticated
@@ -66,12 +69,19 @@ export async function checkForUpdate(current: string, signal?: AbortSignal, forc
     response = await fetch(RELEASES_API, { signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
   } catch (cause) {
     if (signal?.aborted) throw cause;
-    throw new UpdateCheckError("无法连接 GitHub");
+    throw new UpdateCheckError("无法连接 GitHub", cause);
   }
   if (response.status === 403 || response.status === 429) throw new UpdateCheckError("GitHub 请求受限，请稍后再试");
-  if (!response.ok) throw new UpdateCheckError(`GitHub 返回 ${response.status}`);
-  const releases = await response.json() as { tag_name?: string; html_url?: string; published_at?: string;
+  if (!response.ok) throw new UpdateCheckError(`GitHub 服务异常（HTTP ${response.status}）`);
+  let releases: { tag_name?: string; html_url?: string; published_at?: string;
     draft?: boolean; prerelease?: boolean }[];
+  try {
+    releases = await response.json();
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    throw new UpdateCheckError("更新信息格式异常，请稍后再试", cause);
+  }
+  if (!Array.isArray(releases)) throw new UpdateCheckError("更新信息格式异常，请稍后再试");
   // Testers (a pre-release build) follow pre-releases too; everyone else only releases.
   const includePrereleases = isPrereleaseVersion(current);
   let latest: ReleaseInfo | null = null;

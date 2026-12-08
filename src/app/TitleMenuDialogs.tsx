@@ -152,7 +152,7 @@ function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }
   const newer = state.status === "done" && state.result.newer;
   const published = latest ? releaseDate(latest.publishedAt) : "";
   // One sentence per state (the running version is in the title's corner); the message keeps one height throughout.
-  const text = state.status === "checking" ? "正在检查更新…"
+  const text = state.status === "checking" ? "正在检查更新……"
     : state.status === "failed" ? `检查更新失败：${state.message}`
       : newer ? `发现新版本：${latest!.version}${published ? `（${published}）` : ""}`
         : "当前已是最新版本";

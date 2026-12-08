@@ -13,7 +13,7 @@ type AppSettingsModalProps = EditorSettingsModalProps & {
   /** 新建工程: called once the menu has closed. */
   onNewProject?: () => void;
   optionsOpen?: boolean; onOptionsClose?: () => void;
-  onSimulator: () => void; onSkinLibrary: () => void; onAccount: () => void;
+  onAccount: () => void;
   onSettingsError?: (message: string, unreachable?: boolean) => void;
 };
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.menulistdialog!);

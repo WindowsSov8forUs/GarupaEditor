@@ -1,6 +1,7 @@
 import { originalLoading } from "./originalLoadingState";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import type { EditorSettingsModalProps } from "./EditorSettingsModal";
@@ -14,7 +15,11 @@ import { useOriginalSkinSound } from "./useOriginalSkinSound";
 import { OriginalSettingsGuide, type OriginalSettingsGuideKey } from "./OriginalSettingsGuide";
 import { OriginalRhythmAdjustDialog } from "./OriginalRhythmAdjustDialog";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData } from "./originalPrefabModel";
-import { buildOriginalSettingsPage, buildOriginalWindowSection, type OriginalSettingsDraft } from "./originalSettingsPage";
+import { buildOriginalSettingsPage, buildOriginalWindowSection, RECORDING_ENCODER_HOST, RECORDING_ENCODER_LIST_WIDTH,
+  type OriginalSettingsDraft } from "./originalSettingsPage";
+import { OriginalScrollPopupList } from "./OriginalScrollPopupList";
+import { useRecordingEncoders } from "./useRecordingEncoders";
+import { effectiveRecordingEncoder } from "../app/videoExport/videoEncoderChoice";
 import { isDesktopRuntime } from "../app/mobileRuntime";
 import { DEFAULT_PLAYBACK_WINDOW_PRESET_ID, DEFAULT_WINDOW_PRESET_ID } from "../chartCore";
 import { OriginalPageVisible, type OriginalButtonBinding } from "./OriginalPrefabView";
@@ -24,6 +29,7 @@ import { OriginalSpecialSkinSelectDialog, OriginalSpecialSkinDetailDialog } from
 import { useOriginalSpecialSkinPreparation } from "./useOriginalSpecialSkinPreparation";
 import { hasAppliedSpecialComponent, selectSpecialSkin, selectableSpecialSkins, specialSkinMaster, type SelectedSpecialSkin } from "./originalSpecialSkinSelection";
 
+/** `onSettingsError`'s message is the reason, written for users; empty when there is none to show. */
 type Props = EditorSettingsModalProps & { onSettingsError?: (message: string, unreachable?: boolean) => void };
 const shell = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const tabComponents = [...shell.components.values()].filter(item => item.kind === "LockableTabButton")
@@ -114,8 +120,25 @@ export function OriginalGameSettingsModal(props: Props) {
   // Prepare all retained settings pages before presenting the dialog so a first
   // tab visit does not start image decoding or create its preview renderer.
   if (props.open && ready) for (let index = 0; index < 4; index++) visitedPages.current.add(index);
-  const pages = useMemo(() => Array.from({ length: 4 }, (_, index) =>
-    buildOriginalSettingsPage(index, draft, setDraft, setGuide, () => setRhythmAdjust(true))), [draft]);
+  // 系统设置 → 录制: the encoders this device can record with, once it has answered.
+  const recordingEncoders = useRecordingEncoders();
+  const pages = useMemo(() => Array.from({ length: 4 }, (_, index) => {
+    const page = buildOriginalSettingsPage(index, draft, setDraft, setGuide, () => setRhythmAdjust(true), recordingEncoders !== null);
+    if (index !== 3 || recordingEncoders === null) return page;
+    const chosen = effectiveRecordingEncoder(draft.options.simulatorSettings.recordingEncoder, recordingEncoders);
+    const options = recordingEncoders.length > 0 ? recordingEncoders.map(item => ({ key: item.kind, label: item.label }))
+      : [{ key: "none", label: "无可用编码器" }];
+    const choose = (key: string) => {
+      if (key !== "hardware" && key !== "software") return;
+      setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings,
+        recordingEncoder: key } } }));
+    };
+    // The host sprite's box takes no taps (textures are pictures); the list inside it does.
+    const list = <div style={{ pointerEvents: "auto", width: "100%", height: "100%" }}>
+      <OriginalScrollPopupList label="编码器" width={RECORDING_ENCODER_LIST_WIDTH} options={options} oneLine
+        value={chosen ?? "none"} onChange={choose} /></div>;
+    return { ...page, bindings: { ...page.bindings, textures: { ...page.bindings.textures, [RECORDING_ENCODER_HOST]: list } } };
+  }), [draft, recordingEncoders]);
   // Window sizes exist only for desktop windows.
   const windowSection = useMemo(() => isDesktopRuntime()
     ? buildOriginalWindowSection(draft, setDraft, props.windowPresets, windowDefaults) : undefined, [draft, props.windowPresets]);
@@ -142,7 +165,9 @@ export function OriginalGameSettingsModal(props: Props) {
       if (skinRequest.current !== request) return;
       commitSpecial(special); setSpecialDialogClosing(true);
     } catch (cause) {
-      if (skinRequest.current === request) props.onSettingsError?.(cause instanceof Error ? cause.message : String(cause), isNetworkUnreachable(cause));
+      const reason = userFacingReason(cause);
+      if (reason === null) appLog("error", "settings.special-skin-prepare-failed", { cause });
+      if (skinRequest.current === request) props.onSettingsError?.(reason ?? "限定皮肤资源读取失败。", isNetworkUnreachable(cause));
     } finally {
       loading.release();
       if (lease) void lease.release().catch(console.error);
@@ -185,7 +210,7 @@ export function OriginalGameSettingsModal(props: Props) {
       finish(); setReady(false); props.onClose();
     } catch (error) {
       finish(error);
-      props.onSettingsError?.(error instanceof Error ? error.message : String(error), isNetworkUnreachable(error));
+      props.onSettingsError?.(userFacingReason(error) ?? "", isNetworkUnreachable(error));
     } finally { savingRef.current = false; setSaving(false); }
   };
   const components: Record<number, OriginalData> = {};

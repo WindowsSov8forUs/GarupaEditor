@@ -4,7 +4,8 @@ import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSetti
 import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
 import { captureChartProject } from "../../project/projectResources";
-import { loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { appLog, loggedInvoke as invoke } from "../../logging/applicationLogger";
+import { UserFacingError, userFacingReason } from "../../services/userFacingError";
 import { useEffect, useRef, useState } from "react";
 import {
   GLOBAL_TIMING_GROUP_ID,
@@ -27,6 +28,7 @@ import { useApplicationResourceManager } from "../../resources/applicationResour
 import { createResourceRef, unavailableWorkspaceMediaIds, type ResourceRef } from "../../resources/contracts";
 import type { ChartMediaResources } from "../../resources/selections";
 import { resolveSimulatorAllPerfectStatusDisplayMode } from "../simulator/preAdaptationContract";
+import { restoreSimulatorMenuSettings } from "../simulator/menuSettings";
 
 const SETTINGS_SCHEMA_VERSION = 2;
 const MEDIA_NAMES = [["cover", "封面"], ["bgm", "音频"], ["mv", "MV"], ["illustBackground", "自定义背景"]] as const;
@@ -228,17 +230,32 @@ export function useEditorSessionCache(params: any) {
         let ignoredEventZeroCount = 0;
         let restoredAppOptionSettings = normalizeEditorOptionSettings({});
 
+        // Settings that cannot be read take their defaults and are named in one notice; they never stop the
+        // chart from being restored.
+        let settingsNotice: string | null = null;
+        let parsedSettings: unknown = null;
         if (typeof loadedSettingsJson === "string" && loadedSettingsJson.trim().length > 0) {
-          const parsedUnknown = JSON.parse(loadedSettingsJson) as unknown;
-          if (!isRecord(parsedUnknown)) {
-            throw new Error("settings cache JSON root must be an object");
+          try {
+            parsedSettings = JSON.parse(loadedSettingsJson) as unknown;
+          } catch (error) {
+            appLog("error", "settings.cache-unreadable", { error });
           }
-          const snapshot = parsedUnknown as Partial<SettingsSnapshotV1>;
-          restoredAppOptionSettings = normalizeEditorOptionSettings(
-            isRecord(snapshot.appOptionSettings)
-              ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
-              : {},
-          );
+          if (!isRecord(parsedSettings)) {
+            if (parsedSettings !== null) appLog("error", "settings.cache-unreadable", { reason: "root is not an object" });
+            settingsNotice = "设置数据已损坏，已恢复为默认设置。";
+          }
+        }
+        if (isRecord(parsedSettings)) {
+          const snapshot = parsedSettings as Partial<SettingsSnapshotV1>;
+          const appOptions = isRecord(snapshot.appOptionSettings)
+            ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
+            : {};
+          const simulator = restoreSimulatorMenuSettings(appOptions.simulatorSettings);
+          if (simulator.reset.length > 0) {
+            appLog("warn", "settings.simulator-reset", { reset: simulator.reset, value: appOptions.simulatorSettings });
+            settingsNotice = `部分游玩设置（${simulator.reset.join("、")}）数据异常，已恢复为默认值。`;
+          }
+          restoredAppOptionSettings = normalizeEditorOptionSettings({ ...appOptions, simulatorSettings: simulator.settings });
           const nextAppOptionSettings = restoredAppOptionSettings;
           setAppOptionSettings(nextAppOptionSettings);
 
@@ -342,7 +359,7 @@ export function useEditorSessionCache(params: any) {
             restoreProject(restored);
             restoredChart = true;
           } else {
-            if (parsedUnknown.schemaVersion !== 1) throw new Error("不支持的旧谱面缓存版本");
+            if (parsedUnknown.schemaVersion !== 1) throw new UserFacingError("不支持的旧谱面缓存版本");
           const snapshot = parsedUnknown as Partial<ChartSnapshotV1>;
           const nextSettings = normalizeSettings(
             isRecord(snapshot.settings) ? (snapshot.settings as Partial<ChartSettings>) : {},
@@ -437,7 +454,7 @@ export function useEditorSessionCache(params: any) {
           });
           const sortedNormalizedBpmEvents = sortBpmEvents(normalizedBpmEvents);
           if (isLastBeatOrderedBpmNegative(nextMetadata.bpm, sortedNormalizedBpmEvents)) {
-            throw new Error("会话缓存末尾 BPM 为负数，已阻止恢复。");
+            throw new UserFacingError("缓存中的谱面末尾 BPM 为负数");
           }
 
           const rawSvEvents = Array.isArray(snapshot.svEvents) ? snapshot.svEvents : [];
@@ -564,18 +581,23 @@ export function useEditorSessionCache(params: any) {
         if (restoredChart) {
           clearSelection();
           const ignoredMessages = [
-            ignoredBaseBpmCount > 0 ? `忽略 ${ignoredBaseBpmCount} 条非法基础 BPM（需 > 0）` : "",
-            ignoredEventZeroCount > 0 ? `忽略 ${ignoredEventZeroCount} 条 BPM=0 事件` : "",
+            ignoredBaseBpmCount > 0 ? `基础 BPM ${ignoredBaseBpmCount} 处` : "",
+            ignoredEventZeroCount > 0 ? `BPM=0 事件 ${ignoredEventZeroCount} 条` : "",
           ].filter((message) => message.length > 0);
           if (ignoredMessages.length > 0) {
-            showDialog(`已恢复上次的编辑内容，并${ignoredMessages.join("，")}。`);
+            showDialog(`已恢复上次的编辑内容，并自动清理了异常 BPM（${ignoredMessages.join("、")}）。`);
           }
         }
+        if (settingsNotice !== null) showDialog(settingsNotice);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const reason = userFacingReason(error);
+        if (reason === null) appLog("error", "session.restore-failed", { error });
         blockedRestoreProjectIdRef.current = project.projectId;
-        if (!cancelled) setStartupRestoreError(`会话缓存恢复失败：${message}`);
-        showDialog(`会话缓存恢复失败：\n${message}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
+        // The start offers 确定 for this question (StartupShell): the cache moves into a backup and a new project begins.
+        if (!cancelled) setStartupRestoreError(reason === null
+          ? "无法恢复上次的编辑内容，是否创建新的工程？（原工程将自动备份）"
+          : `无法恢复上次的编辑内容：${reason.replace(/。$/, "")}\n是否创建新的工程？（原工程将自动备份）`);
+        showDialog(`会话缓存恢复失败${reason === null ? "" : `：\n${reason}`}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
       } finally {
         if (!cancelled) {
           await applyBestdoriSkinSelection(initialSkinSelection);
@@ -632,13 +654,13 @@ export function useEditorSessionCache(params: any) {
             legacyMediaFinalizedRef.current = true;
             migratedLegacyMediaRefsRef.current = Object.freeze([]);
             if (!finalized.value.completed) {
-              showDialog(`旧媒体迁移有 ${finalized.value.blockedCount} 项无法安全归档，已保留原记录。`);
+              showDialog(`有 ${finalized.value.blockedCount} 项旧版媒体未能自动迁移，原文件已保留。`);
             }
           }
           lastSavedChartFingerprintRef.current = fingerprint;
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          showDialog(`谱面缓存保存失败：${message}`, "error");
+          appLog("error", "editor.autosave.chart-failed", { error });
+          showDialog("自动保存失败，请检查存储空间后重试。", "error");
         }
       });
     }, SESSION_AUTOSAVE_DELAY_MS);
@@ -712,8 +734,8 @@ export function useEditorSessionCache(params: any) {
           await saveEditorSettingsCache(settingsJson);
           lastSavedSettingsFingerprintRef.current = fingerprint;
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          showDialog(`设置缓存保存失败：${message}`, "error");
+          appLog("error", "editor.autosave.settings-failed", { error });
+          showDialog("设置保存失败，请检查存储空间后重试。", "error");
         }
       })();
     }, SESSION_AUTOSAVE_DELAY_MS);

@@ -220,14 +220,15 @@ button:where(:not(.original-button):not(.note-token):not(.bpm-label-button):not(
   position: relative;
   z-index: 1;
   height: 100%;
-  --editor-space: calc(14px * var(--ui-scale));
-  padding: max(var(--editor-space), var(--ui-safe-top))
-    max(var(--editor-space), var(--ui-safe-right))
-    max(var(--editor-space), var(--ui-safe-bottom))
-    max(var(--editor-space), var(--ui-safe-left));
+  /* The shell frames the editor workspace: the editor's projection, not the pages' (UiViewportRoot). */
+  --editor-space: calc(14px * var(--ui-editor-scale));
+  padding: max(var(--editor-space), var(--ui-editor-safe-top))
+    max(var(--editor-space), var(--ui-editor-safe-right))
+    max(var(--editor-space), var(--ui-editor-safe-bottom))
+    max(var(--editor-space), var(--ui-editor-safe-left));
   display: flex;
   flex-direction: column;
-  gap: calc(12px * var(--ui-scale));
+  gap: calc(12px * var(--ui-editor-scale));
 }
 
 .command-text-button {

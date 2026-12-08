@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { originalLoading } from "../components/originalLoadingState";
 import { ApplicationResourceProvider } from "../resources/applicationResourceContext";
 import { connectNativeDownloads, downloadActivity } from "../services/downloadActivity";
@@ -9,6 +10,7 @@ import type { StartupPart, StartupReadiness } from "./startupReadiness";
 import { appLog } from "../logging/applicationLogger";
 import PreparedApplication from "./PreparedApplication";
 import { TitleNavigationContext } from "./titleNavigation";
+import { UserFacingError, userFacingReason } from "../services/userFacingError";
 
 const LoadingIndicators = lazy(() => import("../components/OriginalLoadingIndicators").then(module => ({ default: module.OriginalLoadingIndicators })));
 const StartupResourceDialog = lazy(() => import("./StartupResourceDialog"));
@@ -26,13 +28,13 @@ export default function StartupShell() {
   const [indicatorManager, setIndicatorManager] = useState<ApplicationResourceManager | null>(null);
   const [manager, setManager] = useState<ApplicationResourceManager | null>(null);
   const [error, setError] = useState("");
-  const [warnings, setWarnings] = useState<string[]>([]);
+  /** The part whose readiness failed, when a part reported it: a session that cannot be restored offers a new project. */
+  const [failedPart, setFailedPart] = useState<StartupPart | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const generation = useRef(0);
   const running = useRef(false);
   const prepared = useRef(false);
-  const acknowledged = useRef(false);
   const readyParts = useRef(new Set<StartupPart>());
   useEffect(() => {
     if (phase === "ready") return;
@@ -70,7 +72,7 @@ export default function StartupShell() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (entering.current && current === generation.current && prepared.current && parts.every(part => readyParts.current.has(part))) {
         endDownload();
-        if (acknowledged.current) { entering.current = false; running.current = false; setPhase("ready"); }
+        entering.current = false; running.current = false; setPhase("ready");
       }
     }));
   }, [endDownload]);
@@ -78,14 +80,15 @@ export default function StartupShell() {
     running.current = false; prepared.current = false;
     endDownload();
     setManager(null);
-    setError(value instanceof Error ? value.message : String(value));
+    setError(userFacingReason(value) ?? "本地资源加载失败，请重试。");
     appLog("error", "application.startup.failed", { error: value });
   }, [endDownload]);
   const readiness = useMemo<StartupReadiness>(() => {
     const current = generation.current;
     return { report(part, ready, failure) {
     if (current !== generation.current) return;
-    if (failure) { failed(failure); return; }
+    // A readiness failure is text written for the user (StartupReadiness); its source logs the error.
+    if (failure) { setFailedPart(part); failed(new UserFacingError(failure)); return; }
     const changed = readyParts.current.has(part) !== ready;
     if (ready) readyParts.current.add(part); else readyParts.current.delete(part);
     if (changed) appLog("info", "application.startup.part", { part, ready,
@@ -97,8 +100,8 @@ export default function StartupShell() {
     running.current = true;
     endDownload(); releaseDownload.current = downloadActivity.prepare();
     const current = ++generation.current;
-    setError(""); setWarnings([]); setManager(null);
-    readyParts.current.clear(); prepared.current = false; acknowledged.current = false;
+    setError(""); setFailedPart(null); setManager(null);
+    readyParts.current.clear(); prepared.current = false;
     setAttempt(value => value + 1);
     try {
       await connectNativeDownloads();
@@ -106,12 +109,29 @@ export default function StartupShell() {
       const result = await prepareApplication(ratio => { if (current === generation.current) downloadActivity.reportStage(ratio); },
         value => { if (current === generation.current) setIndicatorManager(value); });
       if (current !== generation.current) return;
-      running.current = false; prepared.current = true; acknowledged.current = result.warnings.length === 0;
+      running.current = false; prepared.current = true;
       if (result.warnings.length) appLog("warn", "application.startup.warnings", { warnings: result.warnings });
-      setWarnings(result.warnings); setManager(result.manager);
+      setManager(result.manager);
     } catch (cause) { if (current === generation.current) failed(cause); }
   }, [failed, endDownload]);
   const retry = useCallback(() => { if (!running.current) void prepare(); }, [prepare]);
+  const startingNewProject = useRef(false);
+  // 确定 on a session that cannot be restored: the auto-saved chart moves into a backup, and the start runs again
+  // with nothing to restore, that is, with a new project.
+  const startNewProject = useCallback(async () => {
+    if (running.current || startingNewProject.current) return;
+    startingNewProject.current = true;
+    try {
+      await invoke("backup_editor_chart_cache");
+    } catch (cause) {
+      appLog("error", "session.cache-backup-failed", { error: cause });
+      setError("原工程备份失败，未能创建新的工程。");
+      return;
+    } finally {
+      startingNewProject.current = false;
+    }
+    void prepare();
+  }, [prepare]);
   const enter = useCallback(() => {
     if (entering.current) return;
     entering.current = true;
@@ -148,8 +168,8 @@ export default function StartupShell() {
   const navigation = useMemo(() => ({ visible, returnToTitle }),
     [visible, returnToTitle]);
   useEffect(() => {
-    if (phase === "loading" && !error && warnings.length === 0) return originalLoading.hold("network", {}).release;
-  }, [phase, error, warnings.length]);
+    if (phase === "loading" && !error) return originalLoading.hold("network", {}).release;
+  }, [phase, error]);
   return <>
     {manager && <div style={{ position: "absolute", inset: 0, visibility: visible ? "visible" : "hidden", opacity: visible ? 1 : 0 }} inert={phase !== "ready"}>
       <StartupBoundary key={attempt} failed={failed}><Suspense fallback={null}>
@@ -161,9 +181,9 @@ export default function StartupShell() {
     {(phase === "title" || phase === "loading") && <div inert={phase === "loading"}><TitleScreen onEnter={enter} /></div>}
     {indicatorManager && <ApplicationResourceProvider manager={indicatorManager}><Suspense fallback={null}><LoadingIndicators /></Suspense></ApplicationResourceProvider>}
     <DownloadOverlay />
-    {phase === "loading" && (error || warnings.length > 0) && <Suspense fallback={null}>
-      <StartupResourceDialog error={error} warnings={warnings} onRetry={retry}
-        onContinue={() => { acknowledged.current = true; setWarnings([]); finish(); }} />
+    {phase === "loading" && error && <Suspense fallback={null}>
+      <StartupResourceDialog error={error} onRetry={retry}
+        {...failedPart === "session" ? { title: "错误", onConfirm: () => void startNewProject() } : {}} />
     </Suspense>}
   </>;
 }

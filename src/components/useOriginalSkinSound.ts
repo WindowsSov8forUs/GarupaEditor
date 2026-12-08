@@ -1,4 +1,6 @@
 import { isNetworkUnreachable } from "../services/downloadError";
+import { userFacingReason } from "../services/userFacingError";
+import { appLog } from "../logging/applicationLogger";
 import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,7 +51,10 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       const tap = await resolve("perfect"), flick = await resolve("flick");
       if (active) setSounds({ resource, tap, flick });
     })().catch(error => {
-      release(); if (active) report.current?.(String(error), isNetworkUnreachable(error));
+      release();
+      const reason = userFacingReason(error);
+      if (reason === null) appLog("error", "skin-preview.sound-failed", { error });
+      if (active) report.current?.(reason ?? "皮肤音效读取失败。", isNetworkUnreachable(error));
     }).finally(() => { finished = true; if (!active) release(); });
     return () => {
       active = false;
@@ -60,7 +65,7 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
   const play = useCallback((type: "tap" | "flick") => {
     if (!sounds || sounds.resource !== resource) return;
     if (!Number.isFinite(gain) || gain < 0 || gain > 1) {
-      report.current?.("Skin sound volume is outside [0,1]."); return;
+      appLog("error", "skin-preview.sound-volume-invalid", { gain }); report.current?.("音效无法播放。"); return;
     }
     if (mode === "preview") player.current?.pause();
     const audio = new Audio(sounds[type]);
@@ -70,7 +75,11 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       audio.addEventListener("ended", () => oneShots.current.delete(audio), { once: true });
     }
     audio.volume = gain;
-    void audio.play().catch(error => { oneShots.current.delete(audio); report.current?.(String(error)); });
+    void audio.play().catch(error => {
+      oneShots.current.delete(audio);
+      appLog("error", "skin-preview.sound-play-failed", { error });
+      report.current?.("音效无法播放。");
+    });
   }, [sounds, resource, gain, mode]);
   return { ready: sounds?.resource === resource, play, stop };
 }

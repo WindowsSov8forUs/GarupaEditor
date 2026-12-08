@@ -14,6 +14,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::download::CommandError;
+
 const UPLOAD_URL: &str = "https://notgarupa.sov8.cn/api/levels";
 const UPLOAD_KEY: Option<&str> = option_env!("NOTGARUPA_UPLOAD_KEY");
 /// `X-NotGarupa-Client`: the server refuses versions older than it accepts.
@@ -60,39 +62,46 @@ pub async fn notgarupa_upload_level(
     app: tauri::AppHandle,
     auth_state: tauri::State<'_, crate::BestdoriAuthState>,
     params: NotGarupaUploadParams,
-) -> Result<NotGarupaUploadResponse, String> {
-    let key = UPLOAD_KEY
-        .filter(|key| !key.is_empty())
-        .ok_or_else(|| "this GarupaEditor build has no NotGarupa upload key".to_string())?;
+) -> Result<NotGarupaUploadResponse, CommandError> {
+    let key = UPLOAD_KEY.filter(|key| !key.is_empty()).ok_or_else(|| CommandError::for_user(
+        "this GarupaEditor build has no NotGarupa upload key".to_string(),
+        "当前为非正式构建版本，不支持上传到 NotGarupa。",
+    ))?;
     let Some(session) = crate::get_bestdori_cookie_header(&auth_state)?.filter(|session| !session.trim().is_empty()) else {
         return Ok(NotGarupaUploadResponse {
             status: 401,
-            body: Some(serde_json::json!({ "error": "上传需要登录 Bestdori 账号。", "code": "login_required" })),
+            body: Some(serde_json::json!({ "error": "请先登录 Bestdori 账号后再上传。", "code": "login_required" })),
             retry_after: None,
         });
     };
     for name in params.fields.keys() {
         if !SIGNED_FIELDS.contains(&name.as_str()) {
-            return Err(format!("unknown NotGarupa upload field {name}"));
+            return Err(format!("unknown NotGarupa upload field {name}").into());
         }
     }
     let mut files = HashMap::new();
     for file in params.files {
         if !SIGNED_FILES.contains(&file.field_name.as_str()) {
-            return Err(format!("unknown NotGarupa upload file {}", file.field_name));
+            return Err(format!("unknown NotGarupa upload file {}", file.field_name).into());
         }
         let bytes = crate::sent_bytes(&app, file.file_base64.as_deref(), file.upload_token.as_deref())?;
         if bytes.is_empty() {
-            return Err(format!("NotGarupa upload file {} is empty", file.field_name));
+            return Err(CommandError::for_user(
+                format!("NotGarupa upload file {} is empty", file.field_name),
+                "待上传的文件内容为空，请重新导入对应文件后重试。",
+            ));
         }
         if files.insert(file.field_name.clone(), (file, bytes)).is_some() {
-            return Err("each NotGarupa upload file is sent once".to_string());
+            return Err("each NotGarupa upload file is sent once".into());
         }
     }
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|error| format!("system clock is before 1970: {error}"))?
+        .map_err(|error| CommandError::for_user(
+            format!("system clock is before 1970: {error}"),
+            "设备系统时间异常，请校准系统时间后重试。",
+        ))?
         .as_secs()
         .to_string();
     let nonce = new_nonce();

@@ -1,4 +1,4 @@
-:root { --ui-scale: 1; --ui-logical-width: 1334px; --ui-logical-height: 750px; --ui-safe-left: 0px; --ui-safe-right: 0px; --ui-safe-top: 0px; --ui-safe-bottom: 0px; --ui-safe-logical-width: 1334px; --ui-safe-logical-height: 750px; }
+:root { --ui-editor-scale: 1; --ui-editor-safe-left: 0px; --ui-editor-safe-right: 0px; --ui-editor-safe-top: 0px; --ui-editor-safe-bottom: 0px; --ui-scale: 1; --ui-logical-width: 1334px; --ui-logical-height: 750px; --ui-safe-left: 0px; --ui-safe-right: 0px; --ui-safe-top: 0px; --ui-safe-bottom: 0px; --ui-safe-logical-width: 1334px; --ui-safe-logical-height: 750px; }
 .ui-design-scale { zoom: var(--ui-scale); }
 .ui-page-viewport { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .ui-page-design { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
