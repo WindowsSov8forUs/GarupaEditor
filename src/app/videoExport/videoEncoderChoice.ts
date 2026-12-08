@@ -111,9 +111,15 @@ export const cleanCpuName = (name: string) => tidy(tidy(name)
   .replace(/\s*@\s*[\d.]+\s*[GM]Hz.*$/i, "")
   .replace(/(?:\s+\S+-Core)?\s+Processor$/i, "")
   .replace(/\bCPU\b/g, ""));
-/** The chip's maker and model, the maker once: "Qualcomm" + "Qualcomm SM8650" → "Qualcomm SM8650". */
+/** A build property as Android fills it in: "unknown" when the ROM leaves it unset. */
+const known = (value: string | undefined) => value && !/^unknown$/i.test(value.trim()) ? value : undefined;
+/**
+ * The chip's maker and model, the maker once: "Qualcomm" + "Qualcomm SM8650" → "Qualcomm SM8650". A MediaTek board
+ * name with no maker ("mt6833", what generic ROMs report) is named as MediaTek's.
+ */
 export function cleanAndroidChip(maker: string | undefined, model: string | undefined): string {
-  const [first, second] = [tidy(maker ?? ""), tidy(model ?? "")];
+  const [first, second] = [tidy(known(maker) ?? ""), tidy(known(model) ?? "")];
+  if (!first && /^mt\d{4}/i.test(second)) return `MediaTek ${second.toUpperCase()}`;
   return second.toLowerCase().startsWith(first.toLowerCase()) ? second : `${first} ${second}`.trim();
 }
 /** Android's own software codecs (Codec2 and the older OMX ones). */
@@ -131,7 +137,7 @@ export function encoderLabels(machine: unknown, renderer: string | null): Record
   const android = machine as AndroidHardware;
   if (android.device) {
     const device = android.device;
-    const chip = device.socModel ? cleanAndroidChip(device.socManufacturer, device.socModel)
+    const chip = known(device.socModel) ? cleanAndroidChip(device.socManufacturer, device.socModel)
       : cleanAndroidChip(device.manufacturer, device.hardware);
     const list = (android.h264Encoders ?? []).filter(item => !item.alias);
     const hardware = list.find(item => item.hardware ?? !ANDROID_SOFTWARE.test(item.name));
@@ -148,11 +154,18 @@ export function encoderLabels(machine: unknown, renderer: string | null): Record
   };
 }
 
+/** WebView2 and Android's WebView: Chromium, whose two H.264 encoders the preference picks between. */
+const CHROMIUM = /\bChrome\//;
 let encoderList: Promise<readonly RecordingEncoderOption[]> | null = null;
 /** The encoders a recording can use on this device: those the WebView takes at the smallest size (asked once). */
 export function listRecordingEncoders(): Promise<readonly RecordingEncoderOption[]> {
   encoderList ??= Promise.all([probeVideoEncoders(1280, 720, 60), readEncoderHardware()]).then(([support, machine]) => {
     const labels = encoderLabels(machine, webglRenderer());
+    // WebKit (macOS, Linux) takes the hardware preference but encodes with the system's one encoder either way: one
+    // choice, not two that write the same video.
+    if (!CHROMIUM.test(navigator.userAgent)) {
+      return support.hardware || support.software ? [{ kind: "hardware", label: labels.hardware }] : [];
+    }
     return (["hardware", "software"] as const).filter(kind => support[kind]).map(kind => ({ kind, label: labels[kind] }));
   });
   return encoderList;
