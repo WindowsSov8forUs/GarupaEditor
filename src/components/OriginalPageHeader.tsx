@@ -4,8 +4,8 @@ import { originalSpriteDrawingRect } from "./originalSpriteGeometry";
 import { originalSurfaceRow } from "./useOriginalSurface";
 import { OriginalPrefabView } from "./OriginalPrefabView";
 import { OriginalHeaderMenuButton } from "./OriginalMenuParts";
-import { useUiViewport } from "./useUiViewport";
-import { UiScaleOrigin } from "./UiViewport";
+import { UiProjectionProvider, useUiViewport, type UiProjectionName } from "./useUiViewport";
+import { UiScaleOrigin, useUiProjectionStyle } from "./UiViewport";
 import "./OriginalPageHeader.css";
 
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.header!);
@@ -28,11 +28,16 @@ const titleBase = originalSpriteDrawingRect(titleBaseModel.rect(titleBaseSprite)
 /** Visible bottom edge of the title base (screenSubNameBase) below the header's safe-area top, in design px. */
 export const ORIGINAL_HEADER_TITLE_BOTTOM = titleBase.y + titleBase.height;
 
-/** LeftTop and TopRightMenu share the host safe-area anchors; child offsets stay authored. */
-export function OriginalPageHeader({ section, title, onBack, showBack = true, menuOpen, onOpenMenu }: {
+/**
+ * LeftTop and TopRightMenu share the host safe-area anchors; child offsets stay authored. The header takes the
+ * projection of what it heads: the editor workspace's or the pages'.
+ */
+export function OriginalPageHeader({ projection = "page", section, title, onBack, showBack = true, menuOpen, onOpenMenu }: {
+  projection?: UiProjectionName;
   section: string; title: string; onBack?: () => void; showBack?: boolean; menuOpen: boolean; onOpenMenu(): void;
 }) {
-  const { scale, safeInsets } = useUiViewport();
+  const { scale, safeInsets } = useUiViewport(projection);
+  const projectionStyle = useUiProjectionStyle(projection);
   const model = useMemo(() => new OriginalPrefabModel(leftPrefab, {
     nodes: {
       [source.nodeAt("LeftTop/screenInfo/tutorialButton").id]: { active: false },
@@ -40,17 +45,18 @@ export function OriginalPageHeader({ section, title, onBack, showBack = true, me
     },
     components: { 135: { mText: section }, 139: { mText: title } },
   }), [section, title, showBack]);
-  return <header className="original-page-header" style={{ height: safeInsets.top + headerHeight * scale }}>
+  return <UiProjectionProvider value={projection}><header className="original-page-header"
+    style={{ height: safeInsets.top + headerHeight * scale }}>
     <div className="original-page-header-left"
-      style={{ left: safeInsets.left, top: safeInsets.top }}>
+      style={{ ...projectionStyle, left: safeInsets.left, top: safeInsets.top }}>
       <UiScaleOrigin>
         <OriginalPrefabView model={model} bindings={{ buttons: { 180: { label: "返回", action: onBack } } }} />
       </UiScaleOrigin>
     </div>
     <div className="original-page-header-menu" style={{
-      right: safeInsets.right + right * scale, top: safeInsets.top + top * scale,
+      ...projectionStyle, right: safeInsets.right + right * scale, top: safeInsets.top + top * scale,
     }}><OriginalHeaderMenuButton open={menuOpen} onClick={onOpenMenu} /></div>
-  </header>;
+  </header></UiProjectionProvider>;
 }
 
 /** The header's back button alone (its title hidden), at the header's place: for a window with no header of its own. */

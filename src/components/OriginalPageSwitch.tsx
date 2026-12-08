@@ -7,7 +7,8 @@ import { PagePreparation } from "./PagePreparation";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { useApplicationPresentation } from "../app/titleNavigation";
 import { originalPageMotion } from "./originalPageMotion";
-import { getUiViewport } from "./useUiViewport";
+import { getUiViewport, UiProjectionProvider } from "./useUiViewport";
+import { useUiProjectionStyle } from "./UiViewport";
 import { ORIGINAL_SCREEN_WIDTH_BASE } from "../simulator/scene/originalSurfaceLayout";
 import { failureText } from "../services/userFacingError";
 import "./OriginalPageSwitch.css";
@@ -150,16 +151,20 @@ export function OriginalPageSwitch({ workspaceReady = true, open, title, section
     return () => document.removeEventListener("keydown", key);
   }, [requested, displayed, busy, animating]);
   const header = slots.find(slot => slot.pageId === displayed);
+  // The editor workspace keeps the system safe area; pages (and the header over them) take StarUI's.
+  const editorStyle = useUiProjectionStyle("editor");
   return <div className="original-page-switch">
     <div className="original-page-header-host" inert={animating}>
-      <OriginalPageHeader section={header?.section ?? "编辑器"} title={header?.title ?? "谱面编辑"}
+      <OriginalPageHeader projection={displayed === null ? "editor" : "page"} section={header?.section ?? "编辑器"} title={header?.title ?? "谱面编辑"}
         onBack={waiting ? cancelPreparation : (displayed || onWorkspaceBack ? goBack : undefined)} showBack={header?.showPageBack ?? true}
         menuOpen={menuOpen} onOpenMenu={waiting ? () => {} : onOpenMenu} />
     </div>
     <div className="original-page-body">
       <div ref={node => { if (node) nodes.current.set(null, node); else nodes.current.delete(null); }}
         className="editor-retained-page" data-original-page-motion inert={displayed !== null || busy}
-        style={{ visibility: displayed === null ? "visible" : "hidden" }} aria-hidden={displayed !== null}>{children}</div>
+        style={{ ...editorStyle, visibility: displayed === null ? "visible" : "hidden" }} aria-hidden={displayed !== null}>
+        <UiProjectionProvider value="editor">{children}</UiProjectionProvider>
+      </div>
       {slots.map(slot => <div key={slot.pageId} ref={node => { if (node) nodes.current.set(slot.pageId, node); else nodes.current.delete(slot.pageId); }}
         className="original-detail-page" data-original-page-motion tabIndex={-1} aria-label={slot.title} aria-hidden={displayed !== slot.pageId}
         style={{ visibility: displayed === slot.pageId ? "visible" : "hidden" }} inert={displayed !== slot.pageId || busy}>

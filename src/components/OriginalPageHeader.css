@@ -6,8 +6,8 @@
   z-index: 1;
   pointer-events: none;
   flex-shrink: 0;
-  margin-top: calc(-1 * max(var(--editor-space), var(--ui-safe-top)));
-  margin-left: calc(-1 * max(var(--editor-space), var(--ui-safe-left)));
-  margin-right: calc(-1 * max(var(--editor-space), var(--ui-safe-right)));
+  margin-top: calc(-1 * max(var(--editor-space), var(--ui-editor-safe-top)));
+  margin-left: calc(-1 * max(var(--editor-space), var(--ui-editor-safe-left)));
+  margin-right: calc(-1 * max(var(--editor-space), var(--ui-editor-safe-right)));
 }
 .original-page-header-host button { pointer-events: auto; }
