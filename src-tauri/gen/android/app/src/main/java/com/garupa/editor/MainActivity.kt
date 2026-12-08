@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.graphics.Bitmap
+import android.media.MediaCodecList
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -104,6 +105,29 @@ class MainActivity : TauriActivity() {
       reportSave(pending.id, null, error.message ?: error.toString())
     } finally {
       pending.source.delete()
+    }
+  }
+
+  /** The device's names behind a recording's encoder, for the log (videoEncoderChoice.ts readEncoderHardware). */
+  private class DeviceBridge {
+    @JavascriptInterface
+    fun videoEncoders(): String {
+      val encoders = JSONArray()
+      for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+        if (!info.isEncoder || info.supportedTypes.none { it.equals("video/avc", ignoreCase = true) }) continue
+        val entry = JSONObject().put("name", info.name)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          entry.put("canonicalName", info.canonicalName).put("hardware", info.isHardwareAccelerated)
+            .put("softwareOnly", info.isSoftwareOnly).put("vendor", info.isVendor).put("alias", info.isAlias)
+        }
+        encoders.put(entry)
+      }
+      val device = JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL)
+        .put("hardware", Build.HARDWARE).put("board", Build.BOARD).put("sdk", Build.VERSION.SDK_INT)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        device.put("socManufacturer", Build.SOC_MANUFACTURER).put("socModel", Build.SOC_MODEL)
+      }
+      return JSONObject().put("device", device).put("h264Encoders", encoders).toString()
     }
   }
 
@@ -310,6 +334,7 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     this.webView = webView
     webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
+    webView.addJavascriptInterface(DeviceBridge(), "GarupaDevice")
     installByteChannel(webView)
     // wry sets its client after this callback returns (main_pipe.rs: setWebView, then setWebViewClient), so the
     // wrapping is posted behind it.

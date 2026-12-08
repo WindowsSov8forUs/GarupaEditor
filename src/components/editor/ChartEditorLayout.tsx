@@ -15,6 +15,9 @@ import { appLog } from "../../logging/applicationLogger";
 import { EditorBeatDivisionButton } from "./EditorBeatDivision";
 import { EditorOptionsButton } from "./EditorOptionsButton";
 import { EditorOptionsDrawer } from "./EditorOptionsDrawer";
+import { recordingQualityName, useVideoRecording, VideoRecordingSettingsDialog, type VideoRecordingSettings } from "./VideoRecordingDialogs";
+import { useRecordingEncoders } from "../useRecordingEncoders";
+import { effectiveRecordingEncoder } from "../../app/videoExport/videoEncoderChoice";
 import { EditorControlColumn, EditorHistoryTools, EditorMirrorTools, EditorPlaybackClock, EditorSquareTool } from "./EditorControlColumn";
 import { EditorNotePropertiesDialog } from "./EditorNotePropertiesDialog";
 import { editorLeftGridSpan, SidebarActionButton } from "./SidebarPanel";
@@ -225,7 +228,8 @@ const RIGHT_COLUMN_LABEL_INSET = 6;
 export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const returnToTitle = useReturnToTitle();
   const presentation = useApplicationPresentation();
-  const uiViewport = useUiViewport();
+  // The editor workspace's projection (pages take StarUI's safe area, the workspace keeps the system one).
+  const uiViewport = useUiViewport("editor");
   const sidebarPlay = useStableEvent(() => { setIsAppSettingsOpen(false); setPageStack(stack => openDetailPage(stack, "live")); });
   const sidebarPreview = useStableEvent(() => { void openStaticRenderWindow(); });
   const sidebarUndo = useStableEvent(() => vm.undoLastNote());
@@ -514,7 +518,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   // Song select only records the selection; files are fetched when live preparation starts, as in the original.
   const [playSelection, setPlaySelection] = useState<MusicPlaySelection | null>(null);
   const loadedPlay = useRef<{ key: string; withMv: boolean } | null>(null);
-  const pendingLaunch = useRef<{ mode: SimulatorModeSelection; done(): void } | null>(null);
+  const pendingLaunch = useRef<{ mode: SimulatorModeSelection; record: boolean; done(): void } | null>(null);
+  // The 录制 mode of 演出准备: 录制开始 records the auto play as a video instead of playing it.
+  const [recordMode, setRecordMode] = useState(false);
+  const [recordingSettings, setRecordingSettings] = useState<VideoRecordingSettings>(
+    () => ({ resolution: mobileRuntime ? "720p" : "1080p" }));
+  const [recordingSettingsOpening, setRecordingSettingsOpening] = useState<number | null>(null);
+  // The encoder chosen in 系统设置, or the one this device can use instead; undefined until the device has answered.
+  const recordingEncoders = useRecordingEncoders();
+  const recordingEncoder = recordingEncoders === null ? undefined
+    : effectiveRecordingEncoder(appOptionSettings.simulatorSettings.recordingEncoder, recordingEncoders);
+  const recording = useVideoRecording(vm.playbackClockTotalSec);
   const [launchRevision, setLaunchRevision] = useState(0);
   const [mvDownloadAnswer, setMvDownloadAnswer] = useState<((confirmed: boolean) => void) | null>(null);
   const [preview, setPreview] = useState<{ request: MusicPreviewRequest | null; paused: boolean }>({ request: null, paused: false });
@@ -555,13 +569,19 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     const pending = pendingLaunch.current;
     if (pending === null) return;
     pendingLaunch.current = null;
+    if (pending.record) { pending.done(); void recordLive(); return; }
     setLiveSong(currentLiveSong());
     void openSimulatorWindow(pending.mode, endLive).finally(pending.done);
   }, [launchRevision]);
+  // The chart loaded for play is current in the render that records; the sample comes back afterwards, as after a live.
+  const recordLive = () => recording.record(recordingSettings.resolution, recordingEncoder ?? null, vm.exportChartVideoToFile)
+    .finally(() => setPreviewStopped(false));
   const startLive = async (mode: SimulatorModeSelection) => {
     const selection = playSelection;
     const key = selection === null ? null : `${selection.source}:${selection.id}:${selection.officialDifficulty ?? ""}`;
-    const withMv = selection !== null && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
+    const record = recordMode;
+    // A recording leaves the MV out, so it needs no MV download.
+    const withMv = selection !== null && !record && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
     const needsMv = withMv && !(loadedPlay.current?.key === key && loadedPlay.current.withMv);
     // liveStart asks before downloading a missing selected MV; cancel stays on this page.
     if (needsMv && !await new Promise<boolean>(answer => setMvDownloadAnswer(() => answer))) return;
@@ -569,6 +589,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     // gameplay surface is presented; transfers add the download gauge.
     const releaseLoading = downloadActivity.holdScreen();
     try {
+      if (selection === null && record) {
+        samplePlayer.stop(SAMPLE_START_GAME_FADE_SECONDS); setPreviewStopped(true);
+        void recordLive(); return;
+      }
       if (selection === null) { setLiveSong(currentLiveSong()); return await openSimulatorWindow(mode, endLive); }
       if (loadedPlay.current?.key !== key || needsMv) {
         await vm.beginPlaySession();
@@ -581,7 +605,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       }
       // startGame: StopBGM(0.5) fades the sample out under the Loading screen.
       samplePlayer.stop(SAMPLE_START_GAME_FADE_SECONDS); setPreviewStopped(true);
-      await new Promise<void>(done => { pendingLaunch.current = { mode, done }; setLaunchRevision(value => value + 1); });
+      await new Promise<void>(done => { pendingLaunch.current = { mode, record, done }; setLaunchRevision(value => value + 1); });
     } finally { releaseLoading(); }
   };
   useStartupReadiness("home-page", backgroundPage === "entrance");
@@ -1520,7 +1544,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         appLog("error", "editor.ui-sound.failed", { message });
         vm.showDialog("界面音效播放失败。", "error");
       }}>
-    <OriginalMenuBackground type={page === "live" ? (preparationMode.sessionMode === "rehearsal" ? 2 : 1)
+    <OriginalMenuBackground type={page === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
       : page === "search" ? 1 : page === "song" || page === "songEdit" ? 257 : page === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
@@ -1559,8 +1583,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           .map(entry => pageSwitchKey(entry, appOptionSettings.musicSelectionSource))}
         pageId={page}
         section={page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
-        title={page === "live" ? profile.wording[preparationMode.sessionMode === "rehearsal"
-          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"] : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
+        title={page === "live" ? (recordMode ? "录制" : profile.wording[preparationMode.sessionMode === "rehearsal"
+          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         onBack={() => {
           if (page === "entrance") handleReturnToTitle();
@@ -1572,7 +1596,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         mvEnabled={playbackMvMode} hasMv={playSelection ? playSelection.hasMv : !!chartMediaSources.mv}
         hasSpecialNotes={playSelection ? playSelection.hasSpecialNotes : songHasSpecialNotes(notes, vm.slideChains)}
         onMvChange={setPlaybackMvMode} onSettings={() => setPreparationSettingsOpen(true)}
-        resourcesReady={vm.settingsResourcesReady} onStart={startLive} /> : page === "search" ?
+        resourcesReady={vm.settingsResourcesReady} onStart={startLive}
+        recordMode={recordMode} onRecordModeChange={setRecordMode} recordingQuality={recordingQualityName(recordingSettings.resolution)}
+        onRecordingSettings={() => setRecordingSettingsOpening(Date.now())} /> : page === "search" ?
       <MusicSelectionPage source={appOptionSettings.musicSelectionSource} onSourceChange={vm.setMusicSelectionSource}
         persisted={appOptionSettings.officialMusicSelection} onPersist={vm.setOfficialMusicSelection}
         onResourceWarning={message => vm.showDialog(message, "info")} onPreview={(request, paused) => setPreview(current => current.request?.key === request?.key && current.paused === paused ? current : { request, paused })} onLoad={(source, id, progress, _destination, difficulty) => {
@@ -2113,6 +2139,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onPublishTestServer={() => { setEditorOptionsOpen(false); setPublishTarget("upload-test"); downloadJson(); }}
         onPublishBestdori={() => { setEditorOptionsOpen(false); setPublishTarget("upload"); downloadJson(); }}
         onPublishNotGarupa={() => { setEditorOptionsOpen(false); setPublishTarget("upload-server"); downloadJson(); }} />
+      <VideoRecordingSettingsDialog key={recordingSettingsOpening ?? 0} open={recordingSettingsOpening !== null}
+        onClose={() => setRecordingSettingsOpening(null)} fps={vm.videoExportFps} encoder={recordingEncoder} settings={recordingSettings}
+        onConfirm={setRecordingSettings} />
+      {recording.dialog}
       <OriginalChoiceDialog open={confirmingCreate} title="创建工程" message="是否创建新的谱面工程？"
         onClose={() => setConfirmingCreate(false)} choices={[
           { label: "取消", action: () => setConfirmingCreate(false) },

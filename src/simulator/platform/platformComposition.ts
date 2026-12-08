@@ -19,6 +19,7 @@ import {
 import { PixiParticleRendererBackend } from "../backends/pixi/pixiParticleRendererBackend";
 import { PixiGameplayRenderOrder } from "../backends/pixi/pixiGameplayRenderOrder";
 import { PixiMvLiveBackend } from "../backends/pixi/pixiMvLiveBackend";
+import type { SimulatorMovieBackend } from "../backends/movieContracts";
 import type { PixiResultScene } from "../backends/pixi/pixiResultScene";
 import type { SimulatorResultPreparation, SimulatorResultRecord } from "../host/resultPresentation";
 import {
@@ -135,6 +136,11 @@ export interface AutonomousSimulatorPlatformCapabilities {
   readonly input: SimulatorRuntimeInputSource;
   requestTargetFrameRate(value: 60 | 120): void;
   publishLifecycleState(state: SimulatorLifecycleBackendState): void;
+  /** Replaces the window's MV backend: the video export decodes the movie on its own frame clock. */
+  createMovieBackend?(
+    layout: ConstructorParameters<typeof PixiMvLiveBackend>[1],
+    background: ConstructorParameters<typeof PixiMvLiveBackend>[2],
+  ): SimulatorMovieBackend & { readonly stage: Container };
 }
 
 let nextPlatformIdentity = 1;
@@ -444,7 +450,8 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
       }
       const movie = movieBackground === null
         ? null
-        : new PixiMvLiveBackend(false, originalLayout.value.movie, movieBackground.value);
+        : this.platform.createMovieBackend?.(originalLayout.value.movie, movieBackground.value)
+          ?? new PixiMvLiveBackend(false, originalLayout.value.movie, movieBackground.value);
       if (movie !== null) {
         const prepared = await movie.prepare(sessionId, mvResource.value!);
         if (prepared.status !== "accepted") {

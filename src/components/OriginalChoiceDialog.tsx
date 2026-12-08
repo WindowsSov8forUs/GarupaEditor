@@ -17,7 +17,10 @@ three.nodes.push(...clonedNodes.map(n => ({ ...n, id: n.id + 100, transformId: n
   name: n.id === cancel.id ? "CenterButton" : n.name, path: n.path.replace("CancelButton", "CenterButton") })));
 three.components.push(...clonedComponents.map(c => ({ ...c, id: c.id + 100, node: c.node + 100, data: remap(c.data) })));
 
-/** Original common-dialog geometry and button implementation, with caller-owned choices. */
+/**
+ * Original common-dialog geometry and button implementation, with caller-owned choices: two, three, or one (the
+ * two-button dialog with its second button hidden and the first centred).
+ */
 export function OriginalChoiceDialog({ open, title, message = "", choices, onClose, busy = false, children }: {
   open: boolean; title: string; message?: string; choices: readonly { label: string; action(): void; tone?: "gray" | "pink" }[];
   onClose(): void; busy?: boolean; children?: ReactNode;
@@ -35,10 +38,13 @@ export function OriginalChoiceDialog({ open, title, message = "", choices, onClo
     35: { mText: message, mWidth: layout.window.size[0] - 60, mHeight: 114, mFontSize: 24, mSpacingY: 6 },
   };
   const buttons: Record<number, any> = {};
-  const rows = triple ? [[9,39,38,41,40],[109,139,138,141,140],[12,45,42,46,47]] : [[9,39,38,41,40],[12,45,42,46,47]];
+  const single = choices.length === 1;
+  const rows = triple ? [[9,39,38,41,40],[109,139,138,141,140],[12,45,42,46,47]]
+    : single ? [[9,39,38,41,40]] : [[9,39,38,41,40],[12,45,42,46,47]];
+  if (single) nodes[12] = { active: false };
   rows.forEach(([node, button, label, sprite, cover], i) => {
     const item = choices[i], profile = layout.buttons[i];
-    nodes[node] = { x: profile.position[0], y: -profile.position[1] };
+    nodes[node] = { x: single ? 0 : profile.position[0], y: -profile.position[1] };
     const pink = item.tone === "pink";
     components[label] = { mText: item.label, mFontSize: 32, mWidth: profile.labelSize[0],
       mColor: pink ? {r:1,g:1,b:1,a:1} : {r:80/255,g:80/255,b:80/255,a:1} };

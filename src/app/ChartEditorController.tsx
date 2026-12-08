@@ -64,7 +64,7 @@ import { useEditorPointerLifecycle } from "./hooks/useEditorPointerLifecycle";
 import { useEditorSelectionActions } from "./hooks/useEditorSelectionActions";
 import { usePlayfieldRenderers } from "./hooks/usePlayfieldRenderers";
 import { useSelectionAndEditorSync } from "./hooks/useSelectionAndEditorSync";
-import { isMobileRuntime, writeMobileRoutePayload } from "./mobileRuntime";
+import { isMobileRuntime, saveStagedFileToDevice, writeMobileRoutePayload } from "./mobileRuntime";
 import { canMirrorSelection, mirrorSelection, type MirrorAxis, type SelectionMirrorContext } from "./selectionMirror";
 import { cleanupSlideChainsHidden, dropNoteIdsFromChains } from "./slideChainCleanup";
 import { parseSlideSegmentId, slideSegmentId, slideSegmentKey, slideSegmentRanges } from "./slideSegments";
@@ -954,7 +954,7 @@ function ChartEditorController() {
     note.type !== "hidden" || (!(isToolArmed && tool === "curve")
       && (!hideOffBeatHiddenNodes || Math.abs(note.beat - Math.round(note.beat)) < 1e-6)),
   [hideOffBeatHiddenNodes, isToolArmed, tool]);
-  const uiScale = useUiViewport().scale;
+  const uiScale = useUiViewport("editor").scale;
   const scrollPadding = useEditorScrollExtent(playfieldRef, viewportElement, viewportPlaybackPositionPercent);
   // The track always fills the track zone, which ends where the flat lane art (FIELD_WIDTH_LANES lanes, wider than
   // the lanes by its edge bars) meets the right mask.
@@ -6051,6 +6051,69 @@ function ChartEditorController() {
   ]);
 
   /**
+   * 导出视频: the automatic play of the current chart with the 游玩 settings, from the opening to the exit (not the
+   * result), as an MP4 of the given size. Desktop asks where to save first; Android offers the system "save as" when
+   * the video is done. Cancelling (the signal) leaves nothing behind.
+   */
+  const exportChartVideoToFile = useCallback(async (options: {
+    width: number; height: number; encoder: "hardware" | "software" | null; signal: AbortSignal; onProgress(seconds: number): void;
+  }) => {
+    try {
+      const captured = await captureChartProject(resourceManager, project);
+      const { exportChartVideo } = await import("./videoExport/exportChartVideo");
+      const fps = playbackFps === 120 ? 120 : 60;
+      const prepared = await buildSimulatorLaunchDescriptor({
+        sessionMode: "live", inputMode: "auto",
+        requestId: createSimulatorLaunchRequestId(),
+        manager: resourceManager,
+        project: captured,
+        mirror: appOptionSettings.mirrorEnabled,
+        mvEnabled: playbackMvMode && chartMediaResources.mv !== null,
+        fps,
+        noteSize: appOptionSettings.rhythmNoteSizePercent,
+        noteSpeed: appOptionSettings.rhythmNoteSpeed,
+        longNoteLineBrightness: appOptionSettings.longLineBrightnessPercent,
+        lightModeBrightness: appOptionSettings.simulatorSettings.lightModeBrightness,
+        suddenRate: appOptionSettings.simulatorSettings.suddenRate,
+        suddenLane: appOptionSettings.simulatorSettings.suddenLane,
+        hideFastSlow: appOptionSettings.simulatorSettings.hideFastSlow,
+        lightGraphicsMode: appOptionSettings.simulatorSettings.lightGraphicsMode,
+        hideCombo: appOptionSettings.simulatorSettings.hideCombo,
+        displayComboPosition: appOptionSettings.simulatorSettings.displayComboPosition,
+        syncLine: appOptionSettings.simultaneousLineEnabled,
+        allPerfectStatusDisplayMode: playbackAllPerfectStatusDisplayMode,
+        judgementAdjustValue: appOptionSettings.simulatorSettings.judgementAdjustValue,
+        judgementAdjustValueB: appOptionSettings.simulatorSettings.judgementAdjustValueB,
+        noteColor: appOptionSettings.colorAssistEnabled,
+        visibleTapLaneEffect: appOptionSettings.clickEffectEnabled,
+        mvDarkness: 100 - playbackMvAlphaPercent,
+        skin: appOptionSettings.simulatorSettings.skin,
+        masterGainPercent: appOptionSettings.simulatorSettings.masterVolumePercent,
+        bgmGainPercent: playbackVolumePercent * appOptionSettings.simulatorSettings.musicVolumePercent / 100,
+        seGainPercent: playbackVolumePercent * clamp(appOptionSettings.noteSeVolumePercent / 100, 0, 1),
+        requestedWindowWidth: options.width,
+        requestedWindowHeight: options.height,
+      });
+      try {
+        const fileName = `${sanitizeFileName(metadata.title)}.mp4`;
+        const result = await exportChartVideo(resourceManager, prepared.descriptor, {
+          width: options.width, height: options.height, fps, chartEndSeconds: chartPlayableDurationSec, fileName,
+          encoder: options.encoder, signal: options.signal, onProgress: (_frames, seconds) => options.onProgress(seconds),
+        });
+        if (result === null) return;
+        if (!isMobileRuntime()) { showDialog(`视频已保存到 ${result.path.replace(/\\/g, "/")}`); return; }
+        const name = await saveStagedFileToDevice(result.path, fileName, "video/mp4");
+        if (name !== null) showDialog(`视频已保存为 ${name}`);
+      } finally {
+        await prepared.handoffLease.release();
+      }
+    } catch (error) {
+      showDialog(failureText("视频录制失败", error, "video-export.failed"), "error");
+    }
+  }, [appOptionSettings, chartMediaResources, chartPlayableDurationSec, metadata, playbackAllPerfectStatusDisplayMode, playbackFps,
+    playbackMvMode, playbackMvAlphaPercent, playbackVolumePercent, project, resourceManager, showDialog]);
+
+  /**
    * 创建工程's 确定: a new project in place of the current one (the program's cached project with it), holding what
    * the page set: its metadata and media, an empty chart. Nothing changes when a medium fails to import.
    */
@@ -6206,6 +6269,8 @@ function ChartEditorController() {
         togglePlaybackFromCurrentPosition,
         getPlaybackClockSec,
         playbackClockTotalSec: playbackCeilingSec,
+        exportChartVideoToFile,
+        videoExportFps: playbackFps === 120 ? 120 : 60,
         activeBpmValue: toolBpmValue,
         updateActiveBpm,
         setBpmEventValue,

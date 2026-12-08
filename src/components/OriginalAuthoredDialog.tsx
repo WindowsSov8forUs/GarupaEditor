@@ -1,6 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { UiAuthoredSurface } from "./UiViewport";
+import { UiAuthoredSurface, useUiProjectionStyle } from "./UiViewport";
+import { UiProjectionProvider } from "./useUiViewport";
 export { useOriginalUiScale } from "./useUiViewport";
 import { useModalLayer } from "./useModalLayer";
 import { useModalTransition, type DialogMotion } from "./useModalTransition";
@@ -41,10 +42,12 @@ function OriginalAuthoredDialogInner({ open, model, bindings, onClose, onClosed,
   const frame = frameComponentId === undefined ? model.componentAt(windowNode.id, "UISprite")!
     : model.components.get(frameComponentId)!;
   const title = [...model.components.values()].find(item => item.kind === "UILabel" && model.nodes.get(item.node)?.name === "Title");
+  // A dialog is the pages' StarUI, wherever it is opened from (the editor workspace included).
+  const pageStyle = useUiProjectionStyle("page");
   if (!transition.mounted) return null;
   const ownsInput = transition.shown && !busy && layer.pointerEvents !== "none";
-  return <><div id={dialogId} ref={transition.transitionRef} className="modal-mask modal-transition-mask original-authored-mask"
-    style={{ ...layer, ...transition.transitionStyle, ...(motion === "none" && coverAlpha !== undefined
+  return <UiProjectionProvider value="page"><div id={dialogId} ref={transition.transitionRef} className="modal-mask modal-transition-mask original-authored-mask"
+    style={{ ...pageStyle, ...layer, ...transition.transitionStyle, ...(motion === "none" && coverAlpha !== undefined
       ? { "--original-dialog-alpha": open ? coverAlpha : 0 } : {}) } as CSSProperties} tabIndex={-1}>
     <div role="dialog" aria-modal="true"
       aria-label={title ? model.text(title) : undefined} aria-busy={!prepared} inert={!ownsInput}
@@ -63,7 +66,7 @@ function OriginalAuthoredDialogInner({ open, model, bindings, onClose, onClosed,
     {cameraOverlay && createPortal(<div ref={cameraRef} data-original-camera-for={dialogId}
       style={{ position: "fixed", inset: 0, zIndex: Number(layer.zIndex) + 1, pointerEvents: "none",
         mixBlendMode: "plus-lighter" }}>{cameraOverlay}</div>, document.body)}
-  </>;
+  </UiProjectionProvider>;
 }
 
 export const OriginalAuthoredDialog = memo(OriginalAuthoredDialogInner);

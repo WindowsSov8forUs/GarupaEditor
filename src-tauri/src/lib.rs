@@ -15,6 +15,8 @@ mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
 mod system_proxy;
+mod video_encoder_hardware;
+mod video_export;
 use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
 use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
 use resource_manager::{
@@ -1594,6 +1596,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            video_encoder_hardware::video_encoder_hardware,
+            video_export::video_export_open,
+            video_export::video_export_write_bytes,
+            video_export::video_export_write_upload,
+            video_export::video_export_finish,
+            video_export::video_export_abort,
             application_log::application_log_batch,
             download::download_snapshot,
             official_music::official_music_request,
