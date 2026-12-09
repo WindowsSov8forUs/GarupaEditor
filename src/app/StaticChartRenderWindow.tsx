@@ -119,6 +119,8 @@ export default function StaticChartRenderWindow() {
   const [payload, setPayload] = useState<StaticRenderPayload | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [overlayDialog, setOverlayDialog] = useState<OverlayDialogState | null>(null);
+  // On a mobile route this page is a layer over the editor in the same document: its dialogs mount here, inside it.
+  const [pageRoot, setPageRoot] = useState<HTMLElement | null>(null);
   const [loading, setLoading] = useState<PreviewLoadingState>({ visible: true, blocking: true });
   const hideTimer = useRef<number | null>(null);
 
@@ -190,13 +192,14 @@ export default function StaticChartRenderWindow() {
     setErrorMessage("预览数据格式不兼容，请重启应用后重试。");
   }, [payload]);
 
-  return <main className="static-render-page">
+  return <main ref={setPageRoot} className="static-render-page">
     {validPayload && !errorMessage
       ? <PreviewStage payload={validPayload} isMobileRoute={isMobileRoute} onReady={onReady} onError={setErrorMessage}
         onDialog={setOverlayDialog} />
       : <div className="static-render-mask" style={{ background: MASK_COLOR }} />}
     <DownloadProgressModal visible={loading.visible} blocking={loading.blocking} />
-    <OverlayDialogModal dialog={overlayDialog} onConfirm={() => setOverlayDialog(null)} onCancel={() => setOverlayDialog(null)} />
+    <OverlayDialogModal dialog={overlayDialog} onConfirm={() => setOverlayDialog(null)} onCancel={() => setOverlayDialog(null)}
+      container={isMobileRoute ? pageRoot : undefined} />
   </main>;
 }
 

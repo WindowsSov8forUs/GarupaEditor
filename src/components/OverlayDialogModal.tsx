@@ -14,6 +14,11 @@ type OverlayDialogModalProps = {
   dialog: OverlayDialogState | null;
   onConfirm: () => void;
   onCancel: () => void;
+  /**
+   * Where the dialog mounts (the window's body by default). A page shown as a mobile route layer, which shares the
+   * editor's body, passes its own root so the dialog stays inside that layer, as in its desktop window.
+   */
+  container?: Element | null;
 };
 
 const OVERLAY_DIALOG_TITLES: Record<OverlayDialogTone, string> = {
@@ -26,6 +31,7 @@ function OverlayDialogModalInner({
   dialog,
   onConfirm,
   onCancel,
+  container,
 }: OverlayDialogModalProps) {
   // Callers may live inside a scaled page or another dialog. Mount at the
   // window root so the error mask cannot inherit their transform or clipping.
@@ -60,7 +66,7 @@ function OverlayDialogModalInner({
         );
       }}
     </StandardValueModal>,
-    document.body,
+    container ?? document.body,
   );
 }
 

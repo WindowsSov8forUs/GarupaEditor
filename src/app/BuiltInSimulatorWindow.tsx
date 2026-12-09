@@ -54,6 +54,8 @@ function BuiltInSimulatorWindow() {
   const [descriptor, setDescriptor] = useState<SimulatorLaunchTransportDescriptor | null>(null);
   const [launchState, setLaunchState] = useState<BrowserSimulatorLaunchState>(INITIAL_LAUNCH_STATE);
   const [transportFailure, setTransportFailure] = useState<string | null>(null);
+  // On a mobile route this window is a layer over the editor in the same document: its dialog mounts here, inside it.
+  const [pageRoot, setPageRoot] = useState<HTMLElement | null>(null);
   const requestId = routeRequestId();
   const mobile = isMobileRuntime();
 
@@ -227,9 +229,11 @@ function BuiltInSimulatorWindow() {
     transportFailure,
     activateAudioFromPointer,
     () => { void leavePlayer(); },
+    mobile,
+    pageRoot,
   );
   return (
-    <main style={{ width: "100vw", height: "100vh", overflow: "hidden", position: "relative" }}>
+    <main ref={setPageRoot} style={{ width: "100vw", height: "100vh", overflow: "hidden", position: "relative" }}>
       <div ref={hostRef} style={{ width: "100%", height: "100%" }} />
       {overlay}
     </main>
@@ -241,6 +245,8 @@ function renderOverlay(
   transportFailure: string | null,
   onActivationPointer: () => void,
   onLeave: () => void,
+  mobile: boolean,
+  pageRoot: HTMLElement | null,
 ) {
   const backdropStyle = preparationOverlayStyle;
   if (state.phase === "running" || state.phase === "closing") return null;
@@ -263,7 +269,7 @@ function renderOverlay(
       <section style={backdropStyle}>
         {/* The capability and boundary are in the log (simulator.launch.phase, simulator.window.transport-failed). */}
         <OverlayDialogModal dialog={{ tone: "error", message: "演出无法启动，请返回重试。" }}
-          onConfirm={onLeave} onCancel={onLeave} />
+          onConfirm={onLeave} onCancel={onLeave} container={mobile ? pageRoot : undefined} />
       </section>
     );
   }

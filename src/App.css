@@ -2622,8 +2622,9 @@ button.app-settings-apply-button:not(.original-button):not(.note-token):not(.bpm
 
 .static-render-viewport {
   position: absolute;
-  right: 0;
-  left: 0;
+  /* Off a display cutout (0 on desktop): the columns scroll between the safe edges. */
+  right: var(--ui-safe-right, 0px);
+  left: var(--ui-safe-left, 0px);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: contain;
