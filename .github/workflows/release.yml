@@ -74,13 +74,13 @@ jobs:
             target: x86_64-apple-darwin
             platform: macos
             arch: x64
-            tauriArgs: --target x86_64-apple-darwin --bundles dmg
+            tauriArgs: --target x86_64-apple-darwin --bundles app
           - name: macOS arm64
             runner: macos-15
             target: aarch64-apple-darwin
             platform: macos
             arch: arm64
-            tauriArgs: --target aarch64-apple-darwin --bundles dmg
+            tauriArgs: --target aarch64-apple-darwin --bundles app
           - name: Linux x64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
@@ -266,11 +266,13 @@ jobs:
           args: ${{ matrix.tauriArgs }}
           assetNamePattern: "${{ env.PROJECT_NAME }}_[version]_[platform]_[arch][setup][ext]"
 
-      - name: Build macOS DMG package
+      - name: Build macOS app
         if: matrix.platform == 'macos'
         run: npm run tauri -- build ${{ matrix.tauriArgs }}
 
-      - name: Upload macOS DMG package
+      # Tauri skips its DMG window layout (a Finder AppleScript) on CI, so the DMG is made with dmgbuild, which
+      # writes the layout without Finder (.github/macos-dmg-settings.py).
+      - name: Package and upload macOS DMG
         if: matrix.platform == 'macos'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -281,9 +283,10 @@ jobs:
           else
             ASSET_ARCH="${{ matrix.arch }}"
           fi
-          DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
-          DMG_SOURCE="$(find "$DMG_DIR" -maxdepth 1 -type f -name "*.dmg" | head -n 1)"
-          test -n "$DMG_SOURCE"
+          APP="src-tauri/target/${{ matrix.target }}/release/bundle/macos/${PROJECT_NAME}.app"
+          test -d "$APP"
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet "dmgbuild==2.0.0"
           DMG_ASSET="${PROJECT_NAME}_${VERSION}_darwin_${ASSET_ARCH}.dmg"
-          cp "$DMG_SOURCE" "$DMG_ASSET"
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s .github/macos-dmg-settings.py -D app="$APP" "$PROJECT_NAME" "$DMG_ASSET"
           gh release upload "${{ github.ref_name }}" "$DMG_ASSET" --clobber

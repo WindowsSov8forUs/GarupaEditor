@@ -139,9 +139,17 @@ export function useOriginalSurface(name: string, scale = 0.75, atlas: OriginalAt
         borderImageWidth: borders.map((value, index) => `${value * (index % 2 === 0 ? scaleY : scale)}px`).join(" "), borderImageRepeat: "stretch" };
 }
 
+/**
+ * A sprite's colour (the original's widget colour, 0–1): multiplied into it, or with fill replacing its colour;
+ * its alpha is kept either way.
+ */
+export interface OriginalSpriteTint { readonly r: number; readonly g: number; readonly b: number; readonly fill?: boolean }
+
 /** Update an existing sprite surface before paint, without encoding/decoding a PNG per drag step. */
 export function useOriginalCanvasSurface(canvas: RefObject<HTMLCanvasElement | null>, name: string,
-  atlas: OriginalAtlas, width: number, height: number, scale: number, scaleY: number, spriteType = 1, fillCenter = true): boolean {
+  atlas: OriginalAtlas, width: number, height: number, scale: number, scaleY: number, spriteType = 1, fillCenter = true,
+  tint?: OriginalSpriteTint): boolean {
+  const tintR = tint?.r, tintG = tint?.g, tintB = tint?.b, tintFill = tint?.fill === true;
   const ratio = useSyncExternalStore(subscribeRatio, pixelRatio, () => 1);
   const url = useApplicationResourceUrl(atlasSlot(atlas, name));
   const [ready, setReady] = useState(false), [error, setError] = useState<Error | null>(null);
@@ -179,16 +187,45 @@ export function useOriginalCanvasSurface(canvas: RefObject<HTMLCanvasElement | n
       } else if (spriteType === 0) {
         context.drawImage(image, row.x, row.y, row.width, row.height, 0, 0, w, h);
       } else drawNineSlice(context, image, row, w, h, scale * ratio, scaleY * ratio, fillCenter);
+      if (tintR !== undefined && tintG !== undefined && tintB !== undefined)
+        tintCanvas(context, w, h, { r: tintR, g: tintG, b: tintB, fill: tintFill });
       setReady(true);
     };
     const image = readAtlas(url);
     if (image instanceof HTMLImageElement) paint(image);
     else void image.then(paint).catch(cause => { if (active) setError(cause instanceof Error ? cause : new Error(String(cause))); });
     return () => { active = false; };
-  }, [canvas, url, name, atlas, width, height, scale, scaleY, ratio, spriteType, fillCenter]);
+  }, [canvas, url, name, atlas, width, height, scale, scaleY, ratio, spriteType, fillCenter, tintR, tintG, tintB, tintFill]);
   usePreparationPending(!ready, error);
   if (error) throw error;
   return ready;
+}
+
+/**
+ * Colours the sprite already drawn on the canvas. Painted here rather than with an SVG filter (CSS filter: url()),
+ * which macOS WebKit left unapplied in the app: tinted sprites showed white there.
+ * Multiply is exact where the sprite is opaque or white (the tinted UI sprites); a partly transparent darker pixel
+ * comes out slightly lighter than the original's.
+ */
+function tintCanvas(context: CanvasRenderingContext2D, width: number, height: number, tint: OriginalSpriteTint): void {
+  const colour = `rgb(${tint.r * 255},${tint.g * 255},${tint.b * 255})`;
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  if (tint.fill) {
+    context.globalCompositeOperation = "source-in";
+    context.fillStyle = colour;
+    context.fillRect(0, 0, width, height);
+  } else {
+    const shape = document.createElement("canvas");
+    shape.width = width; shape.height = height;
+    shape.getContext("2d")?.drawImage(context.canvas, 0, 0);
+    context.globalCompositeOperation = "multiply";
+    context.fillStyle = colour;
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "destination-in";
+    context.drawImage(shape, 0, 0);
+  }
+  context.restore();
 }
 
 /** Rasterize contiguous slice boundaries before viewport scaling, avoiding DOM border-image seams. */

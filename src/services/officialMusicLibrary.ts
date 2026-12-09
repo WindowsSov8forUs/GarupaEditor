@@ -238,6 +238,42 @@ export function officialSongIsFullLength(musicId: number): boolean | null {
   const song = library.metadata?.official.master.masterMusicList.entries.find(row => row.musicId === musicId);
   return song ? song.musicDataType === "full" : null;
 }
+/**
+ * The jp master fetched alone, for full-length checks made before the library has ever loaded (one per run; a
+ * failed fetch is dropped so the next check tries again).
+ */
+let standaloneMaster: Promise<OfficialMasterSnapshot | undefined> | undefined;
+function fetchStandaloneMaster(): Promise<OfficialMasterSnapshot | undefined> {
+  standaloneMaster ??= refreshOfficialMaster(undefined, "jp").catch((error: unknown) => {
+    appLog("warn", "official.standalone-master-failed", { error });
+    standaloneMaster = undefined;
+    return undefined;
+  });
+  return standaloneMaster;
+}
+/**
+ * Starts fetching the jp master alone in the background when no library is cached (a fresh install), so a
+ * community post imported soon after can still be told full-length. Returns whether it started.
+ */
+export function prefetchStandaloneOfficialMaster(): boolean {
+  if (library.metadata || libraryState !== "idle" || standaloneMaster) return false;
+  appLog("info", "official.standalone-master-prefetch", {});
+  void fetchStandaloneMaster();
+  return true;
+}
+/**
+ * officialSongIsFullLength, also when the library has never loaded (a fresh install that goes straight to a
+ * community post): then the jp master fetched alone (started at startup) is waited for until it arrives or fails.
+ * No time limit of its own: a slow phone took up to 175 s, and the request already fails after 15 s without a
+ * connection or 60 s without data. null when it still cannot be told.
+ */
+export async function resolveOfficialSongFullLength(musicId: number): Promise<boolean | null> {
+  const known = officialSongIsFullLength(musicId);
+  if (known !== null || library.metadata) return known;
+  const snapshot = await fetchStandaloneMaster();
+  const song = snapshot?.master.masterMusicList.entries.find(row => row.musicId === musicId);
+  return song ? song.musicDataType === "full" : officialSongIsFullLength(musicId);
+}
 let mediaManager: ApplicationResourceManager | undefined;
 const mediaReads = new Map<string, Promise<Uint8Array>>();
 /**

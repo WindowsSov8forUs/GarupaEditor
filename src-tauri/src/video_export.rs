@@ -22,19 +22,27 @@ fn exports() -> &'static Mutex<HashMap<String, OpenExport>> {
 /// Where the video goes. On desktop the user chooses it now (None when they cancel); on Android it is staged in the
 /// share cache and handed to the system "save as" afterwards.
 #[tauri::command]
-pub async fn video_export_open(app: tauri::AppHandle, file_name: String) -> Result<Option<String>, String> {
+pub async fn video_export_open(app: tauri::AppHandle, window: tauri::WebviewWindow, file_name: String)
+    -> Result<Option<String>, String> {
     let file_name = crate::ensure_extension(PathBuf::from(crate::sanitize_share_file_name(&file_name, "chart")), "mp4")
         .to_string_lossy().to_string();
     crate::resource_manager::blocking(move || {
         #[cfg(not(mobile))]
         let target = {
             let _ = &app;
-            let Some(path) = rfd::FileDialog::new().add_filter("MP4", &["mp4"]).set_file_name(&file_name).save_file()
-                else { return Ok(None); };
+            let dialog = rfd::FileDialog::new().add_filter("MP4", &["mp4"]).set_file_name(&file_name);
+            // Owned by the window that asked, so on Windows it opens in front of the app (and keeps it until
+            // answered) instead of possibly behind it, where it was easy to miss.
+            #[cfg(windows)]
+            let dialog = dialog.set_parent(&window);
+            #[cfg(not(windows))]
+            let _ = &window;
+            let Some(path) = dialog.save_file() else { return Ok(None); };
             crate::ensure_extension(path, "mp4")
         };
         #[cfg(mobile)]
         let target = {
+            let _ = &window;
             let root = crate::resolve_share_cache_root(&app)?;
             remove_stale_video_files(&root);
             root.join(&file_name)

@@ -111,6 +111,19 @@ export function buildPreviewScene(payload: StaticRenderPayload): PreviewScene {
   return { payload, measureTimes, beatTimes, events, orderedSegments, milestones, noteTimes: visible.map(note => note.timeSec) };
 }
 
+/**
+ * Room the first column's left labels need (design units, at their full size): the widest event label (LANE CHANGE,
+ * a named group's SV) with its gap and outline, so none is cut at the strip's left edge.
+ */
+export function previewLeadingLabelUnits(scene: PreviewScene): number {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return 0;
+  context.font = `${LABEL_FONT_SIZE}px ${LABEL_FONT_FAMILY}`;
+  let widest = 0;
+  for (const event of scene.events) for (const line of event.lines) widest = Math.max(widest, context.measureText(line.text).width);
+  return widest > 0 ? widest + LABEL_GAP + 4 : 0;
+}
+
 /** How many visible notes are at or before `time`. */
 export function noteCountUpTo(scene: PreviewScene, time: number): number {
   let low = 0, high = scene.noteTimes.length;

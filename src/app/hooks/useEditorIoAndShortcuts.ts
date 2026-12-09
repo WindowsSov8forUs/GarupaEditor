@@ -1,6 +1,6 @@
 import { isRecord } from "../../isRecord";
 import { availableOfficialMedia } from "../../services/officialMusicSources";
-import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, type OfficialDifficulty } from "../../services/officialMusicLibrary";
+import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, resolveOfficialSongFullLength, type OfficialDifficulty } from "../../services/officialMusicLibrary";
 import { isMobileRuntime, saveFileToDevice } from "../mobileRuntime";
 import { TEST_SERVER_DEFAULT_LIFETIME } from "../../components/ExportJsonModal";
 
@@ -1372,9 +1372,10 @@ export function useEditorIoAndShortcuts(params: any) {
 
       pushImportProgress(92);
       // Bestdori has no full-length mark. Posts citing an official song take the master's
-      // musicDataType; custom, llsif and osu songs are not full-length.
+      // musicDataType (fetched on its own when the library has not loaded yet); custom, llsif and osu songs are not
+      // full-length.
       const fullLength = post.song.type === "bandori" || post.song.type === "original"
-        ? officialSongIsFullLength(post.song.id) : false;
+        ? await resolveOfficialSongFullLength(post.song.id) : false;
       setMetadata((current: ChartMetadata) => ({
         ...current,
         title: resolveTrimmedString(post.title),

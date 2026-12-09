@@ -46,15 +46,30 @@ const { prefab: PREPARATION, recordSwitch: RECORD_SWITCH } = (() => {
     position: node.id === root.id ? { ...node.position, y: RECORD_SWITCH_Y }
       : node.id === PRACTICE_SWITCH.iconNode ? { ...node.position, x: 0, y: RECORD_ICON.y } : node.position }));
   const smaller = (value: unknown) => Math.round(Number(value) * RECORD_SWITCH_SCALE);
-  const components: OriginalComponent[] = base.components.filter(component => nodeIds.has(component.node)).map(component => {
-    componentIds.set(component.id, ++componentId);
+  const copied = base.components.filter(component => nodeIds.has(component.node));
+  for (const component of copied) componentIds.set(component.id, ++componentId);
+  const transformIds = new Map(subtree.map((node, index) => [node.transformId, nodes[index]!.transformId]));
+  // References inside the switch (its button's pressed cover and tween target, the label it sets) go to the copy's
+  // own parts, or pressing the 录制 switch would show the press on the 排练模式 one. (Node, transform and component ids
+  // do not overlap in the original's data.)
+  const local = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(local);
+    if (!value || typeof value !== "object") return value;
+    if ("m_PathID" in value) {
+      const id = (value as { m_PathID: number }).m_PathID;
+      return { ...value, m_PathID: componentIds.get(id) ?? nodeIds.get(id) ?? transformIds.get(id) ?? id };
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, local(item)]));
+  };
+  const components: OriginalComponent[] = copied.map(component => {
+    const own = local(component.data) as OriginalComponent["data"];
     const data = component.id === PRACTICE_SWITCH.circle
-      ? { ...component.data, mWidth: smaller(component.data.mWidth), mHeight: smaller(component.data.mHeight) }
-      : component.id === PRACTICE_SWITCH.icon ? { ...component.data, mWidth: RECORD_ICON.width, mHeight: RECORD_ICON.height }
-      : component.id === PRACTICE_SWITCH.collider ? { ...component.data, m_Size: {
-        x: smaller((component.data.m_Size as { x: number }).x), y: smaller((component.data.m_Size as { y: number }).y) } }
-      : component.data;
-    return { ...component, id: componentId, node: nodeIds.get(component.node)!, data };
+      ? { ...own, mWidth: smaller(own.mWidth), mHeight: smaller(own.mHeight) }
+      : component.id === PRACTICE_SWITCH.icon ? { ...own, mWidth: RECORD_ICON.width, mHeight: RECORD_ICON.height }
+      : component.id === PRACTICE_SWITCH.collider ? { ...own, m_Size: {
+        x: smaller((own.m_Size as { x: number }).x), y: smaller((own.m_Size as { y: number }).y) } }
+      : own;
+    return { ...component, id: componentIds.get(component.id)!, node: nodeIds.get(component.node)!, data };
   });
   return {
     prefab: { ...base, nodes: [...base.nodes, ...nodes], components: [...base.components, ...components] } as OriginalPrefab,

@@ -121,7 +121,8 @@ export function installAndroidBackHandler(): void {
     }
     // In the editor the key first does what Esc does there (drops a Slide start, puts the tool down, drops the
     // selection, one at a time): a touch screen has no other way to; the page goes back once nothing is left.
-    const board = document.querySelector<HTMLElement>(".playfield-board");
+    // Not under the static preview: the editor stays mounted (and visible to checkVisibility) beneath its overlay.
+    const board = document.querySelector(".mobile-route-overlay") ? null : document.querySelector<HTMLElement>(".playfield-board");
     if (board && !board.closest("[inert]") && board.checkVisibility()) {
       const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
       (document.activeElement ?? document.body).dispatchEvent(escape);

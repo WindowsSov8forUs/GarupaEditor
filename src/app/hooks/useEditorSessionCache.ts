@@ -1,4 +1,4 @@
-import { isRecord } from "../../isRecord";
+import { isPlainRecord, isRecord } from "../../isRecord";
 import { decodeBase64 } from "../../base64";
 import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSettingsCache";
 import { useStartupReadiness } from "../startupReadiness";
@@ -240,14 +240,14 @@ export function useEditorSessionCache(params: any) {
           } catch (error) {
             appLog("error", "settings.cache-unreadable", { error });
           }
-          if (!isRecord(parsedSettings)) {
+          if (!isPlainRecord(parsedSettings)) {
             if (parsedSettings !== null) appLog("error", "settings.cache-unreadable", { reason: "root is not an object" });
             settingsNotice = "设置数据已损坏，已恢复为默认设置。";
           }
         }
-        if (isRecord(parsedSettings)) {
+        if (isPlainRecord(parsedSettings)) {
           const snapshot = parsedSettings as Partial<SettingsSnapshotV1>;
-          const appOptions = isRecord(snapshot.appOptionSettings)
+          const appOptions = isPlainRecord(snapshot.appOptionSettings)
             ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
             : {};
           const simulator = restoreSimulatorMenuSettings(appOptions.simulatorSettings);
@@ -333,7 +333,9 @@ export function useEditorSessionCache(params: any) {
             initialSkinSelection = normalizedSkinSelection;
           }
 
-          lastSavedSettingsFingerprintRef.current = JSON.stringify({
+          // Settings repaired on load (settingsNotice) are left unseeded, so the autosave writes the repair back
+          // instead of meeting the same broken file, and the same notice, at every start.
+          if (settingsNotice === null) lastSavedSettingsFingerprintRef.current = JSON.stringify({
             schemaVersion: SETTINGS_SCHEMA_VERSION,
             appOptionSettings: nextAppOptionSettings,
             windowPresetId: resolvedWindowPresetId,

@@ -1,5 +1,5 @@
 import { memo, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from "react";
-import { useOriginalCanvasSurface, useOriginalSurface, type OriginalAtlas } from "./useOriginalSurface";
+import { useOriginalCanvasSurface, useOriginalSurface, type OriginalAtlas, type OriginalSpriteTint } from "./useOriginalSurface";
 import { useOriginalButtonAction } from "./useOriginalButtonAction";
 import { useOriginalUiSound } from "./OriginalUiSound";
 import { ORIGINAL_DIALOG_COLORS, ORIGINAL_DIALOG_HEADER } from "./originalDialogProfile";
@@ -7,20 +7,21 @@ import "./OriginalUi.css";
 
 const labelColor = (rgb: readonly number[]) => `rgb(${rgb.map(value => value * 255).join(" ")})`;
 
-type OriginalSpriteProps = HTMLAttributes<HTMLSpanElement> & { sprite: string; atlas?: OriginalAtlas; scale?: number; scaleY?: number; spriteType?: number; fillCenter?: boolean };
+/** tint is painted into the sprite, so it needs a numeric width and height (the canvas form). */
+type OriginalSpriteProps = HTMLAttributes<HTMLSpanElement> & { sprite: string; atlas?: OriginalAtlas; scale?: number; scaleY?: number; spriteType?: number; fillCenter?: boolean; tint?: OriginalSpriteTint };
 function OriginalSpriteInner(props: OriginalSpriteProps) {
   return typeof props.style?.width === "number" && typeof props.style?.height === "number"
     ? <OriginalCanvasSprite {...props} /> : <OriginalBackgroundSprite {...props} />;
 }
-function OriginalCanvasSpriteInner({ sprite, atlas = "menu", scale = 0.75, scaleY = scale, spriteType = 1, fillCenter = true, style, ...props }: OriginalSpriteProps) {
+function OriginalCanvasSpriteInner({ sprite, atlas = "menu", scale = 0.75, scaleY = scale, spriteType = 1, fillCenter = true, tint, style, ...props }: OriginalSpriteProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const ready = useOriginalCanvasSurface(canvas, sprite, atlas, style!.width as number, style!.height as number, scale, scaleY, spriteType, fillCenter);
+  const ready = useOriginalCanvasSurface(canvas, sprite, atlas, style!.width as number, style!.height as number, scale, scaleY, spriteType, fillCenter, tint);
   return <span {...props} aria-hidden="true" data-original-surface-ready={ready}
     style={{ display: "inline-block", border: "0 solid transparent", ...style }}>
     <canvas ref={canvas} style={{ display: "block", width: "100%", height: "100%", pointerEvents: "none" }} />
   </span>;
 }
-function OriginalBackgroundSprite({ sprite, atlas = "menu", scale = 0.75, scaleY = scale, spriteType: _spriteType, fillCenter = true, style, ...props }: OriginalSpriteProps) {
+function OriginalBackgroundSprite({ sprite, atlas = "menu", scale = 0.75, scaleY = scale, spriteType: _spriteType, fillCenter = true, tint: _tint, style, ...props }: OriginalSpriteProps) {
   const surface = useOriginalSurface(sprite, scale, atlas, typeof style?.width === "number" ? style.width : undefined, typeof style?.height === "number" ? style.height : undefined, scaleY, fillCenter);
   return <span {...props} aria-hidden="true" data-original-surface-ready={surface.visibility !== "hidden"}
     style={{ display: "inline-block", border: "0 solid transparent", ...surface, ...style }} />;
