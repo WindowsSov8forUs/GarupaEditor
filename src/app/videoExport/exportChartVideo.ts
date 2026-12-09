@@ -29,6 +29,8 @@ export interface ChartVideoExportOptions {
   /** The encoder chosen in 系统设置 (null when this device has none). */
   readonly encoder: VideoEncoderKind | null;
   readonly onProgress?: (frames: number, seconds: number) => void;
+  /** The destination is open and the recording begins (on desktop, once the user has chosen where to save it). */
+  readonly onDestinationChosen?: () => void;
   /** Cancels the export: the run is closed and the file removed; the export then resolves with null. */
   readonly signal?: AbortSignal;
 }
@@ -59,6 +61,7 @@ export async function exportChartVideo(
   const started = performance.now();
   const file = await VideoExportFile.open(options.fileName);
   if (file === null) return null;
+  options.onDestinationChosen?.();
   let written = 0, finished = false;
   const fps = options.fps;
   const lease = await manager.acquireSnapshot(descriptor.snapshotId);

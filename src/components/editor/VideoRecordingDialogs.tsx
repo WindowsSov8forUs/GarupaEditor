@@ -114,6 +114,8 @@ export interface VideoRecordingRequest {
   readonly signal: AbortSignal;
   /** The video time written so far. */
   onProgress(seconds: number): void;
+  /** The recording begins: on desktop once the user has chosen where to save it, which is asked first. */
+  onStarted(): void;
 }
 
 /** 录制设定 in 演出准备's 录制 mode: the video's size (the frame rate is the 游玩 setting's). */
@@ -201,13 +203,17 @@ export function useVideoRecording(chartSeconds: number) {
 
   const record = (resolution: VideoRecordingResolution, encoder: VideoEncoderKind | null,
     run: (request: VideoRecordingRequest) => Promise<void>) => {
+    // One recording at a time: a second 录制开始 while the save location is still being chosen does nothing.
+    if (controller.current) return Promise.resolve();
     const chosen = RESOLUTIONS.find(item => item.label === resolution) ?? RESOLUTIONS[2];
     const abort = new AbortController();
     controller.current = abort;
-    setProgress(0);
     let shown = 0;
+    // The 录制 window (and its 取消) opens once the recording begins, not while the desktop save window is open:
+    // 取消 cannot close that window, so it would wait on it.
     return run({
       width: chosen.width, height: chosen.height, encoder, signal: abort.signal,
+      onStarted: () => setProgress(0),
       onProgress: seconds => { const whole = Math.floor(seconds); if (whole !== shown) { shown = whole; setProgress(whole); } },
     }).finally(() => {
       controller.current = null;

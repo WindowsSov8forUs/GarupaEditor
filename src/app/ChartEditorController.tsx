@@ -6057,6 +6057,7 @@ function ChartEditorController() {
    */
   const exportChartVideoToFile = useCallback(async (options: {
     width: number; height: number; encoder: "hardware" | "software" | null; signal: AbortSignal; onProgress(seconds: number): void;
+    onStarted(): void;
   }) => {
     try {
       const captured = await captureChartProject(resourceManager, project);
@@ -6099,6 +6100,7 @@ function ChartEditorController() {
         const result = await exportChartVideo(resourceManager, prepared.descriptor, {
           width: options.width, height: options.height, fps, chartEndSeconds: chartPlayableDurationSec, fileName,
           encoder: options.encoder, signal: options.signal, onProgress: (_frames, seconds) => options.onProgress(seconds),
+          onDestinationChosen: options.onStarted,
         });
         if (result === null) return;
         if (!isMobileRuntime()) { showDialog(`视频已保存到 ${result.path.replace(/\\/g, "/")}`); return; }
