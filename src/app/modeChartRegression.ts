@@ -218,6 +218,17 @@ function regressExGarupaTail(note: ChartNote): ChartNote {
   return { ...note, timingGroup: undefined };
 }
 
+/**
+ * Outside ExGarupa a visible note sits on the lane grid: odd widths and directional notes round (half up) to a whole
+ * lane, even widths to a half lane. Hidden nodes keep their lane, where their line passes.
+ */
+function snapExGarupaLane(note: ChartNote): ChartNote {
+  if (note.type === "hidden") return note;
+  const half = !isDirectionalNoteType(note.type) && normalizeNoteWidth(note.width) % 2 === 0;
+  const lane = half ? Math.round(note.lane - 0.5 + 1e-9) + 0.5 : Math.round(note.lane + 1e-9);
+  return lane === note.lane ? note : { ...note, lane };
+}
+
 export function regressChartWithoutExGarupa(input: ChartStateLike): ChartStateLike {
   const originalById = new Map(input.notes.map((note) => [note.id, note] as const));
   const nextNoteById = new Map<string, ChartNote>();
@@ -282,6 +293,7 @@ export function regressChartWithoutExGarupa(input: ChartStateLike): ChartStateLi
     notes: input.notes
       .map((note) => nextNoteById.get(note.id))
       .filter((note): note is ChartNote => note !== undefined)
+      .map(snapExGarupaLane)
       .map(clampNoteToStandardLanes),
     slideChains: keptSlideChains,
     svEvents: [],
