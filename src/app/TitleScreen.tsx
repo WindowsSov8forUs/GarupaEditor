@@ -178,7 +178,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
         const x = (pivot % 3) / 2, y = Math.floor(pivot / 3) / 2;
         const sliced = widget.type === 1 && widget.texture === "base_title_taptostart";
         return <img key={widget.node} data-title-node={widget.node} ref={element => { if (element) elements.current.set(widget.node, element); else elements.current.delete(widget.node); }}
-          src={sliced ? "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" : texture(widget.texture)} alt="" draggable={false} style={{ position: "absolute", width: widget.width, height: widget.height,
+          src={sliced ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" : texture(widget.texture)} alt="" draggable={false} style={{ position: "absolute", width: widget.width, height: widget.height,
             left: -widget.width * x, top: -widget.height * y, transformOrigin: `${x * 100}% ${y * 100}%`, visibility: "hidden",
             ...(widget.color.r === 0 && widget.color.g === 0 && widget.color.b === 0 ? { filter: "brightness(0)" } : {}),
             ...(sliced ? { boxSizing: "border-box" as const, borderStyle: "solid", borderColor: "transparent", borderWidth: "0 95px", borderImageSource: `url("${texture(widget.texture)}")`, borderImageSlice: "0 95 fill", borderImageWidth: "0 95px", borderImageRepeat: "stretch" } : {}) }} />;
