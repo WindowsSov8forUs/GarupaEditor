@@ -27,7 +27,7 @@ export const STANDARD_LANE_COUNT = 7;
 const COLUMN_MARGIN_LANES = 2;
 /** Labels at their full size up to PREVIEW_SPAN_DEFAULT seconds a column, smaller beyond, down to this share. */
 const LABEL_MIN_SCALE = 0.75;
-/** Room before the first column's track for its left labels (design units, at the labels' full size). */
+/** Room before the first column's track for its left labels (design units, at the labels' full size), at least. */
 const LEADING_LABEL_UNITS = 64;
 /** The chart starts this far (in note heights, plus LEAD_FIXED_UNITS) above the first column's bottom, so a note at
  * 0 s shows whole. The columns follow on each other with no overlap: a note on a cut shows half in each. */
@@ -88,7 +88,7 @@ export function previewEndTime(payload: StaticRenderPayload): number {
 
 /** The layout whose columns, `height` CSS px tall, each hold `span` seconds. */
 export function previewLayout(payload: StaticRenderPayload, scale: number, span: number, height: number,
-  endTime: number): PreviewLayout {
+  endTime: number, leadingLabelUnits = 0): PreviewLayout {
   // Worked out in design units (the window's height over the UI scale), then drawn at the UI scale: a column of the
   // window's design height holds `span` seconds; the zoom is that against the reference scale.
   const designHeight = height / scale;
@@ -124,7 +124,7 @@ export function previewLayout(payload: StaticRenderPayload, scale: number, span:
   });
   const labelScale = Math.min(1, Math.max(LABEL_MIN_SCALE, PREVIEW_SPAN_DEFAULT / span));
   const first = columns[0]!;
-  const inset = Math.max(0, LEADING_LABEL_UNITS * scale * labelScale
+  const inset = Math.max(0, Math.max(LEADING_LABEL_UNITS, leadingLabelUnits) * scale * labelScale
     - Math.min(first.artLeft, first.boardLeft - first.extra * lane));
   return {
     scale, zoom, labelScale, lane, pixelsPerSecond, height, leadTime, trackWidth, artWidth,

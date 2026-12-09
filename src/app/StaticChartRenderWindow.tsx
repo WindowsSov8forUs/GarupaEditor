@@ -25,7 +25,7 @@ import {
 } from "./mobileRuntime";
 import { usePresentRoute } from "./RoutePresentation";
 import { StaticPreviewTitleBar } from "./StaticPreviewTitleBar";
-import { buildPreviewScene, drawPreviewColumn, drawPreviewColumnLabels, noteCountUpTo, type PreviewImages, type PreviewScene } from "./staticPreviewDrawing";
+import { buildPreviewScene, drawPreviewColumn, previewLeadingLabelUnits, drawPreviewColumnLabels, noteCountUpTo, type PreviewImages, type PreviewScene } from "./staticPreviewDrawing";
 import {
   previewColumnAt,
   previewColumnOf,
@@ -277,6 +277,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
   }, [laneArt, loadedImages, resourceUrls]);
 
   const scene = useMemo<PreviewScene>(() => buildPreviewScene(payload), [payload]);
+  const leadingLabelUnits = useMemo(() => previewLeadingLabelUnits(scene), [scene]);
   const endTime = useMemo(() => previewEndTime(payload), [payload]);
 
   const viewportRef = useRef<HTMLElement | null>(null);
@@ -296,7 +297,8 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
   // The zoom is how many seconds a column holds.
   const [span, setSpan] = useState(PREVIEW_SPAN_DEFAULT);
   const layout = useMemo<PreviewLayout | null>(() => viewport.height > 0
-    ? previewLayout(payload, scale, span, viewport.height, endTime) : null, [endTime, payload, scale, span, viewport.height]);
+    ? previewLayout(payload, scale, span, viewport.height, endTime, leadingLabelUnits) : null,
+  [endTime, leadingLabelUnits, payload, scale, span, viewport.height]);
   const layoutRef = useRef(layout); layoutRef.current = layout;
 
   // Draws the columns in view onto the viewport-sized canvas (it stays put while the strip scrolls under it).
