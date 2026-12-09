@@ -1,4 +1,4 @@
-import { memo, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { OriginalSprite } from "./OriginalUi";
 import { originalSurfaceRow } from "./useOriginalSurface";
 import { originalSpriteDrawingRect, originalUiRound, ORIGINAL_PROGRESS_HIDE_THRESHOLD } from "./originalSpriteGeometry";
@@ -49,7 +49,6 @@ const rectStyle = (model: OriginalPrefabModel, component: OriginalComponent): CS
 };
 
 function SpriteViewInner({ model, component, tint }: { model: OriginalPrefabModel; component: OriginalComponent; tint?: OriginalData }) {
-  const filterId = `original-sprite-${useId().replace(/:/g, "")}`;
   const data = component.data, box = model.rect(component), rgba = tint ?? data.mColor;
   if (!data.mSpriteName || !originalRef(data.mAtlas) || box.width === 0 || box.height === 0) return null;
   const atlas = originalAtlasFor(component), transform = model.transform(component.node);
@@ -63,17 +62,11 @@ function SpriteViewInner({ model, component, tint }: { model: OriginalPrefabMode
   const grayscale = rgba.r === rgba.g && rgba.g === rgba.b;
   const filter = grayscale && rgba.r === 0 ? "brightness(0)"
     : filled && grayscale ? `brightness(0) invert(1) brightness(${rgba.r})`
-      : grayscale ? rgba.r !== 1 ? `brightness(${rgba.r})` : undefined : `url(#${filterId})`;
-  const matrix = filled
-    ? `0 0 0 0 ${rgba.r} 0 0 0 0 ${rgba.g} 0 0 0 0 ${rgba.b} 0 0 0 1 0`
-    : `${rgba.r} 0 0 0 0 0 ${rgba.g} 0 0 0 0 0 ${rgba.b} 0 0 0 0 0 1 0`;
+      : grayscale && rgba.r !== 1 ? `brightness(${rgba.r})` : undefined;
+  // A coloured tint is painted into the sprite's canvas (filled atlases take the colour, others multiply it).
+  const spriteTint = grayscale ? undefined : { r: rgba.r, g: rgba.g, b: rgba.b, fill: filled };
   return <>
-    {!grayscale && <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute", pointerEvents: "none" }}>
-      <defs><filter id={filterId} colorInterpolationFilters="sRGB">
-        <feColorMatrix type="matrix" values={matrix} />
-      </filter></defs>
-    </svg>}
-    <OriginalSprite atlas={atlas} sprite={data.mSpriteName} spriteType={data.mType} fillCenter={data.centerType !== 0} scale={Math.abs(transform.scaleX)} scaleY={Math.abs(transform.scaleY)}
+    <OriginalSprite atlas={atlas} sprite={data.mSpriteName} spriteType={data.mType} fillCenter={data.centerType !== 0} scale={Math.abs(transform.scaleX)} scaleY={Math.abs(transform.scaleY)} tint={spriteTint}
     data-original-widget={component.id} style={{ ...rectStyle(model, component), left: 0, top: 0,
       width: drawingBox.width, height: drawingBox.height, opacity: rgba.a, filter,
       transform: model.spriteMatrix(component.node, drawingBox, flipX, flipY), transformOrigin: "0 0", pointerEvents: "none" }} />

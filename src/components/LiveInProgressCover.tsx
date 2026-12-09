@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import lineStarUrl from "../assets/game/prefabs/bms/information/startup-line-star.png?url&no-inline";
 import titleBaseUrl from "../assets/game/prefabs/bms/information/startup-title-base.png?url&no-inline";
@@ -85,14 +85,6 @@ function Line({ x, y, size, maxWidth, color, style, children }: {
 
 /** label_square_white multiplied by the difficulty color, as the start scene tints it. */
 export function TintedSprite({ sprite, width, height, color }: { sprite: string; width: number; height: number; color: number }) {
-  const filterId = `live-cover-tint-${useId().replace(/:/g, "")}`;
-  const r = (color >> 16 & 255) / 255, g = (color >> 8 & 255) / 255, b = (color & 255) / 255;
-  return <>
-    <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
-      <defs><filter id={filterId} colorInterpolationFilters="sRGB">
-        <feColorMatrix type="matrix" values={`${r} 0 0 0 0 0 ${g} 0 0 0 0 0 ${b} 0 0 0 0 0 1 0`} />
-      </filter></defs>
-    </svg>
-    <OriginalSprite atlas="common" sprite={sprite} scale={1} style={{ width, height, filter: `url(#${filterId})` }} />
-  </>;
+  const tint = useMemo(() => ({ r: (color >> 16 & 255) / 255, g: (color >> 8 & 255) / 255, b: (color & 255) / 255 }), [color]);
+  return <OriginalSprite atlas="common" sprite={sprite} scale={1} tint={tint} style={{ width, height }} />;
 }
