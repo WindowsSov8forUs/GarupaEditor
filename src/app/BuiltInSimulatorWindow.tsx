@@ -196,6 +196,10 @@ function BuiltInSimulatorWindow() {
     if (owner !== null) void owner.dispose();
   }, []);
 
+  // The click prompt must be on screen while the launch waits for it (see SimulatorLoadingBoundary).
+  const awaitingActivation = launchState.phase === "awaiting-host-activation";
+  useEffect(() => { if (awaitingActivation) return loading.awaitActivation(); }, [awaitingActivation, loading]);
+
   const activateAudioFromPointer = useCallback(() => {
     const pending = ownerRef.current?.activateFromPointer();
     if (pending !== undefined) void pending;
