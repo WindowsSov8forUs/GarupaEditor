@@ -16,7 +16,7 @@ export function OriginalHeaderMenuButton({ open, onClick }: { open: boolean; onC
   }, []);
   const surface = model.componentAt(model.nodeAt("TopRightMenu/buttonMenu").id, "UISprite")!;
   return <UiAuthoredSurface className="original-header-slot" width={surface.data.mWidth} height={surface.data.mHeight}>
-      <OriginalPrefabView model={model} bindings={{ buttons: { 200: open ? undefined : { label: originalUiText("メニュー"), action: onClick } } }} />
+      <OriginalPrefabView model={model} bindings={{ buttons: { 200: { label: ORIGINAL_WORDING.dialog_menuList_title ?? originalUiText("メニュー"), action: open ? undefined : onClick } } }} />
   </UiAuthoredSurface>;
 }
 export interface OriginalMenuItem { key: string; label: string; action?: () => void; icon?: string; image?: string;
