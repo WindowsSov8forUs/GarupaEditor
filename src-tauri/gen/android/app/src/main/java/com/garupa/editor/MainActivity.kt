@@ -2,26 +2,26 @@ package com.garupa.editor
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.Proxy
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import android.graphics.Bitmap
 import android.media.MediaCodecList
 import android.webkit.JavascriptInterface
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,53 +30,12 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
-import java.io.FilterInputStream
-import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val MIN_WEBVIEW_MAJOR = 128
-/** Host of the garupa-snapshot protocol (resource_manager.rs SNAPSHOT_FILE_SCHEME) as Android addresses it. */
-private const val SNAPSHOT_FILE_HOST = "garupa-snapshot.localhost"
-
-/**
- * A stream already positioned at the bytes asked for: a skip is answered as done without moving, and its size is
- * given as unknown, since the WebView would otherwise check the range's start against the length of this part alone
- * and refuse every range starting past it.
- */
-private class PositionedStream(source: InputStream) : FilterInputStream(source) {
-  override fun skip(n: Long): Long = if (n > 0) n else 0
-  override fun available(): Int = 0
-}
-
-/*
- * The WebView applies a request's Range to an intercepted response itself, skipping the range's start in the body.
- * The snapshot protocol already answers 206 with exactly the bytes asked for, so that skip would drop the first
- * `start` bytes of them (and with them the whole answer once start >= length). This client hands such a body over
- * as a stream on which skipping does nothing, and otherwise forwards to wry's client.
- *
- * It forwards every method wry's RustWebViewClient overrides (wry 0.55.1: shouldInterceptRequest,
- * shouldOverrideUrlLoading, onPageStarted, onPageFinished, onReceivedError). When wry is upgraded, compare that
- * list: a method it newly overrides must be forwarded here too.
- */
-private class SnapshotRangeClient(private val inner: WebViewClient) : WebViewClient() {
-  override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-    val response = inner.shouldInterceptRequest(view, request) ?: return null
-    if (request.url.host == SNAPSHOT_FILE_HOST && response.statusCode == 206) {
-      response.data?.let { response.data = PositionedStream(it) }
-    }
-    return response
-  }
-  override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-    inner.shouldOverrideUrlLoading(view, request)
-  override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = inner.onPageStarted(view, url, favicon)
-  override fun onPageFinished(view: WebView, url: String) = inner.onPageFinished(view, url)
-  override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
-    inner.onReceivedError(view, request, error)
-}
-
 class MainActivity : TauriActivity() {
   override val handleBackNavigation: Boolean = false
   private var webView: WebView? = null
@@ -88,23 +47,36 @@ class MainActivity : TauriActivity() {
    */
   private data class PendingSave(val id: String, val source: File)
   private var pendingSave: PendingSave? = null
+  /** Copies a saved file into the chosen document off the UI thread (a recording can be hundreds of MB). */
+  private val saveCopier = Executors.newSingleThreadExecutor()
   private val saveLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     val pending = pendingSave ?: return@registerForActivityResult
-    pendingSave = null
     val uri = result.data?.data
     if (result.resultCode != RESULT_OK || uri == null) {
+      pendingSave = null
       pending.source.delete()
       reportSave(pending.id, null, null)
       return@registerForActivityResult
     }
-    try {
-      val output = contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入所选位置")
-      output.use { out -> pending.source.inputStream().use { it.copyTo(out) } }
-      reportSave(pending.id, displayName(uri) ?: "", null)
-    } catch (error: Exception) {
-      reportSave(pending.id, null, error.message ?: error.toString())
-    } finally {
-      pending.source.delete()
+    // The save stays pending (a second one is refused) until the copy is reported.
+    saveCopier.execute {
+      var name: String? = null
+      var error: String? = null
+      try {
+        val output = contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入所选位置")
+        output.use { out -> pending.source.inputStream().use { it.copyTo(out) } }
+        name = displayName(uri) ?: ""
+      } catch (failure: Exception) {
+        error = failure.message ?: failure.toString()
+        // The document the system created for it would otherwise be left half written where the user chose.
+        try { DocumentsContract.deleteDocument(contentResolver, uri) } catch (_: Exception) {}
+      } finally {
+        pending.source.delete()
+      }
+      runOnUiThread {
+        pendingSave = null
+        if (!isDestroyed) reportSave(pending.id, name, error)
+      }
     }
   }
 
@@ -222,12 +194,25 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** A proxy switched on or off without the network changing (a VPN app's "system proxy" mode). */
+  private val proxyChanged = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = writeSystemProxy()
+  }
+
   override fun onDestroy() {
     try {
       (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(proxyCallback)
     } catch (_: Exception) {
     }
+    try { unregisterReceiver(proxyChanged) } catch (_: Exception) {}
+    saveCopier.shutdown()
     super.onDestroy()
+  }
+
+  // Back from another app (where a VPN's settings may have been changed): whether or not the system said so.
+  override fun onResume() {
+    super.onResume()
+    writeSystemProxy()
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -237,6 +222,7 @@ class MainActivity : TauriActivity() {
       (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(proxyCallback)
     } catch (_: Exception) {
     }
+    ContextCompat.registerReceiver(this, proxyChanged, IntentFilter(Proxy.PROXY_CHANGE_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
     super.onCreate(savedInstanceState)
     // The whole app is full screen, as the original is: the page draws under the system bars and
     // into the display cutout, and keeps its controls clear of the cutout by the CSS safe-area
@@ -347,13 +333,6 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(FileBridge(), "GarupaFiles")
     webView.addJavascriptInterface(DeviceBridge(), "GarupaDevice")
     installByteChannel(webView)
-    // wry sets its client after this callback returns (main_pipe.rs: setWebView, then setWebViewClient), so the
-    // wrapping is posted behind it.
-    webView.post {
-      if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return@post
-      val client = WebViewCompat.getWebViewClient(webView)
-      if (client !is SnapshotRangeClient) webView.webViewClient = SnapshotRangeClient(client)
-    }
     // The back key is the page's 返回 (window.__garupaAndroidBack, mobileRuntime): it closes a dialog, leaves a page or
     // the live; only with nothing to go back from (the title) does it close the app.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

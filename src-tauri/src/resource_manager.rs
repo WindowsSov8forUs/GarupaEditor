@@ -990,6 +990,9 @@ fn resource_commit_workspace_media_import_blocking(
     if integrity.byte_length == 0 {
         return Err("workspace media transaction is empty".to_string());
     }
+    let root = resource_root(&app)?;
+    // Compared now, outside the lock, for the same reason (see StagedWorkspaceMedia::existing_matched).
+    let existing_matched = blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity);
     // Held from here to the end: the commit reads and rewrites the workspace index, which reconciliation also
     // rewrites.
     let _runtime = state
@@ -1007,13 +1010,12 @@ fn resource_commit_workspace_media_import_blocking(
         &pending.file_name,
         provenance,
     )?;
-    let root = resource_root(&app)?;
     let workspace = workspace_media_root(&app)?;
     let record = commit_workspace_resource(
         &root,
         &workspace,
         descriptor,
-        StagedWorkspaceMedia { path: pending.path.clone(), media_type: pending.media_type, integrity },
+        StagedWorkspaceMedia { path: pending.path.clone(), media_type: pending.media_type, integrity, existing_matched },
         &transaction_id,
     )?;
     if let Some(directory) = pending.path.parent() {
@@ -1137,11 +1139,13 @@ pub async fn resource_import_staged_workspace_media(app: tauri::AppHandle, input
                 return Err(format!("Media validation failed: purpose={purpose}, detected={}, bytes={}.",
                     media_type.unwrap_or("unknown"), staged.integrity.byte_length));
             };
+            let existing_matched = blob_matches(&root.join("blobs").join(&staged.integrity.sha256), &staged.integrity);
             let _runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
             let resource_id = format!("workspace/current/chart-media/{purpose}/{}", staged.integrity.sha256.to_ascii_lowercase());
             let descriptor = workspace_media_descriptor(&resource_id, &purpose, &file_name, provenance)?;
             let record = commit_workspace_resource(&root, &workspace_media_root(&app)?, descriptor,
-                StagedWorkspaceMedia { path: staged.path, media_type: media_type.to_string(), integrity: staged.integrity },
+                StagedWorkspaceMedia { path: staged.path, media_type: media_type.to_string(), integrity: staged.integrity,
+                    existing_matched },
                 &next_identity(state.inner(), "workspace-staged"))?;
             state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
             Ok(record.dto())
@@ -1563,8 +1567,6 @@ fn resource_read_snapshot_file_blocking(
 pub const SNAPSHOT_FILE_SCHEME: &str = "garupa-snapshot";
 /// The most bytes one response carries: a response body is held whole in memory, twice on Android.
 const SNAPSHOT_FILE_PIECE_LIMIT: u64 = 16 * 1024 * 1024;
-/// The length of an answer to a Range header that names no end, as media elements send.
-const SNAPSHOT_FILE_OPEN_RANGE_LENGTH: u64 = 2 * 1024 * 1024;
 
 pub fn snapshot_file_protocol(
     context: tauri::UriSchemeContext<'_, tauri::Wry>,
@@ -1580,8 +1582,6 @@ pub fn snapshot_file_protocol(
         // Every answer may be read by the page: its own origin differs from this scheme's.
         let mut response = tauri::http::Response::builder().status(status)
             .header("Access-Control-Allow-Origin", "*")
-            // Without this a page of another origin cannot read which part of the file an answer holds.
-            .header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
             .header("Cache-Control", "no-store");
         for (name, value) in headers { response = response.header(name, value); }
         responder.respond(response.body(body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
@@ -1590,17 +1590,9 @@ pub fn snapshot_file_protocol(
 
 type SnapshotFilePiece = (u16, Vec<(&'static str, String)>, Vec<u8>);
 
-/// The requested part of one file of an open snapshot. The part is `offset` and `length` in the query (answered
-/// 200), or a single Range header (answered 206), or the whole file when it fits one response.
+/// The requested part of one file of an open snapshot: `offset` and `length` in the query, or the whole file when
+/// it fits one response (the page reads in pieces this way; nothing sends a Range header).
 fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> Result<SnapshotFilePiece, (u16, String)> {
-    // A page asks first whether it may send a Range header from its own origin.
-    if request.method() == tauri::http::Method::OPTIONS {
-        return Ok((204, vec![
-            ("Access-Control-Allow-Methods", "GET, OPTIONS".to_string()),
-            ("Access-Control-Allow-Headers", "range".to_string()),
-            ("Access-Control-Max-Age", "600".to_string()),
-        ], Vec::new()));
-    }
     if request.method() != tauri::http::Method::GET {
         return Err((405, "snapshot files are read with GET".to_string()));
     }
@@ -1634,19 +1626,15 @@ fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Ve
     if total != file.integrity.byte_length {
         return Err((500, "resource blob length differs from its record".to_string()));
     }
-    let (status, start, length) = snapshot_file_part(request, total)?;
+    let (start, length) = snapshot_file_part(request, total)?;
     let mut body = vec![0; length as usize];
     std::io::Seek::seek(&mut blob, std::io::SeekFrom::Start(start)).map_err(failed)?;
     std::io::Read::read_exact(&mut blob, &mut body).map_err(failed)?;
-    let mut headers = vec![
+    let headers = vec![
         ("Content-Type", file.media_type.clone()),
         ("Content-Length", length.to_string()),
-        ("Accept-Ranges", "bytes".to_string()),
     ];
-    if status == 206 {
-        headers.push(("Content-Range", format!("bytes {start}-{}/{total}", start + length - 1)));
-    }
-    Ok((status, headers, body))
+    Ok((200, headers, body))
 }
 
 /// Which movie container a snapshot file is, "mp4" or "webm", or null when it is neither. The page cannot look
@@ -1750,48 +1738,21 @@ fn inspect_movie_container(file: &mut (impl std::io::Read + std::io::Seek)) -> s
 trait ReadSeek: std::io::Read + std::io::Seek {}
 impl<T: std::io::Read + std::io::Seek> ReadSeek for T {}
 
-/// Which bytes of a file of `total` bytes a request asks for: the response status, the first byte and the count.
-fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u16, u64, u64), (u16, String)> {
+/// Which bytes of a file of `total` bytes a request asks for: the first byte and the count.
+fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u64, u64), (u16, String)> {
     let query = request.uri().query().unwrap_or_default();
-    if !query.is_empty() {
-        let number = |name: &str| query.split('&')
-            .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
-            .and_then(|digits| digits.parse::<u64>().ok());
-        return match (number("offset"), number("length")) {
-            (Some(offset), Some(length)) if length > 0 && length <= SNAPSHOT_FILE_PIECE_LIMIT
-                && offset.checked_add(length).is_some_and(|end| end <= total) => Ok((200, offset, length)),
-            _ => Err((400, "snapshot file part is outside the file or over the piece limit".to_string())),
-        };
-    }
-    let Some(range) = request.headers().get("range") else {
-        return if total <= SNAPSHOT_FILE_PIECE_LIMIT { Ok((200, 0, total)) }
+    if query.is_empty() {
+        return if total <= SNAPSHOT_FILE_PIECE_LIMIT { Ok((0, total)) }
             else { Err((400, "a file this large is read in parts".to_string())) };
-    };
-    let unsatisfiable = || (416, "snapshot file range is not satisfiable".to_string());
-    let (first, last) = range.to_str().ok()
-        .and_then(|value| value.trim().strip_prefix("bytes="))
-        .filter(|spec| !spec.contains(','))
-        .and_then(|spec| spec.split_once('-'))
-        .ok_or_else(unsatisfiable)?;
-    let (start, end) = match (first.trim(), last.trim()) {
-        // The last `count` bytes.
-        ("", count) => {
-            let count = count.parse::<u64>().ok().filter(|count| *count > 0).ok_or_else(unsatisfiable)?;
-            (total.saturating_sub(count), total)
-        }
-        (first, "") => {
-            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
-            (start, total.min(start.saturating_add(SNAPSHOT_FILE_OPEN_RANGE_LENGTH)))
-        }
-        (first, last) => {
-            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
-            let last = last.parse::<u64>().map_err(|_| unsatisfiable())?;
-            (start, total.min(last.saturating_add(1)))
-        }
-    };
-    if start >= end { return Err(unsatisfiable()); }
-    // A shorter answer than asked is a valid one: the reader asks again from where it ended.
-    Ok((206, start, (end - start).min(SNAPSHOT_FILE_PIECE_LIMIT)))
+    }
+    let number = |name: &str| query.split('&')
+        .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
+        .and_then(|digits| digits.parse::<u64>().ok());
+    match (number("offset"), number("length")) {
+        (Some(offset), Some(length)) if length > 0 && length <= SNAPSHOT_FILE_PIECE_LIMIT
+            && offset.checked_add(length).is_some_and(|end| end <= total) => Ok((offset, length)),
+        _ => Err((400, "snapshot file part is outside the file or over the piece limit".to_string())),
+    }
 }
 
 #[tauri::command]
@@ -2064,6 +2025,9 @@ struct StagedWorkspaceMedia {
     path: PathBuf,
     media_type: String,
     integrity: ObservedIntegrityDto,
+    /// Whether the blob store already held these bytes, checked before the resource lock was taken (hashing a large
+    /// MV takes seconds, and every snapshot read waits for the lock).
+    existing_matched: bool,
 }
 
 /// Publishes one staged media file as a workspace record. The file is moved into the blob store, not copied.
@@ -2089,7 +2053,7 @@ fn commit_workspace_resource(
     let result = (|| {
         let media_type = normalize_media_type(&staged.media_type)?;
         let blob_path = root.join("blobs").join(&staged.integrity.sha256);
-        publish_resource_blob(&staged.path, &blob_path, &staged.integrity)?;
+        publish_checked_resource_blob(&staged.path, &blob_path, &staged.integrity, staged.existing_matched)?;
         let mut stored_files = vec![StoredResourceFile {
             logical_path: "workspace-media.bin".to_string(),
             media_type,
@@ -2380,6 +2344,18 @@ fn publish_resource_blob(temp: &Path, target: &Path, expected: &ObservedIntegrit
         return fs::remove_file(temp).map_err(|error| format!("remove duplicate resource blob failed: {error}"));
     }
     // Absent, or present with other content (a damaged blob): the verified bytes replace it.
+    fs::rename(temp, target).map_err(|error| format!("publish resource blob failed: {error}"))
+}
+
+/// publish_resource_blob for a blob compared before the lock was taken: under the lock only that it is still there
+/// at its length is confirmed. A blob collected meanwhile (or one that did not match) is replaced by the staged file.
+fn publish_checked_resource_blob(temp: &Path, target: &Path, expected: &ObservedIntegrityDto, existing_matched: bool)
+    -> Result<(), String> {
+    let still_there = existing_matched
+        && fs::metadata(target).map(|metadata| metadata.len() == expected.byte_length).unwrap_or(false);
+    if still_there {
+        return fs::remove_file(temp).map_err(|error| format!("remove duplicate resource blob failed: {error}"));
+    }
     fs::rename(temp, target).map_err(|error| format!("publish resource blob failed: {error}"))
 }
 
@@ -3663,7 +3639,9 @@ mod storage_safety_tests {
             let integrity = observe_synced_file(&path).unwrap();
             assert!(integrity == observe_bytes(bytes));
             commit_workspace_resource(&root, &workspace, descriptor,
-                StagedWorkspaceMedia { path: path.clone(), media_type: "image/png".to_string(), integrity }, transaction).unwrap();
+                StagedWorkspaceMedia { path: path.clone(), media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                transaction).unwrap();
             assert!(!path.exists());
             id
         };
@@ -3722,31 +3700,19 @@ mod storage_safety_tests {
 
     #[test]
     fn a_snapshot_file_request_names_one_bounded_part() {
-        let part = |uri: &str, range: Option<&str>, total: u64| {
-            let mut request = tauri::http::Request::builder().uri(uri);
-            if let Some(range) = range { request = request.header("Range", range); }
-            snapshot_file_part(&request.body(Vec::new()).unwrap(), total).map_err(|(status, _)| status)
+        let part = |uri: &str, total: u64| {
+            snapshot_file_part(&tauri::http::Request::builder().uri(uri).body(Vec::new()).unwrap(), total)
+                .map_err(|(status, _)| status)
         };
         let file = "garupa-snapshot://localhost/name";
         let limit = SNAPSHOT_FILE_PIECE_LIMIT;
-        assert_eq!(part(&format!("{file}?offset=10&length=20"), None, 30), Ok((200, 10, 20)));
-        assert_eq!(part(&format!("{file}?offset=11&length=20"), None, 30), Err(400));
-        assert_eq!(part(&format!("{file}?offset=0&length=0"), None, 30), Err(400));
-        assert_eq!(part(&format!("{file}?offset=0&length={}", limit + 1), None, limit * 2), Err(400));
-        assert_eq!(part(&format!("{file}?offset=18446744073709551615&length=2"), None, 30), Err(400));
-        assert_eq!(part(file, None, 30), Ok((200, 0, 30)));
-        assert_eq!(part(file, None, limit + 1), Err(400));
-        assert_eq!(part(file, Some("bytes=0-"), 30), Ok((206, 0, 30)));
-        assert_eq!(part(file, Some("bytes=0-"), limit * 4), Ok((206, 0, SNAPSHOT_FILE_OPEN_RANGE_LENGTH)));
-        assert_eq!(part(file, Some("bytes=5-9"), 30), Ok((206, 5, 5)));
-        assert_eq!(part(file, Some("bytes=5-99"), 30), Ok((206, 5, 25)));
-        assert_eq!(part(file, Some("bytes=0-99999999999"), limit * 4), Ok((206, 0, limit)));
-        assert_eq!(part(file, Some("bytes=-4"), 30), Ok((206, 26, 4)));
-        assert_eq!(part(file, Some("bytes=-99"), 30), Ok((206, 0, 30)));
-        assert_eq!(part(file, Some("bytes=30-"), 30), Err(416));
-        assert_eq!(part(file, Some("bytes=9-5"), 30), Err(416));
-        assert_eq!(part(file, Some("bytes=0-1,4-5"), 30), Err(416));
-        assert_eq!(part(file, Some("items=0-1"), 30), Err(416));
+        assert_eq!(part(&format!("{file}?offset=10&length=20"), 30), Ok((10, 20)));
+        assert_eq!(part(&format!("{file}?offset=11&length=20"), 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length=0"), 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length={}", limit + 1), limit * 2), Err(400));
+        assert_eq!(part(&format!("{file}?offset=18446744073709551615&length=2"), 30), Err(400));
+        assert_eq!(part(file, 30), Ok((0, 30)));
+        assert_eq!(part(file, limit + 1), Err(400));
     }
 
     #[test]
