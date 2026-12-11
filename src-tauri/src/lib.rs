@@ -205,6 +205,20 @@ pub(crate) fn sent_bytes(app: &tauri::AppHandle, base64: Option<&str>, upload_to
     }
 }
 
+/// The files a command's request staged through the byte channel. Whatever the command did not take (it returned
+/// before reaching them: a check failed, the user is signed out) is removed when the guard goes, however it returns.
+pub(crate) struct UploadedFiles(Vec<PathBuf>);
+
+impl Drop for UploadedFiles {
+    fn drop(&mut self) {
+        for path in &self.0 { let _ = fs::remove_file(path); }
+    }
+}
+
+pub(crate) fn uploaded_files<'a>(app: &tauri::AppHandle, tokens: impl IntoIterator<Item = Option<&'a str>>) -> UploadedFiles {
+    UploadedFiles(tokens.into_iter().flatten().filter_map(|token| uploaded_file_path(app, token).ok()).collect())
+}
+
 /// Moves an uploaded file to `target` (replacing it): a rename where both are on one volume, else a copy.
 pub(crate) fn move_uploaded_file(app: &tauri::AppHandle, token: &str, target: &Path) -> Result<(), String> {
     let path = uploaded_file_path(app, token)?;
@@ -879,6 +893,7 @@ async fn bestdori_post_multipart_file(
     auth_state: tauri::State<'_, BestdoriAuthState>,
     params: BestdoriPostMultipartFileParams,
 ) -> Result<serde_json::Value, download::CommandError> {
+    let _uploads = uploaded_files(&app, params.files.iter().map(|file| file.upload_token.as_deref()));
     let (normalized_url, client, cookie_header) = build_scoped_request_context(
         &auth_state,
         &params.url,

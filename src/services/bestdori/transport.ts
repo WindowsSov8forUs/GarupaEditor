@@ -65,6 +65,10 @@ export async function invokeTauriCommand<T>(command: string, args?: Record<strin
         if (USER_MESSAGE_FAILURES.has(command)) throw new UserFacingError(error.userMessage, new Error(error.message));
         throw new DownloadFailure(error.message, error.userMessage, downloadFailureKind("kind" in error ? error.kind : null));
       }
+      // No reason for the user, but what failed in the request is kept (networkFailureKind).
+      if (USER_MESSAGE_FAILURES.has(command)) {
+        throw new PlainCommandFailure(error.message, downloadFailureKind("kind" in error ? error.kind : null));
+      }
       throw new Error(error.message);
     }
     throw error;

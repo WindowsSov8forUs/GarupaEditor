@@ -792,6 +792,7 @@ fn install_network_package(
 #[tauri::command]
 pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput, upload_token: Option<String>) -> Result<StoredResourceRecordDto, String> {
     blocking(move || {
+        let _uploads = crate::uploaded_files(&app, [upload_token.as_deref()]);
         if file.logical_path != "display.png" || file.media_type != "image/png" {
             return Err("display image must be a decoded PNG".to_string());
         }

@@ -244,7 +244,8 @@ export function officialSongIsFullLength(musicId: number): boolean | null {
  */
 let standaloneMaster: Promise<OfficialMasterSnapshot | undefined> | undefined;
 function fetchStandaloneMaster(): Promise<OfficialMasterSnapshot | undefined> {
-  standaloneMaster ??= refreshOfficialMaster(undefined, "jp").catch((error: unknown) => {
+  // Marked background on its own requests only (a global background window would also hide the user's downloads).
+  standaloneMaster ??= refreshOfficialMaster(undefined, "jp", { background: true }).catch((error: unknown) => {
     appLog("warn", "official.standalone-master-failed", { error });
     standaloneMaster = undefined;
     return undefined;
@@ -446,7 +447,13 @@ async function initialize(
           const masterFailures: string[] = [], masterFailureCauses: unknown[] = [];
           const masterRequests = Promise.all(OFFICIAL_SERVER_ORDER.map(async server => {
             const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
-            try { return [server, await counted(refreshOfficialMaster(stored, server))] as const; }
+            // A fresh install's jp master may already be on its way (prefetched for full-length marks): that same
+            // request is awaited rather than sent again, and then let go.
+            const prefetched = server === "jp" && !stored ? standaloneMaster : undefined;
+            const fetched = prefetched === undefined ? refreshOfficialMaster(stored, server)
+              : prefetched.then(master => master ?? refreshOfficialMaster(stored, server))
+                .finally(() => { if (standaloneMaster === prefetched) standaloneMaster = undefined; });
+            try { return [server, await counted(fetched)] as const; }
             catch (failure) {
               const reason = userFacingReason(failure);
               masterFailures.push(reason === null ? `${server} 主表下载失败。` : `${server} 主表下载失败：${reason}`);
