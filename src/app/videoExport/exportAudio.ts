@@ -23,6 +23,13 @@ registerProcessor("garupa-export-capture", GarupaExportCapture);
 const CAPTURE_TIMEOUT_MILLISECONDS = 10_000;
 
 /**
+ * The fewest samples the first run sent to the encoder may hold: one AAC frame. WebKit's AAC encoding, given a first
+ * run shorter than a frame, makes the whole soundtrack start early and end short (a first run of 800 samples, one
+ * 60 fps step at 48 kHz, put it 512 samples ahead of the picture); Chromium's does not. Later runs may be any length.
+ */
+const ENCODER_FIRST_RUN_SAMPLES = 1024;
+
+/**
  * The video export's audio: the Simulator's own Web Audio backend plays on an OfflineAudioContext that the export
  * clock advances one frame at a time, so what the engine observes (the BGM ending, a voice finishing) happens at the
  * same song time as in a live run.
@@ -118,7 +125,7 @@ export class ExportAudioClock {
   async finish(seconds: number): Promise<void> {
     const end = Math.round(seconds * this.sampleRate);
     if (this.capture === "stream") {
-      this.sendUpTo(end);
+      this.sendUpTo(end, true);
       await this.sending;
       if (this.sent !== end) throw new Error(`The soundtrack capture ended at ${this.sent} of ${end} samples.`);
       return;
@@ -189,9 +196,10 @@ export class ExportAudioClock {
 
   /**
    * Sends the captured samples up to `limit` (a sample count from the start) as one run; the rest waits for the next
-   * step.
+   * step. The first run waits until it holds ENCODER_FIRST_RUN_SAMPLES, unless it is the `final` one.
    */
-  private sendUpTo(limit: number): void {
+  private sendUpTo(limit: number, final = false): void {
+    if (!final && this.sent === 0 && limit < ENCODER_FIRST_RUN_SAMPLES) return;
     const start = this.sent;
     const parts: Float32Array[][] = [];
     while (this.sent < limit && this.pending.length > 0) {
