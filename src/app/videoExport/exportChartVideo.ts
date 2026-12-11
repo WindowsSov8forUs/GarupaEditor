@@ -1,4 +1,5 @@
-import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, type StreamTargetChunk } from "mediabunny";
+import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, canEncodeAudio, type StreamTargetChunk }
+  from "mediabunny";
 import { appLog } from "../../logging/applicationLogger";
 import { UserFacingError } from "../../services/userFacingError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
@@ -59,29 +60,36 @@ export async function exportChartVideo(
   options: ChartVideoExportOptions,
 ): Promise<ChartVideoExportResult | null> {
   const started = performance.now();
+  const fps = options.fps;
+  // Checked before asking where to save: a device that cannot encode the video at this size, or its sound, is told at
+  // once rather than after the whole run.
+  const encoder = options.encoder;
+  if (encoder === null) throw new UserFacingError("当前设备没有可用于录制的编码器。");
+  const [support, aac] = await Promise.all([probeVideoEncoders(options.width, options.height, fps),
+    canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality: QUALITY_HIGH }).catch(() => false)]);
+  if (!support[encoder]) throw new UserFacingError("当前编码器不支持所选质量，请在「录制设定」中选择其他质量。");
+  if (!aac) throw new UserFacingError("当前设备不支持录制所需的音频编码（AAC）。");
   const file = await VideoExportFile.open(options.fileName);
   if (file === null) return null;
   options.onDestinationChosen?.();
   let written = 0, finished = false;
-  const fps = options.fps;
-  const lease = await manager.acquireSnapshot(descriptor.snapshotId);
-  if (lease.status === "rejected") throw new Error(`${lease.failure.capability}: ${lease.failure.boundary}`);
-  const snapshot = lease.value;
+  let releaseSnapshot: (() => Promise<void>) | null = null;
   let graphics: ExportGraphicsSurface | null = null;
   let owner: ReturnType<typeof createExportPlatform> | null = null;
+  let output: Output | null = null;
   try {
+    const lease = await manager.acquireSnapshot(descriptor.snapshotId);
+    if (lease.status === "rejected") throw new Error(`${lease.failure.capability}: ${lease.failure.boundary}`);
+    const snapshot = lease.value;
+    releaseSnapshot = () => snapshot.release();
     const request = await buildSimulatorLaunchRequest(descriptor, snapshot);
     graphics = await ExportGraphicsSurface.create(options.width, options.height);
     // The encoder is asked for by kind rather than left to the WebView, so the log says which one wrote the video.
-    const support = await probeVideoEncoders(options.width, options.height, fps);
-    const encoder = options.encoder;
     // Full names: the GPU drawing the frames (WebGL's name), and the machine's CPU, GPUs and H.264 encoders.
     appLog("info", "video-export.encoder", { width: options.width, height: options.height, fps, gpu: graphics.gpuName(),
       hardware: support.hardware, software: support.software, used: encoder,
       usedName: (await listRecordingEncoders()).find(option => option.kind === encoder)?.label ?? null,
       machine: describeEncoderHardware(await readEncoderHardware()) });
-    if (encoder === null) throw new UserFacingError("当前设备没有可用于录制的编码器。");
-    if (!support[encoder]) throw new UserFacingError("当前编码器不支持所选质量，请在「录制设定」中选择其他质量。");
     const audio = new ExportAudioClock(SAMPLE_RATE, options.chartEndSeconds, OPENING_AND_EXIT_SECONDS);
     // Written as it is encoded; the index goes at the end of the file (a local file needs no fast start).
     const counted = new WritableStream<StreamTargetChunk>({
@@ -90,7 +98,7 @@ export async function exportChartVideo(
         written = Math.max(written, chunk.position + chunk.data.byteLength);
       },
     });
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }),
+    output = new Output({ format: new Mp4OutputFormat({ fastStart: false }),
       target: new StreamTarget(counted, { chunked: true, chunkSize: 4 * 1024 * 1024 }) });
     const video = new CanvasSource(graphics.canvas, { codec: "avc", quality: QUALITY_HIGH, keyFrameInterval: 2,
       hardwareAcceleration: encoder === "hardware" ? "prefer-hardware" : "prefer-software",
@@ -125,16 +133,26 @@ export async function exportChartVideo(
     await soundtrack.add(await audio.finish(end));
     video.close();
     soundtrack.close();
+    // 取消 still counts while the last frames are encoded and the file is closed: nothing is kept or reported saved.
+    if (options.signal?.aborted) return null;
     await output.finalize();
+    if (options.signal?.aborted) return null;
     const path = await file.finish();
     finished = true;
     const result = { path, bytes: written, frames: owner.clock.frames, seconds: end, elapsedMilliseconds: performance.now() - started };
     appLog("info", "video-export.complete", { frames: result.frames, seconds: end, bytes: written, elapsedMilliseconds: result.elapsedMilliseconds });
     return result;
   } finally {
-    if (!finished) await file.abort();
+    if (!finished) {
+      // A cancelled or failed run closes its encoders too (a hardware encoder session each), not only the file.
+      const open = output as Output | null;
+      if (open !== null && (open.state === "started" || open.state === "finalizing")) {
+        await open.cancel().catch((error: unknown) => appLog("warn", "video-export.cancel-output-failed", { error }));
+      }
+      await file.abort();
+    }
     owner?.dispose();
     graphics?.dispose();
-    await snapshot.release();
+    await releaseSnapshot?.();
   }
 }
