@@ -17,11 +17,6 @@ jobs:
     name: Tag beta
     if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'no-beta')
     runs-on: ubuntu-24.04
-    # One tag at a time, so that two merges never take the same number (only this short job waits: a group keeps
-    # one pending run, so a longer queue would cancel merges).
-    concurrency:
-      group: release-tag
-      cancel-in-progress: false
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       notes: ${{ steps.notes.outputs.notes }}
@@ -33,19 +28,42 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Choose version
+      # Merges close together each get their own number: a tag another run pushed first makes the push fail, and
+      # the number is taken again from the tags (no queue, which would drop all but one waiting run).
+      - name: Tag next beta
         id: version
         env:
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           bump=patch
           case " $LABELS " in
             *" major "*) bump=major ;;
             *" minor "*) bump=minor ;;
           esac
-          version="$(node scripts/release.mjs next-beta "$bump")"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Beta: v$version ($bump)"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            git fetch --force --tags origin
+            # A later merge tagged first already carries this one: a beta of this alone would come after it in
+            # number but before it in code.
+            for tag in $(git tag --list 'v*-beta.*'); do
+              commit="$(git rev-list -n 1 "$tag")"
+              if [ "$commit" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$commit"; then
+                echo "::notice::$tag 已包含这次合并，不再单独发布测试版（这个 PR 的更新日志需要手动补进 $tag）"
+                exit 0
+              fi
+            done
+            version="$(node scripts/release.mjs next-beta "$bump")"
+            git tag "v$version" "$SHA"
+            if git push origin "refs/tags/v$version"; then
+              echo "tag=v$version" >> "$GITHUB_OUTPUT"
+              echo "Beta: v$version ($bump)"
+              exit 0
+            fi
+            git tag -d "v$version"
+            sleep $((attempt * 3))
+          done
+          echo "::error::could not push a beta tag"
+          exit 1
 
       - name: Release notes
         id: notes
@@ -66,16 +84,9 @@ jobs:
             echo "RELEASE_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Push tag
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-          SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: |
-          git tag "$TAG" "$SHA"
-          git push origin "refs/tags/$TAG"
-
   build:
     needs: tag
+    if: needs.tag.outputs.tag != ''
     uses: ./.github/workflows/build.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
