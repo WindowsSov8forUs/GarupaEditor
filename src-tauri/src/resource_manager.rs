@@ -1894,6 +1894,66 @@ fn resource_collect_garbage_blocking(
     collect_garbage_paths(&root, &workspace)
 }
 
+/// Copies the current project's media into a session backup: the workspace media index and records into
+/// `<backup>/project-media/`, and every blob they name into `<backup>/blobs/` (a hard link where the volume allows,
+/// otherwise a copy). A new project drops these records and garbage collection then deletes their blobs, so a
+/// backup without them keeps a chart whose media is gone. Runs under the resource lock, so no collection or import
+/// runs meanwhile.
+pub(crate) fn backup_workspace_media(app: &tauri::AppHandle, backup: &Path) -> Result<(), String> {
+    let state = app.state::<ApplicationResourceState>();
+    let _guard = state
+        .runtime
+        .lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?;
+    copy_workspace_media(&resource_root(app)?, &workspace_media_root(app)?, backup)
+}
+
+fn copy_workspace_media(root: &Path, workspace: &Path, backup: &Path) -> Result<(), String> {
+    let target = backup.join(WORKSPACE_MEDIA_DIRECTORY);
+    let blobs = backup.join("blobs");
+    for directory in [target.join("records"), blobs.clone()] {
+        fs::create_dir_all(&directory).map_err(|error| format!("create media backup directory failed: {error}"))?;
+    }
+    let index = read_workspace_index(workspace)?;
+    fs::copy(workspace.join(INDEX_FILE), target.join(INDEX_FILE))
+        .map_err(|error| format!("back up workspace media index failed: {error}"))?;
+    // The backup is the way out of a start that cannot restore its session, so what is already lost or damaged is
+    // noted and passed over instead of failing it. (Garbage collection stops at a damaged record instead: it must
+    // delete nothing it cannot account for.) Only failing to keep what is there fails the backup.
+    for resource_id in &index.resource_ids {
+        let source = workspace_record_path(workspace, resource_id);
+        if !source.exists() {
+            continue;
+        }
+        fs::copy(&source, workspace_record_path(&target, resource_id))
+            .map_err(|error| format!("back up workspace media record {resource_id} failed: {error}"))?;
+        let record = match read_workspace_record(workspace, resource_id) {
+            Ok(record) => record,
+            Err(error) => {
+                crate::application_log::record("warn", "session.backup-record-unreadable", serde_json::json!({
+                    "resourceId": resource_id, "error": error,
+                    "note": "the record file is kept as it is; the media files it names are unknown and not kept" }));
+                continue;
+            }
+        };
+        for file in record.files {
+            let (from, to) = (root.join("blobs").join(&file.blob), blobs.join(&file.blob));
+            if to.exists() || fs::hard_link(&from, &to).is_ok() {
+                continue;
+            }
+            match fs::copy(&from, &to) {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    crate::application_log::record("warn", "session.backup-media-missing",
+                        serde_json::json!({ "resourceId": resource_id, "blob": file.blob }));
+                }
+                Err(error) => return Err(format!("back up media file {} failed: {error}", file.blob)),
+            }
+        }
+    }
+    Ok(())
+}
+
 fn archive_legacy_user_record(
     root: &Path,
     recovery: &Path,
@@ -3657,6 +3717,68 @@ mod storage_safety_tests {
 
         import(b"cover", "cover", "c");
         reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_session_backup_keeps_the_project_media_through_garbage_collection() {
+        let root = scratch("backup-media");
+        let (workspace, session, backup) = (root.join("workspace"), root.join("session"), root.join("backup"));
+        let state = ApplicationResourceState::default();
+        let mut ids = Vec::new();
+        for (bytes, purpose) in [(&b"cover"[..], "cover"), (&b"audio"[..], "bgm")] {
+            let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
+            let path = root.join("transactions").join(format!("staged-{purpose}"));
+            write_synced(&path, bytes).unwrap();
+            let integrity = observe_synced_file(&path).unwrap();
+            commit_workspace_resource(&root, &workspace, descriptor,
+                StagedWorkspaceMedia { path, media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                purpose).unwrap();
+            ids.push(id);
+        }
+        copy_workspace_media(&root, &workspace, &backup).unwrap();
+
+        // The new project drops the records, and collection deletes their blobs from the resource root.
+        reconcile_workspace_media(&root, &workspace, &session, Vec::new(), &state).unwrap();
+        collect_garbage_paths(&root, &workspace).unwrap();
+        for bytes in [&b"cover"[..], &b"audio"[..]] {
+            let blob = observe_bytes(bytes).sha256;
+            assert!(!root.join("blobs").join(&blob).exists());
+            assert_eq!(fs::read(backup.join("blobs").join(&blob)).unwrap(), bytes);
+        }
+        let backed_up = backup.join(WORKSPACE_MEDIA_DIRECTORY);
+        assert_eq!(read_workspace_index(&backed_up).unwrap().resource_ids.len(), 2);
+        for id in &ids {
+            let record = read_workspace_record(&backed_up, id).unwrap();
+            assert!(record.files.iter().all(|file| backup.join("blobs").join(&file.blob).exists()));
+        }
+
+        // Media already lost and a damaged record do not stop a backup: the rest is kept, the damaged record as it is.
+        let backup = root.join("backup-damaged");
+        for (bytes, purpose) in [(&b"cover"[..], "cover"), (&b"audio"[..], "bgm")] {
+            let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
+            let path = root.join("transactions").join(format!("staged-again-{purpose}"));
+            write_synced(&path, bytes).unwrap();
+            let integrity = observe_synced_file(&path).unwrap();
+            commit_workspace_resource(&root, &workspace, descriptor,
+                StagedWorkspaceMedia { path, media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                &format!("again-{purpose}")).unwrap();
+        }
+        fs::remove_file(root.join("blobs").join(observe_bytes(b"cover").sha256)).unwrap();
+        let damaged = "workspace/current/chart-media/mv/damaged";
+        let mut index = read_workspace_index(&workspace).unwrap();
+        index.resource_ids.push(damaged.to_string());
+        write_workspace_index(&root, &workspace, &index, "damaged").unwrap();
+        fs::write(workspace_record_path(&workspace, damaged), b"{ truncated").unwrap();
+        copy_workspace_media(&root, &workspace, &backup).unwrap();
+        assert!(!backup.join("blobs").join(observe_bytes(b"cover").sha256).exists());
+        assert_eq!(fs::read(backup.join("blobs").join(observe_bytes(b"audio").sha256)).unwrap(), b"audio");
+        assert_eq!(fs::read(workspace_record_path(&backup.join(WORKSPACE_MEDIA_DIRECTORY), damaged)).unwrap(), b"{ truncated");
+        assert_eq!(read_workspace_index(&backup.join(WORKSPACE_MEDIA_DIRECTORY)).unwrap().resource_ids.len(), 3);
         fs::remove_dir_all(&root).unwrap();
     }
 
