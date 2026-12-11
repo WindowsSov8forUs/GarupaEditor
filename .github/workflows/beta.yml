@@ -119,7 +119,7 @@ jobs:
             waiting="$(gh api --paginate "repos/$repo/releases" --jq '.[]' | node scripts/release.mjs pending \
               | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).filter(beta => beta.tag !== 'v$version' && !'$version'.startsWith(beta.version + '-')).map(beta => beta.version + ' 的测试版（最新 ' + beta.tag + '）').join('、')")"
             if [ -n "$waiting" ]; then
-              gh pr comment "$PR_NUMBER" --repo "$repo" --body "这次合并把计划的版本号改成了 ${version%%-*}，而 $waiting还没有发布正式版。需要的话，运行 Actions 里的 Stable Release（tag 留空即可，会自动选它），或者在频道里说一声。"
+              gh pr comment "$PR_NUMBER" --repo "$repo" --body "这次合并把计划的版本号改成了 ${version%%-*}，而 $waiting还没有发布正式版。要发布的话，运行 Actions 里的 Stable Release 并在 tag 里填上它（现在有多个版本在等待，留空会要求填写），或者在频道里说一声。不发也可以：发布 ${version%%-*} 时，这些测试版会作为过时版本一并删除。"
             fi
           fi
 

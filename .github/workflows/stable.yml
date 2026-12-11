@@ -1,14 +1,14 @@
 name: Stable Release
 
 # Run by hand (Actions → Stable Release → Run workflow, on main), or `gh workflow run "Stable Release"`: promotes a
-# published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the
-# oldest version whose betas wait for a release. The notes are its betas' since the last release; once published,
+# published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the one
+# version whose betas wait for a release; with more than one waiting, the run lists them and asks for the tag. The notes are its betas' since the last release; once published,
 # the round's pre-releases (releases and tags) are deleted and dev plans the next version.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 要转为正式版的测试版 tag，如 v0.4.1-beta.3（留空则自动选择等待发布的那个）
+        description: 要转为正式版的测试版 tag，如 v0.4.1-beta.3（留空：只有一个版本在等待时自动选它）
         required: false
         type: string
         default: ""
@@ -57,11 +57,16 @@ jobs:
           echo "Waiting for a release: $pending"
           beta="$INPUT_TAG"
           if [ -z "$beta" ]; then
-            beta="$(node -p "(JSON.parse(process.argv[1])[0] || {}).tag || ''" "$pending")"
-            if [ -z "$beta" ]; then
+            count="$(node -p "JSON.parse(process.argv[1]).length" "$pending")"
+            if [ "$count" = "0" ]; then
               echo "::error::没有等待发布正式版的测试版"
               exit 1
             fi
+            if [ "$count" != "1" ]; then
+              echo "::error::有多个版本在等待发布正式版，请填写要转正的 tag：$(node -p "JSON.parse(process.argv[1]).map(beta => beta.version + ' → ' + beta.tag).join('，')" "$pending")"
+              exit 1
+            fi
+            beta="$(node -p "JSON.parse(process.argv[1])[0].tag" "$pending")"
           fi
           case "$beta" in v*) ;; *) beta="v$beta" ;; esac
           if ! node -e "
