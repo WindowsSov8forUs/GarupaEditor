@@ -1,17 +1,19 @@
 name: Stable Release
 
-# Run by hand (Actions → Stable Release → Run workflow) on main: tags main as vX.Y.Z, builds and publishes it as
-# the latest release with the notes of the betas since the last release, then writes the version into dev.
+# Run by hand (Actions → Stable Release → Run workflow, on main), or `gh workflow run "Stable Release"`: promotes a
+# published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the
+# oldest version whose betas wait for a release. The notes are its betas' since the last release; once published,
+# the round's pre-releases (releases and tags) are deleted and dev plans the next version.
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 版本号 X.Y.Z（留空则用最新测试版的版本号）
+      tag:
+        description: 要转为正式版的测试版 tag，如 v0.4.1-beta.3（留空则自动选择等待发布的那个）
         required: false
         type: string
         default: ""
       draft:
-        description: 只建草稿，不发布、不改 dev（试运行）
+        description: 只建草稿，不发布、不清理、不改 dev（试运行）
         required: false
         type: boolean
         default: false
@@ -27,9 +29,9 @@ jobs:
       group: release-tag
       cancel-in-progress: false
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
-      notes: ${{ steps.notes.outputs.notes }}
+      tag: ${{ steps.choose.outputs.tag }}
+      version: ${{ steps.choose.outputs.version }}
+      notes: ${{ steps.choose.outputs.notes }}
     steps:
       - name: Require main
         if: github.ref != 'refs/heads/main'
@@ -43,58 +45,60 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Choose version
-        id: version
+      - name: Choose beta and tag release
+        id: choose
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          version="${INPUT_VERSION#v}"
-          if [ -z "$version" ]; then
-            version="$(node scripts/release.mjs pending-release)"
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases" --jq '.[]' > "$RUNNER_TEMP/releases.jsonl"
+          pending="$(node scripts/release.mjs pending < "$RUNNER_TEMP/releases.jsonl")"
+          echo "Waiting for a release: $pending"
+          beta="$INPUT_TAG"
+          if [ -z "$beta" ]; then
+            beta="$(node -p "(JSON.parse(process.argv[1])[0] || {}).tag || ''" "$pending")"
+            if [ -z "$beta" ]; then
+              echo "::error::没有等待发布正式版的测试版"
+              exit 1
+            fi
           fi
-          if [ -z "$version" ]; then
-            echo "::error::没有测试版可发布，请填写版本号"
+          case "$beta" in v*) ;; *) beta="v$beta" ;; esac
+          if ! node -e "
+            const tag = process.argv[1];
+            const releases = require('fs').readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+            const found = releases.find(release => release.tag_name === tag);
+            process.exit(found && !found.draft && found.prerelease ? 0 : 1);" "$beta" "$RUNNER_TEMP/releases.jsonl"; then
+            echo "::error::$beta 不是已发布的测试版"
             exit 1
           fi
-          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
-            echo "::error::版本号必须是 X.Y.Z：$version"
-            exit 1
-          fi
+          version="${beta#v}"
+          version="${version%%-*}"
           last="$(node scripts/release.mjs last-release)"
-          if [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" != "$version" ] || [ "$last" = "$version" ]; then
-            echo "::error::版本号 $version 不比上一个正式版 $last 新"
+          newer="$(node --input-type=module -e "import { compareVersions } from './scripts/release.mjs'; console.log(compareVersions(process.argv[1], process.argv[2]) > 0)" "$version" "$last")"
+          if [ "$newer" != "true" ]; then
+            echo "::error::$version 不比上一个正式版 $last 新"
             exit 1
           fi
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
             echo "::error::标签 v$version 已存在"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Release: v$version (last: $last)"
-
-      - name: Release notes
-        id: notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          notes="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]' | node scripts/release.mjs release-notes "$VERSION")"
+          notes="$(node scripts/release.mjs release-notes "$version" < "$RUNNER_TEMP/releases.jsonl")"
           if [ -z "$notes" ]; then
             notes="自动构建 GarupaEditor 的多平台可安装发布包。"
           fi
+          commit="$(git rev-list -n 1 "$beta")"
+          git tag "v$version" "$commit"
+          git push origin "refs/tags/v$version"
+          echo "Release: v$version from $beta (${commit:0:7}), last release $last"
           {
+            echo "tag=v$version"
+            echo "version=$version"
             echo "notes<<RELEASE_NOTES_EOF"
             echo "$notes"
             echo "RELEASE_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Push tag
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          git tag "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
 
   build:
     needs: tag
@@ -106,10 +110,32 @@ jobs:
       latest: true
     secrets: inherit
 
-  # dev keeps the last release's version: a local build (Android especially, whose version code comes from it)
-  # installs over the released app.
-  bump-dev:
-    name: Write version into dev
+  # The round's betas are outdated by the release: their releases and tags go.
+  clean-betas:
+    name: Delete outdated betas
+    needs: [tag, build]
+    if: ${{ !inputs.draft }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Delete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases" --jq '.[]' | node scripts/release.mjs outdated "$VERSION" | while read -r tag id; do
+            gh api -X DELETE "repos/$repo/releases/$id"
+            gh api -X DELETE "repos/$repo/git/refs/tags/$tag" || echo "::warning::$tag 的 tag 没能删除"
+            echo "Deleted $tag"
+          done
+
+  # dev plans the next version (its next patch, unless dev already plans a later one): betas are numbered after it,
+  # and a local build (Android especially, whose version code comes from it) installs over the released app.
+  plan-next:
+    name: Plan next version on dev
     needs: [tag, build]
     if: ${{ !inputs.draft }}
     runs-on: ubuntu-24.04
@@ -123,12 +149,14 @@ jobs:
         env:
           VERSION: ${{ needs.tag.outputs.version }}
         run: |
-          node scripts/release.mjs set "$VERSION"
+          current="$(node -p "require('./package.json').version")"
+          next="$(node scripts/release.mjs planned-after "$VERSION" "$current")"
+          node scripts/release.mjs set "$next"
           if git diff --quiet; then
-            echo "dev already has $VERSION"
+            echo "dev already plans $next"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore: 版本号升至 $VERSION"
+          git commit -am "chore: 版本号升至 $next（$VERSION 已发布）"
           git push origin HEAD:dev

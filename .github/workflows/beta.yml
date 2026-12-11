@@ -1,11 +1,13 @@
 name: Beta Release
 
-# A pull request merged into main is released as the next beta (X.Y.Z-beta.N): the last release's patch version
-# bumped, or its minor or major one with a `minor` or `major` label. The notes are the PR body's 更新日志 section
-# (its title when it has none). A PR labelled `no-beta` (docs, CI) releases nothing by itself.
+# A pull request merged into main is released as the next beta of the version the repository plans (package.json,
+# raised with `npm run set-version`): X.Y.Z-beta.N. The notes are the PR body's 更新日志 section (its title when it
+# has none). A PR labelled `no-beta` (docs, CI) releases nothing by itself.
 #
 # Merges close together are one batch: the later run cancels the earlier one, deletes the tag and draft it left
 # unpublished, and releases one beta with the notes of every PR merged since the last published release or beta.
+# When the batch plans a new version while the old one's betas still wait for their release, the PR is told which
+# beta Stable Release would promote.
 on:
   pull_request:
     types: [closed]
@@ -13,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: beta-release
@@ -39,6 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           repo="$GITHUB_REPOSITORY"
           git fetch --force --tags origin
@@ -89,12 +93,12 @@ jobs:
             echo "::notice::这批合并都带 no-beta 标签，不发布测试版"
             exit 0
           fi
-          bump="$(field bump)"
+          planned="$(node -p "require('./package.json').version")"
 
           # Its own number: a tag another run pushed first makes the push fail, and the number is taken again.
           version=""
           for attempt in 1 2 3 4 5 6 7 8; do
-            version="$(node scripts/release.mjs next-beta "$bump")"
+            version="$(node scripts/release.mjs next-beta "$planned")"
             git tag "v$version" "$SHA"
             if git push origin "refs/tags/v$version"; then
               break
@@ -108,7 +112,16 @@ jobs:
             echo "::error::could not push a beta tag"
             exit 1
           fi
-          echo "Beta: v$version ($bump)"
+          echo "Beta: v$version (planned $planned)"
+
+          # A new version planned while the old one's betas wait: say which one Stable Release promotes.
+          if ! git diff --quiet "$SHA^1" "$SHA" -- package.json; then
+            waiting="$(gh api --paginate "repos/$repo/releases" --jq '.[]' | node scripts/release.mjs pending \
+              | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).filter(beta => beta.tag !== 'v$version' && !'$version'.startsWith(beta.version + '-')).map(beta => beta.version + ' 的测试版（最新 ' + beta.tag + '）').join('、')")"
+            if [ -n "$waiting" ]; then
+              gh pr comment "$PR_NUMBER" --repo "$repo" --body "这次合并把计划的版本号改成了 ${version%%-*}，而 $waiting还没有发布正式版。需要的话，运行 Actions 里的 Stable Release（tag 留空即可，会自动选它），或者在频道里说一声。"
+            fi
+          fi
 
           refs="$(field 'numbers.map(number => "#" + number).join("、")')"
           {

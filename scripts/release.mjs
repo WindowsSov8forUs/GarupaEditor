@@ -1,19 +1,22 @@
 #!/usr/bin/env node
-// Version and release-note helpers for the release workflows (.github/workflows). The tag is the version: the
-// workflows compute it here and write it into the checked-out files before building; nothing is committed, except
-// the version bump on dev after a release (`set`).
+// Version and release-note helpers for the release workflows (.github/workflows). The repository's version is the
+// next one planned (`npm run set-version 0.5.0` to plan another); betas are numbered after it, and a release promotes
+// a beta. The workflows write the tag's version into the checked-out files before building; nothing is committed,
+// except the next planned version on dev after a release.
 //
 //   node scripts/release.mjs set <version>            write the version into package.json, package-lock.json,
 //                                                    src-tauri/Cargo.toml, src-tauri/Cargo.lock, tauri.conf.json
 //   node scripts/release.mjs wix <version>            write the MSI's numeric version into tauri.conf.json
-//   node scripts/release.mjs next-beta <patch|minor|major>   the next X.Y.Z-beta.N from the repository's tags
+//   node scripts/release.mjs next-beta <planned>      the next X.Y.Z-beta.N from the repository's tags
 //   node scripts/release.mjs last-release             the newest release (no pre-release part) among the tags
-//   node scripts/release.mjs pending-release          the version the betas since the last release aim at
+//   node scripts/release.mjs planned-after <v> <cur>  the version dev plans after releasing <v> (dev now at <cur>)
 //   node scripts/release.mjs pr-notes                 the PR body's 更新日志 section (env PR_BODY, PR_TITLE)
 //   node scripts/release.mjs batch                    a beta for the PRs merged since the last published one
 //                                                    (one PR per line on stdin: {number, title, body, labels})
-//   node scripts/release.mjs release-notes <version>  a release's notes: those of its pre-releases since the
-//                                                    last release (JSON of GitHub's release list on stdin)
+// With GitHub's release list on stdin (a JSON array, or one release per line):
+//   node scripts/release.mjs pending                  the betas waiting for their release, oldest version first
+//   node scripts/release.mjs release-notes <version>  a release's notes: its betas' since the last release
+//   node scripts/release.mjs outdated <version>       the pre-releases a release of <version> makes outdated
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -62,30 +65,55 @@ export function lastRelease(versions) {
   return versions.filter(isRelease).sort(compareVersions).at(-1) ?? "0.0.0";
 }
 
+const nextPatch = version => { const [major, minor, patch] = requireVersion(version).core; return `${major}.${minor}.${patch + 1}`; };
+
 /**
- * The next pre-release: the last release bumped by `bump`, or the version newer pre-releases since it already
- * aim at, whichever is newer; numbered after the betas that version already has.
+ * The next beta of the planned version (the repository's, a pre-release part ignored), numbered after the betas it
+ * already has. A planned version not past the last release (not raised after it) is taken as its next patch.
  */
-export function nextBeta(versions, bump = "patch") {
-  const base = requireVersion(lastRelease(versions)).core;
-  const bumped = bump === "major" ? [base[0] + 1, 0, 0] : bump === "minor" ? [base[0], base[1] + 1, 0]
-    : [base[0], base[1], base[2] + 1];
-  let target = bumped.join(".");
-  for (const version of versions) {
-    if (!isRelease(version) && compareVersions(coreOf(version), target) > 0) target = coreOf(version);
-  }
+export function nextBeta(versions, planned) {
+  const last = lastRelease(versions);
+  let target = coreOf(planned);
+  if (compareVersions(target, last) <= 0) target = nextPatch(last);
   const numbers = versions.map(version => requireVersion(version))
     .filter(version => version.core.join(".") === target && version.pre[0] === "beta" && typeof version.pre[1] === "number")
     .map(version => version.pre[1]);
   return `${target}-beta.${Math.max(0, ...numbers) + 1}`;
 }
 
-/** The version the pre-releases since the last release aim at (the newest's X.Y.Z), or null without any. */
-export function pendingRelease(versions) {
-  const since = lastRelease(versions);
-  const newest = versions.filter(version => !isRelease(version) && compareVersions(version, since) > 0)
-    .sort(compareVersions).at(-1);
-  return newest === undefined ? null : coreOf(newest);
+/** The next version planned after releasing `version`: its next patch, unless the repository already plans later. */
+export function plannedAfter(version, current) {
+  return compareVersions(coreOf(current), version) > 0 ? coreOf(current) : nextPatch(version);
+}
+
+const published = releases => releases.filter(release => !release.draft && parseVersion(release.tag_name))
+  .map(release => ({ ...release, version: release.tag_name.replace(/^v/, "") }));
+
+/**
+ * The versions whose published betas wait for a release, oldest first, each with its newest beta: those past the
+ * last release that have no release of their own.
+ */
+export function pendingBetas(releases) {
+  const list = published(releases), versions = list.map(release => release.version);
+  const last = lastRelease(versions), released = new Set(versions.filter(isRelease));
+  const newest = new Map();
+  for (const { version, tag_name: tag } of list) {
+    if (isRelease(version) || compareVersions(version, last) <= 0 || released.has(coreOf(version))) continue;
+    const core = coreOf(version), current = newest.get(core);
+    if (!current || compareVersions(version, current.version) > 0) newest.set(core, { version, tag, core });
+  }
+  return [...newest.values()].sort((a, b) => compareVersions(a.core, b.core))
+    .map(({ core, tag }) => ({ version: core, tag }));
+}
+
+/** The pre-releases (drafts too) a release of `version` makes outdated: those since the last release before it. */
+export function outdatedPrereleases(releases, version) {
+  const tags = releases.filter(release => parseVersion(release.tag_name));
+  const since = lastRelease(tags.map(release => release.tag_name.replace(/^v/, "")).filter(tag => compareVersions(tag, version) < 0));
+  return tags.filter(release => {
+    const tag = release.tag_name.replace(/^v/, "");
+    return !isRelease(tag) && compareVersions(tag, since) > 0 && compareVersions(tag, version) < 0;
+  }).map(release => ({ tag: release.tag_name, id: release.id }));
 }
 
 /** The MSI's version, numeric only: a pre-release's trailing number as the fourth part (not compared by Windows). */
@@ -117,19 +145,15 @@ export function notesOf(body) {
   return start >= 0 && end > start ? text.slice(start + NOTES_START.length, end).trim() : "";
 }
 
-const BUMPS = ["patch", "minor", "major"];
-
 /**
  * A beta for the pull requests merged since the last published release or beta, oldest first (merges close together
  * make one beta: the later run cancels the earlier). PRs labelled `no-beta` add nothing; the batch is released when
- * any other is in it, bumped by the largest `minor` / `major` label among those.
+ * any other is in it.
  */
 export function batch(prs) {
   const counted = prs.filter(pr => !(pr.labels ?? []).includes("no-beta"));
-  const bump = BUMPS[Math.max(0, ...counted.map(pr => Math.max(0, ...(pr.labels ?? []).map(label => BUMPS.indexOf(label)))))];
   return {
     release: counted.length > 0,
-    bump,
     notes: counted.map(pr => prNotes(pr.body, pr.title)).join("\n"),
     numbers: counted.map(pr => pr.number),
   };
@@ -200,14 +224,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   switch (command) {
     case "set": setVersion(String(argument ?? "").replace(/^v/, "")); break;
     case "wix": setWixVersion(String(argument ?? "").replace(/^v/, "")); break;
-    case "next-beta": out(nextBeta(repositoryTags(), argument ?? "patch")); break;
+    case "next-beta": out(nextBeta(repositoryTags(), String(argument ?? "0.0.0").replace(/^v/, ""))); break;
+    case "planned-after": out(plannedAfter(String(argument).replace(/^v/, ""), String(process.argv[4] ?? "0.0.0").replace(/^v/, ""))); break;
     case "last-release": out(lastRelease(repositoryTags())); break;
-    case "pending-release": out(pendingRelease(repositoryTags()) ?? ""); break;
+    case "pending": out(JSON.stringify(pendingBetas(readReleases()))); break;
+    case "outdated": for (const { tag, id } of outdatedPrereleases(readReleases(), String(argument).replace(/^v/, ""))) out(`${tag} ${id}`); break;
     case "pr-notes": out(prNotes(process.env.PR_BODY, process.env.PR_TITLE)); break;
     case "batch": out(JSON.stringify(batch(readReleases()))); break;
     case "release-notes": out(releaseNotes(String(argument ?? "").replace(/^v/, ""), readReleases())); break;
     default:
-      process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|release-notes …\n");
+      process.stderr.write("usage: release.mjs set|wix|next-beta|planned-after|last-release|pr-notes|batch|pending|release-notes|outdated …\n");
       process.exit(2);
   }
 }
