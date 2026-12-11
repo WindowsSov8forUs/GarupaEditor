@@ -597,8 +597,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     const selection = playSelection;
     const key = selection === null ? null : `${selection.source}:${selection.id}:${selection.officialDifficulty ?? ""}`;
     const record = recordMode;
-    // A recording leaves the MV out, so it needs no MV download.
-    const withMv = selection !== null && !record && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
+    // A recording is a live's session (whatever the 排练 switch says) and has the MV as a live does.
+    const withMv = selection !== null && (record || mode.sessionMode === "live") && playbackMvMode && selection.hasMv;
     const needsMv = withMv && !(loadedPlay.current?.key === key && loadedPlay.current.withMv);
     // liveStart asks before downloading a missing selected MV; cancel stays on this page.
     if (needsMv && !await new Promise<boolean>(answer => setMvDownloadAnswer(() => answer))) return;
