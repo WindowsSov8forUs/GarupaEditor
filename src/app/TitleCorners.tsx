@@ -6,7 +6,7 @@ import menuButton from "../data/title/originalTitleMenuButton.json";
 import versionLabel from "../data/title/originalTitleVersionLabel.json";
 import copyright from "../data/title/originalTitleCopyright.json";
 import { TITLE_BUILTIN_URLS as builtinUrls, TITLE_CREDIT_TEXT } from "./TitleMenuDialogs";
-import { version } from "../../package.json";
+import { APP_VERSION_LABEL } from "./appVersion";
 
 /*
  * The title's corner widgets, from the CN level0 title scene (TitleController's TopLeftAnchor and BottomRightAnchor
@@ -19,7 +19,7 @@ import { version } from "../../package.json";
 type Inset = { left: number; top: number; right: number; bottom: number };
 
 const prefab = (value: unknown) => value as OriginalPrefab;
-const versionModel = new OriginalPrefabModel(prefab(versionLabel), { components: { 465: { mText: version } } });
+const versionModel = new OriginalPrefabModel(prefab(versionLabel), { components: { 465: { mText: APP_VERSION_LABEL } } });
 const creditModel = new OriginalPrefabModel(prefab(copyright), { components: { 2112: { mText: TITLE_CREDIT_TEXT } } });
 const MENU_BUTTON = 485, MENU_LABEL = 451;
 const MENU_TEXT = "菜单";
