@@ -1,9 +1,11 @@
 name: Beta Release
 
-# A pull request merged into main is released as the next beta (X.Y.Z-beta.N, scripts/release.mjs next-beta): the
-# last release's patch version bumped, or its minor or major one with the PR's `minor` or `major` label. The
-# release notes are the PR body's 更新日志 section (its title when it has none). A PR labelled `no-beta` (docs, CI)
-# releases nothing.
+# A pull request merged into main is released as the next beta (X.Y.Z-beta.N): the last release's patch version
+# bumped, or its minor or major one with a `minor` or `major` label. The notes are the PR body's 更新日志 section
+# (its title when it has none). A PR labelled `no-beta` (docs, CI) releases nothing by itself.
+#
+# Merges close together are one batch: the later run cancels the earlier one, deletes the tag and draft it left
+# unpublished, and releases one beta with the notes of every PR merged since the last published release or beta.
 on:
   pull_request:
     types: [closed]
@@ -12,14 +14,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: beta-release
+  cancel-in-progress: true
+
 jobs:
   tag:
     name: Tag beta
-    if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'no-beta')
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      notes: ${{ steps.notes.outputs.notes }}
+      tag: ${{ steps.tag.outputs.tag }}
+      notes: ${{ steps.tag.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,59 +34,91 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # Merges close together each get their own number: a tag another run pushed first makes the push fail, and
-      # the number is taken again from the tags (no queue, which would drop all but one waiting run).
-      - name: Tag next beta
-        id: version
+      - name: Tag beta for the merged batch
+        id: tag
         env:
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
-          bump=patch
-          case " $LABELS " in
-            *" major "*) bump=major ;;
-            *" minor "*) bump=minor ;;
-          esac
-          for attempt in 1 2 3 4 5 6 7 8; do
-            git fetch --force --tags origin
-            # A later merge tagged first already carries this one: a beta of this alone would come after it in
-            # number but before it in code.
-            for tag in $(git tag --list 'v*-beta.*'); do
-              commit="$(git rev-list -n 1 "$tag")"
-              if [ "$commit" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$commit"; then
-                echo "::notice::$tag 已包含这次合并，不再单独发布测试版（这个 PR 的更新日志需要手动补进 $tag）"
-                exit 0
-              fi
+          repo="$GITHUB_REPOSITORY"
+          git fetch --force --tags origin
+          releases="$(gh api --paginate "repos/$repo/releases" --jq '.[] | [.tag_name, (.draft | tostring), (.id | tostring)] | join(" ")')"
+          published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
+
+          # A published beta already built on a later merge carries this one.
+          for tag in $(git tag --list 'v*-beta.*'); do
+            commit="$(git rev-list -n 1 "$tag")"
+            if grep -qxF "$tag" <<<"$published" && [ "$commit" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$commit"; then
+              echo "::notice::$tag 已包含这次合并，不再发布测试版"
+              exit 0
+            fi
+          done
+
+          # The betas of this batch a cancelled run left unpublished: their tags and drafts go, their PRs are in this one.
+          for tag in $(git tag --list 'v*-beta.*'); do
+            grep -qxF "$tag" <<<"$published" && continue
+            commit="$(git rev-list -n 1 "$tag")"
+            git merge-base --is-ancestor "$commit" "$SHA" || continue
+            id="$(awk -v tag="$tag" '$1 == tag && $2 == "true" { print $3 }' <<<"$releases")"
+            if [ -n "$id" ]; then
+              gh api -X DELETE "repos/$repo/releases/$id"
+            fi
+            git push origin ":refs/tags/$tag"
+            git tag -d "$tag"
+            echo "Superseded: $tag"
+          done
+
+          # The batch: the PRs whose merges no published release or beta carries yet.
+          excludes=()
+          for tag in $published; do
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then excludes+=("^refs/tags/$tag"); fi
+          done
+          : > "$RUNNER_TEMP/prs.jsonl"
+          seen=" "
+          for commit in $(git rev-list --first-parent --reverse "$SHA" "${excludes[@]}"); do
+            for number in $(gh api "repos/$repo/commits/$commit/pulls" --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number'); do
+              case "$seen" in *" $number "*) continue ;; esac
+              seen="$seen$number "
+              gh api "repos/$repo/pulls/$number" --jq '{number, title, body, labels: [.labels[].name]}' >> "$RUNNER_TEMP/prs.jsonl"
             done
+          done
+          plan="$(node scripts/release.mjs batch < "$RUNNER_TEMP/prs.jsonl")"
+          echo "Batch: $plan"
+          field() { node -p "JSON.parse(process.argv[1]).$1" "$plan"; }
+          if [ "$(field release)" != "true" ]; then
+            echo "::notice::这批合并都带 no-beta 标签，不发布测试版"
+            exit 0
+          fi
+          bump="$(field bump)"
+
+          # Its own number: a tag another run pushed first makes the push fail, and the number is taken again.
+          version=""
+          for attempt in 1 2 3 4 5 6 7 8; do
             version="$(node scripts/release.mjs next-beta "$bump")"
             git tag "v$version" "$SHA"
             if git push origin "refs/tags/v$version"; then
-              echo "tag=v$version" >> "$GITHUB_OUTPUT"
-              echo "Beta: v$version ($bump)"
-              exit 0
+              break
             fi
             git tag -d "v$version"
+            version=""
             sleep $((attempt * 3))
+            git fetch --force --tags origin
           done
-          echo "::error::could not push a beta tag"
-          exit 1
+          if [ -z "$version" ]; then
+            echo "::error::could not push a beta tag"
+            exit 1
+          fi
+          echo "Beta: v$version ($bump)"
 
-      - name: Release notes
-        id: notes
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: |
-          notes="$(node scripts/release.mjs pr-notes)"
+          refs="$(field 'numbers.map(number => "#" + number).join("、")')"
           {
+            echo "tag=v$version"
             echo "notes<<RELEASE_NOTES_EOF"
             echo "<!-- release-notes -->"
-            echo "$notes"
+            field notes
             echo "<!-- /release-notes -->"
             echo
-            echo "来自 #$PR_NUMBER（${SHA:0:7}）"
+            echo "来自 $refs（${SHA:0:7}）"
             echo "RELEASE_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
 

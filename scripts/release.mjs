@@ -10,6 +10,8 @@
 //   node scripts/release.mjs last-release             the newest release (no pre-release part) among the tags
 //   node scripts/release.mjs pending-release          the version the betas since the last release aim at
 //   node scripts/release.mjs pr-notes                 the PR body's 更新日志 section (env PR_BODY, PR_TITLE)
+//   node scripts/release.mjs batch                    a beta for the PRs merged since the last published one
+//                                                    (one PR per line on stdin: {number, title, body, labels})
 //   node scripts/release.mjs release-notes <version>  a release's notes: those of its pre-releases since the
 //                                                    last release (JSON of GitHub's release list on stdin)
 
@@ -115,6 +117,24 @@ export function notesOf(body) {
   return start >= 0 && end > start ? text.slice(start + NOTES_START.length, end).trim() : "";
 }
 
+const BUMPS = ["patch", "minor", "major"];
+
+/**
+ * A beta for the pull requests merged since the last published release or beta, oldest first (merges close together
+ * make one beta: the later run cancels the earlier). PRs labelled `no-beta` add nothing; the batch is released when
+ * any other is in it, bumped by the largest `minor` / `major` label among those.
+ */
+export function batch(prs) {
+  const counted = prs.filter(pr => !(pr.labels ?? []).includes("no-beta"));
+  const bump = BUMPS[Math.max(0, ...counted.map(pr => Math.max(0, ...(pr.labels ?? []).map(label => BUMPS.indexOf(label)))))];
+  return {
+    release: counted.length > 0,
+    bump,
+    notes: counted.map(pr => prNotes(pr.body, pr.title)).join("\n"),
+    numbers: counted.map(pr => pr.number),
+  };
+}
+
 export const wrapNotes = notes => `${NOTES_START}\n${notes.trim()}\n${NOTES_END}`;
 
 /** A release's notes: its pre-releases' since the last release before it, oldest first. */
@@ -184,6 +204,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     case "last-release": out(lastRelease(repositoryTags())); break;
     case "pending-release": out(pendingRelease(repositoryTags()) ?? ""); break;
     case "pr-notes": out(prNotes(process.env.PR_BODY, process.env.PR_TITLE)); break;
+    case "batch": out(JSON.stringify(batch(readReleases()))); break;
     case "release-notes": out(releaseNotes(String(argument ?? "").replace(/^v/, ""), readReleases())); break;
     default:
       process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|release-notes …\n");

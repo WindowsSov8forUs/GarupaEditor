@@ -1,7 +1,7 @@
 // node --test scripts/release.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareVersions, lastRelease, nextBeta, pendingRelease, prNotes, releaseNotes, wixVersion, wrapNotes } from "./release.mjs";
+import { batch, compareVersions, lastRelease, nextBeta, pendingRelease, prNotes, releaseNotes, wixVersion, wrapNotes } from "./release.mjs";
 
 const TAGS = ["0.3.0", "0.4.0-alpha.9", "0.4.0-alpha.10", "0.4.0-rc.7", "0.4.0"];
 
@@ -55,4 +55,14 @@ test("a release gathers its betas' notes since the last release", () => {
   ];
   assert.equal(releaseNotes("0.5.0", releases), "- A\n- B\n- C");
   assert.equal(releaseNotes("0.4.1", releases), "- A\n- B");
+});
+
+test("PRs merged close together make one beta", () => {
+  const pr = (number, labels = [], body = `## 更新日志\n- 改动 ${number}`) => ({ number, title: `PR ${number}`, body, labels });
+  assert.deepEqual(batch([pr(1), pr(2, ["minor"])]), { release: true, bump: "minor", notes: "- 改动 1\n- 改动 2", numbers: [1, 2] });
+  // A no-beta PR after one that was not released yet: that one is still released.
+  assert.deepEqual(batch([pr(1), pr(2, ["no-beta"])]), { release: true, bump: "patch", notes: "- 改动 1", numbers: [1] });
+  assert.equal(batch([pr(3, ["no-beta"])]).release, false);
+  assert.equal(batch([pr(4, ["major"]), pr(5, ["minor"])]).bump, "major");
+  assert.equal(batch([pr(6, [], "没有更新日志")]).notes, "- PR 6");
 });
