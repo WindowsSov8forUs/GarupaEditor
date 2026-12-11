@@ -916,10 +916,6 @@ function ChartEditorController() {
   const [skinSelection, setSkinSelection] = useState<SkinSelection>(() => normalizeSkinSelection(DEFAULT_SKIN_SELECTION));
   // The saved selection while startup could not load it and shows the builtin default instead; settings keep it.
   const [unloadedSavedSkinSelection, setUnloadedSavedSkinSelection] = useState<SkinSelection | null>(null);
-  // Only set (useEditorIoAndShortcuts); the old skin window that showed it was removed.
-  const [, setPendingSkinSelection] = useState<SkinSelection>(() =>
-    normalizeSkinSelection(DEFAULT_SKIN_SELECTION),
-  );
   const [bestdoriSkinCatalogOptions, setBestdoriSkinCatalogOptions] = useState<BestdoriSkinCatalogOptions | null>(null);
   const [skinAssets, setSkinAssets] = useState<SkinAssets | null>(null);
   const [appliedSkinResources, setAppliedSkinResources] = useState<AppliedSkinResources | null>(null);
@@ -2558,7 +2554,6 @@ function ChartEditorController() {
     normalizeSvEvent,
     isLastBeatOrderedBpmNegative,
     parseSkinSelectionFromDocument,
-    setPendingSkinSelection,
     applyBestdoriSkinSelectionRef,
     setAudioDurationSec,
     setAudioFileName,
@@ -2583,7 +2578,6 @@ function ChartEditorController() {
     NOTE_TYPES,
     setTool,
     setIsToolArmed,
-    NOTE_SPECS,
     undoLastOperation,
     redoLastOperation,
     copyCurrentSelectionByShortcut,
@@ -2828,7 +2822,6 @@ function ChartEditorController() {
     setMultiSelectedNotes,
     setToolLane,
     setUseToolLaneOverride,
-    NOTE_SPECS,
     setSelectionDrag,
     selectionMoveRef,
     suppressNextBoardClickRef,
@@ -5855,13 +5848,13 @@ function ChartEditorController() {
   ]);
 
   const openSimulatorWindow = useCallback(async (mode: SimulatorModeSelection = SIMULATOR_PRE_ADAPTATION_DEFAULTS,
-    onExit?: (exit: SimulatorWindowExit) => void) => {
+    onExit: (exit: SimulatorWindowExit) => void) => {
     appLog("info", "editor.window.request", { kind: "openSimulatorWindow", sessionMode: mode.sessionMode, inputMode: mode.inputMode });
     let exited = false;
     const exit = (value: SimulatorWindowExit) => {
       if (exited) return;
       exited = true;
-      onExit?.(value);
+      onExit(value);
     };
     const invalidChart = chartProjectionError(project);
     if (invalidChart !== null) {

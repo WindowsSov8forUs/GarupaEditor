@@ -13,7 +13,7 @@ import { useUiViewport } from "../components/useUiViewport";
 import { appLog, loggedInvoke as invoke } from "../logging/applicationLogger";
 import { useApplicationResourceManager, useApplicationResourceUrl } from "../resources/applicationResourceContext";
 import type { ResourceSnapshotId } from "../resources/contracts";
-import { UserFacingError, userFacingReason } from "../services/userFacingError";
+import { UserFacingError, describeFailure } from "../services/userFacingError";
 import { decodeAppliedSkinResources, type AppliedSkinResources } from "../skin/resourceSkinDecoder";
 import { projectSkinRuntimeResourceMap } from "../skin/resourceSkinProjection";
 import {
@@ -483,8 +483,7 @@ function PreviewStage({ payload, isMobileRoute, onReady, onError, onDialog }: {
       onDialog({ tone: "info", message: typeof savedPath === "string" && savedPath ? `图片已导出到 ${savedPath.replace(/\\/g, "/")}` : "已取消导出。" });
     } catch (error) {
       appLog("error", "static-render.operation.failed", { error });
-      const reason = userFacingReason(error);
-      onDialog({ tone: "error", message: reason === null ? "图片导出失败。" : `图片导出失败：\n${reason}` });
+      onDialog({ tone: "error", message: describeFailure("图片导出失败", error, "dialog") });
     } finally {
       setExporting(false);
     }

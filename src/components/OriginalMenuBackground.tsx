@@ -1,6 +1,6 @@
 import { useStartupReadiness } from "../app/startupReadiness";
 import { appLog } from "../logging/applicationLogger";
-import { userFacingReason } from "../services/userFacingError";
+import { describeFailure } from "../services/userFacingError";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import profile from "../data/originalMenuBackground.json";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
@@ -54,8 +54,7 @@ export function OriginalMenuBackground({ type, onError }: {
         if (!disposed) setLoads(previous => ({ ...previous, [key]: true }));
       }).catch(error => {
         appLog("error", "page-background.load-failed", { type: key, error });
-        const reason = userFacingReason(error);
-        if (!disposed) setLoads(previous => ({ ...previous, [key]: reason === null ? "页面背景加载失败。" : `页面背景加载失败：${reason}` }));
+        if (!disposed) setLoads(previous => ({ ...previous, [key]: describeFailure("页面背景加载失败", error, "dialog") }));
       });
     }
     return () => { disposed = true; };

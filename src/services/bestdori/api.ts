@@ -803,7 +803,7 @@ async function requestBestdoriBinary(
 }
 
 /** A package file fetched for installation: its bytes, or the token of the copy the platform staged in its store. */
-export type FetchedInstallFile =
+type FetchedInstallFile =
   | { readonly bytes: Uint8Array; readonly byteLength: number }
   | { readonly stagedToken: string; readonly byteLength: number };
 

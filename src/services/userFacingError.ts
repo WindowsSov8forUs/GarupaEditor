@@ -27,24 +27,29 @@ export function userFacingReason(error: unknown): string | null {
 }
 
 /**
- * A wrapper written for the user that keeps `cause`: `{what}：{reason}` when the cause carries a reason written for
- * the user; otherwise `{what}。` alone, the cause going to the log under `event`.
+ * What failed and why, when the error carries a reason written for the user: `{what}：{reason}` for text that stays on
+ * one line or goes inside another message ("line"), `{what}：\n{reason}` for text a dialog shows on its own, the reason
+ * on a line of its own ("dialog"). Without such a reason, `{what}。` alone. It logs nothing: the caller logs the error.
  */
-export function wrappedFailure(what: string, cause: unknown, event: string): UserFacingError {
-  const reason = userFacingReason(cause);
-  if (reason === null) appLog("error", event, { error: cause });
-  return new UserFacingError(reason === null ? `${what}。` : `${what}：${reason}`, cause);
+export function describeFailure(what: string, error: unknown, layout: "line" | "dialog"): string {
+  const reason = userFacingReason(error);
+  return reason === null ? `${what}。` : `${what}：${layout === "dialog" ? "\n" : ""}${reason}`;
 }
 
 /**
- * A failure as shown: `{what}：\n{reason}` when the error carries a reason written for the user; otherwise `{what}。`
- * alone, the error itself going to the log under `event`.
+ * A wrapper written for the user that keeps `cause`: describeFailure's "line" text, the cause going to the log under
+ * `event` when it carries no reason for the user.
+ */
+export function wrappedFailure(what: string, cause: unknown, event: string): UserFacingError {
+  if (userFacingReason(cause) === null) appLog("error", event, { error: cause });
+  return new UserFacingError(describeFailure(what, cause, "line"), cause);
+}
+
+/**
+ * A failure as a dialog shows it: describeFailure's "dialog" text, the error going to the log under `event` when it
+ * carries no reason for the user.
  */
 export function failureText(what: string, error: unknown, event: string): string {
-  const reason = userFacingReason(error);
-  if (reason === null) {
-    appLog("error", event, { error });
-    return `${what}。`;
-  }
-  return `${what}：\n${reason}`;
+  if (userFacingReason(error) === null) appLog("error", event, { error });
+  return describeFailure(what, error, "dialog");
 }

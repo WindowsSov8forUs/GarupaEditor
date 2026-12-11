@@ -18,7 +18,7 @@ import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
 import { isNetworkUnreachable, networkFailureKind, withCommonCause } from "./downloadError";
-import { UserFacingError, userFacingReason } from "./userFacingError";
+import { UserFacingError, describeFailure, userFacingReason } from "./userFacingError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
 export type OfficialDifficulty = typeof OFFICIAL_DIFFICULTIES[number];
@@ -455,8 +455,7 @@ async function initialize(
                 .finally(() => { if (standaloneMaster === prefetched) standaloneMaster = undefined; });
             try { return [server, await counted(fetched)] as const; }
             catch (failure) {
-              const reason = userFacingReason(failure);
-              masterFailures.push(reason === null ? `${server} 主表下载失败。` : `${server} 主表下载失败：${reason}`);
+              masterFailures.push(describeFailure(`${server} 主表下载失败`, failure, "line"));
               masterFailureCauses.push(failure);
               appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
               return [server, stored] as const;

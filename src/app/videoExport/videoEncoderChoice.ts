@@ -98,7 +98,7 @@ const tidy = (text: string) => text.replace(/\((?:R|TM|C)\)|[®™©]/gi, "").re
 /** Renderers that draw on the CPU: no graphics card to name. */
 const SOFTWARE_RENDERER = /Basic Render Driver|SwiftShader|llvmpipe|softpipe/i;
 /** "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 Laptop GPU (0x00002D19) Direct3D11 …, D3D11)" → the GPU's own name. */
-export function cleanGpuName(renderer: string): string | null {
+function cleanGpuName(renderer: string): string | null {
   const name = tidy(/^ANGLE \([^,]+, (.+?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*)?, [^,]+\)$/i.exec(renderer)?.[1] ?? renderer);
   return name && !SOFTWARE_RENDERER.test(name) ? name : null;
 }
@@ -106,7 +106,7 @@ export function cleanGpuName(renderer: string): string | null {
  * The CPU's model without its trimmings: "Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz" → "Intel Core i7-10700K",
  * "AMD Ryzen 9 8945HS w/ Radeon 780M Graphics" → "AMD Ryzen 9 8945HS", "AMD Ryzen 7 5800X 8-Core Processor" → "AMD Ryzen 7 5800X".
  */
-export const cleanCpuName = (name: string) => tidy(tidy(name)
+const cleanCpuName = (name: string) => tidy(tidy(name)
   .replace(/\s+(?:w\/|with)\s+Radeon\b.*$/i, "")
   .replace(/\s*@\s*[\d.]+\s*[GM]Hz.*$/i, "")
   .replace(/(?:\s+\S+-Core)?\s+Processor$/i, "")
@@ -117,7 +117,7 @@ const known = (value: string | undefined) => value && !/^unknown$/i.test(value.t
  * The chip's maker and model, the maker once: "Qualcomm" + "Qualcomm SM8650" → "Qualcomm SM8650". A MediaTek board
  * name with no maker ("mt6833", what generic ROMs report) is named as MediaTek's.
  */
-export function cleanAndroidChip(maker: string | undefined, model: string | undefined): string {
+function cleanAndroidChip(maker: string | undefined, model: string | undefined): string {
   const [first, second] = [tidy(known(maker) ?? ""), tidy(known(model) ?? "")];
   if (!first && /^mt\d{4}/i.test(second)) return `MediaTek ${second.toUpperCase()}`;
   return second.toLowerCase().startsWith(first.toLowerCase()) ? second : `${first} ${second}`.trim();
@@ -131,7 +131,7 @@ const labelled = (kind: string, ...details: (string | null | undefined)[]) => {
 };
 
 /** Kind first, then what it runs on: the choice is hardware or software, the rest says which. */
-export function encoderLabels(machine: unknown, renderer: string | null): Record<VideoEncoderKind, string> {
+function encoderLabels(machine: unknown, renderer: string | null): Record<VideoEncoderKind, string> {
   const gpu = renderer ? cleanGpuName(renderer) : null;
   if (!machine || typeof machine !== "object") return { hardware: labelled("硬件编码", gpu), software: "软件编码" };
   const android = machine as AndroidHardware;

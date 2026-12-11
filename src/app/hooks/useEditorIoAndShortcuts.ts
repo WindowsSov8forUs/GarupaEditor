@@ -1,3 +1,4 @@
+import { describeJsonItem } from "../../chart/conversion";
 import { isRecord } from "../../isRecord";
 import { availableOfficialMedia } from "../../services/officialMusicSources";
 import { getOfficialMusicLibrary, officialSongIsFullLength, readOfficialMedia, resolveOfficialSongFullLength, type OfficialDifficulty } from "../../services/officialMusicLibrary";
@@ -6,7 +7,7 @@ import { TEST_SERVER_DEFAULT_LIFETIME } from "../../components/ExportJsonModal";
 
 import { detectUserMediaType } from "../../resources/userMediaFormat";
 import { ChartProjectionError, projectGarupaChart } from "../../project/projectChartAdapter";
-import { UserFacingError, failureText, userFacingReason } from "../../services/userFacingError";
+import { UserFacingError, describeFailure, failureText, userFacingReason } from "../../services/userFacingError";
 import { ResourceFailureError } from "../../resources/contracts";
 import { appLog, startOperation } from "../../logging/applicationLogger";
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
@@ -176,7 +177,6 @@ export function useEditorIoAndShortcuts(params: any) {
     normalizeTimingGroup,
     normalizeSvEvent,
     isLastBeatOrderedBpmNegative,
-    setPendingSkinSelection,
     applyBestdoriSkinSelectionRef,
     setAudioDurationSec,
     setAudioFileName,
@@ -202,7 +202,6 @@ export function useEditorIoAndShortcuts(params: any) {
     NOTE_TYPES,
     setTool,
     setIsToolArmed,
-    NOTE_SPECS,
     undoLastOperation,
     redoLastOperation,
     copyCurrentSelectionByShortcut,
@@ -224,14 +223,6 @@ export function useEditorIoAndShortcuts(params: any) {
     appliedSkinResourcesRef.current = null;
     if (applied !== null) void applied.dispose();
   }, []);
-
-  /** A chart JSON label ("item[3].connections[0]") as the item, and its node, counted from 1, for validation messages. */
-  const describeJsonItem = (label: string): string => {
-    const match = /^item\[(\d+)\](?:\.connections\[(\d+)\])?/.exec(label);
-    if (match === null) return label;
-    const node = match[2] === undefined ? "" : `滑条中的第 ${Number(match[2]) + 1} 个节点`;
-    return `第 ${Number(match[1]) + 1} 项${node}`;
-  };
 
   /** A chart JSON field label ("item[3].beat") as its item and field name, for validation messages. */
   const describeJsonField = (label: string): string => {
@@ -598,7 +589,6 @@ export function useEditorIoAndShortcuts(params: any) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    NOTE_SPECS,
     NOTE_TYPES,
     appOptionSettings.spRhythmNoteEnabled,
     clearSelection,
@@ -1446,9 +1436,9 @@ export function useEditorIoAndShortcuts(params: any) {
       applyChartImportStatus(`已加载测试服谱面 ${id}`, summary);
       completeDownloadProgress(); finish(); return true;
     } catch (error) {
-      const reason = userFacingReason(error); finish(error);
+      finish(error);
       completeDownloadProgress(900);
-      showDialog(reason === null ? "测试服谱面导入失败。" : `测试服谱面导入失败：\n${reason}`, "error"); return false;
+      showDialog(describeFailure("测试服谱面导入失败", error, "dialog"), "error"); return false;
     } finally {
       if (currentDownloadOperationIdRef.current === operationId) {
         currentDownloadOperationIdRef.current = null;
@@ -2027,7 +2017,6 @@ export function useEditorIoAndShortcuts(params: any) {
       setAppliedSkinResources(nextApplied);
       setSkinAssets(nextApplied.note);
       setSkinSelection(normalized);
-      setPendingSkinSelection(normalized);
       // A fallback only changes what is shown; the saved selection stays and loads again on the next start.
       setUnloadedSavedSkinSelection(fellBackToDefault ? initialNormalized : null);
       await previousApplied?.dispose();
@@ -2042,10 +2031,9 @@ export function useEditorIoAndShortcuts(params: any) {
         finishSkin(undefined, { superseded: true });
         return;
       }
-      const reason = userFacingReason(error);
       completeDownloadProgress(900);
       finishSkin(error instanceof ResourceFailureError ? error.failure : error);
-      showDialog(reason === null ? "皮肤加载失败。" : `皮肤加载失败：\n${reason}`, "error");
+      showDialog(describeFailure("皮肤加载失败", error, "dialog"), "error");
     } finally {
       if (skinApplySeqRef.current === sequence) {
         setIsSkinApplying(false);
