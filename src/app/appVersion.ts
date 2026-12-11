@@ -9,8 +9,8 @@ export const APP_VERSION = version;
 
 /**
  * The version as shown: a release as it is; a pre-release with the commit it was built from; a local build (not made
- * by the release workflow) marked as such, its package.json version only the last release's.
+ * by the release workflow) marked -dev, its package.json version only the last release's.
  */
 export const APP_VERSION_LABEL = !__GARUPA_RELEASE_BUILD__
-  ? `${version} 开发版${__GARUPA_COMMIT__ ? ` (${__GARUPA_COMMIT__})` : ""}`
+  ? `${version}-dev${__GARUPA_COMMIT__ ? ` (${__GARUPA_COMMIT__})` : ""}`
   : isPrereleaseVersion(version) && __GARUPA_COMMIT__ ? `${version} (${__GARUPA_COMMIT__})` : version;
