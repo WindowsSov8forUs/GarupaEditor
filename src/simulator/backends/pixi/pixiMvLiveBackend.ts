@@ -1,6 +1,5 @@
 import {
   Container,
-  GlProgram,
   Graphics,
   Mesh,
   MeshGeometry,
@@ -26,51 +25,8 @@ import {
   validateMovieResourceProfile,
 } from "../movieValidation";
 import type { OriginalMovieLayout } from "../../scene/originalSurfaceLayout";
-
-export const PIXI_MV_LIVE_STAGE_LABEL = "GarupaSimulatorMvLive";
-export const PIXI_MV_LIVE_SPRITE_LABEL = "GarupaSimulatorMvLiveVideo";
-export const PIXI_MV_LIVE_DARK_COVER_LABEL = "GarupaSimulatorMvLiveDarkCover";
-export const PIXI_MV_LIVE_BACKGROUND_LABEL = "GarupaSimulatorMvLiveBackground";
-// InGameMovie prefab widgets (authored units, centred siblings of the movie-only vertical fit).
-export const ORIGINAL_MV_BACKGROUND_SIZE = [1400, 1010] as const;
-export const ORIGINAL_MV_DARK_COVER_SIZE = [1334, 1002] as const;
-
-// The scene is composed in linear colour: its textures are sRGB-format, which the GPU linearises as it samples
-// them. A video frame cannot be given that format: the browser then converts every frame on the CPU instead of
-// copying it on the GPU (a 1080p60 movie held the page near ten frames a second). The movie's texture is
-// therefore an ordinary one, and this shader linearises what it samples.
-let movieProgram: GlProgram | null = null;
-/** The movie's quad: `width` by `height` from its own origin, drawing `texture` as linear colour. */
-export function createMovieMesh(texture: Texture, width: number, height: number): { mesh: Mesh<MeshGeometry, Shader>; shader: Shader } {
-  movieProgram ??= GlProgram.from({ name: "garupa-mv-live-srgb-video", vertex: `
-    in vec2 aPosition; in vec2 aUV; out vec2 vUV;
-    uniform mat3 uProjectionMatrix; uniform mat3 uWorldTransformMatrix; uniform mat3 uTransformMatrix;
-    void main() { vec3 p = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.0);
-      gl_Position = vec4(p.xy, 0.0, 1.0); vUV = aUV; }`, fragment: `
-    in vec2 vUV; out vec4 finalColor; uniform sampler2D uTexture; uniform vec4 uColor;
-    float srgbChannelToLinear(float value) {
-      return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
-    }
-    void main() {
-      vec3 encoded = texture(uTexture, vUV).rgb;
-      // A movie is opaque. uColor is the quad's premultiplied tint and alpha, as a Sprite applies it.
-      finalColor = vec4(srgbChannelToLinear(encoded.r), srgbChannelToLinear(encoded.g), srgbChannelToLinear(encoded.b), 1.0) * uColor;
-    }`,
-  });
-  const shader = new Shader({ glProgram: movieProgram, resources: { uTexture: texture.source, uSampler: texture.source.style } });
-  const mesh = new Mesh({ texture, shader, geometry: new MeshGeometry({
-    positions: new Float32Array([0, 0, width, 0, width, height, 0, height]),
-    uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
-  }) });
-  return { mesh, shader };
-}
-export function destroyMovieMesh(mesh: Mesh<MeshGeometry, Shader>, shader: Shader | null): void {
-  mesh.removeFromParent();
-  // The program is shared with the next session's movie; only this quad's bindings and geometry go.
-  shader?.destroy(false);
-  mesh.geometry.destroy(true);
-  mesh.destroy({ children: false });
-}
+import { buildMovieScene, destroyMovieScene, isMovieDarkCoverAlpha, movieMatchesProfile, movieSceneInputValid,
+  PIXI_MV_LIVE_STAGE_LABEL, type MovieSceneOwners } from "./pixiMovieScene";
 
 export class PixiMvLiveBackend implements SimulatorMovieBackend {
   readonly id = "pixi-mv-live";
@@ -116,13 +72,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
     const terminal = this.terminal<void>();
     if (terminal !== null) return terminal;
     if (this.state !== "unprepared" || typeof sessionId !== "string" || sessionId.length === 0 ||
-      resource === null || typeof resource !== "object" ||
-      (resource.bytes !== null && !(resource.bytes instanceof Uint8Array)) ||
-      !Number.isFinite(this.movieLayout.x) || !Number.isFinite(this.movieLayout.y) ||
-      !Number.isFinite(this.movieLayout.width) || this.movieLayout.width <= 0 ||
-      !Number.isFinite(this.movieLayout.height) || this.movieLayout.height <= 0 ||
-      !Number.isFinite(this.movieLayout.unitPixels) || this.movieLayout.unitPixels <= 0 ||
-      !(this.backgroundTexture instanceof Texture) || this.backgroundTexture.destroyed) {
+      !movieSceneInputValid(resource, this.movieLayout, this.backgroundTexture)) {
       return this.reject("movie.pixi.invalid-prepare", "Pixi MV preparation requires one fresh session, one exact simulator-derived browser resource and one original serialized movie-widget layout.");
     }
     const profile = validateMovieResourceProfile(resource.profile);
@@ -136,10 +86,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
         "Production Pixi MV requires the exact HTMLVideoElement created by local browser preflight.",
       );
     }
-    if ((resource.bytes !== null && resource.bytes.byteLength !== profile.value.byteLength) ||
-      prepared.value.metadata.durationSeconds !== profile.value.durationSeconds ||
-      prepared.value.metadata.width !== profile.value.width ||
-      prepared.value.metadata.height !== profile.value.height) {
+    if (!movieMatchesProfile(resource, profile.value, prepared.value)) {
       return movieRejected(
         "movie-resource-integrity",
         "movie.pixi.resource-profile-mismatch",
@@ -156,10 +103,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
     }
     let source: VideoSource | null = null;
     let texture: Texture | null = null;
-    let sprite: Mesh<MeshGeometry, Shader> | null = null;
-    let spriteShader: Shader | null = null;
-    let darkCover: Graphics | null = null;
-    let background: TilingSprite | null = null;
+    let scene: MovieSceneOwners | null = null;
     try {
       source = new VideoSource({
         resource: video,
@@ -176,35 +120,9 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
       // Skip a converted file's lead-in so Play starts at the original movie's first frame.
       if (profile.value.resourceLeadInMilliseconds > 0) await seekBeforePlay(video, profile.value.resourceLeadInMilliseconds / 1000);
       texture = new Texture({ source, label: `${profile.value.logicalId}:texture` });
-      ({ mesh: sprite, shader: spriteShader } = createMovieMesh(texture, this.movieLayout.width, this.movieLayout.height));
-      sprite.label = PIXI_MV_LIVE_SPRITE_LABEL;
-      sprite.position.set(this.movieLayout.x, this.movieLayout.y);
-      sprite.eventMode = "none";
-      sprite.visible = false;
-      sprite.alpha = 1;
-      const unit = this.movieLayout.unitPixels;
-      const centerX = this.movieLayout.x + this.movieLayout.width / 2;
-      const centerY = this.movieLayout.y + this.movieLayout.height / 2;
-      const [backgroundWidth, backgroundHeight] = ORIGINAL_MV_BACKGROUND_SIZE;
-      background = new TilingSprite({ texture: this.backgroundTexture, label: PIXI_MV_LIVE_BACKGROUND_LABEL,
-        width: backgroundWidth * unit, height: backgroundHeight * unit });
-      background.position.set(centerX - backgroundWidth * unit / 2, centerY - backgroundHeight * unit / 2);
-      background.tileScale.set(unit, unit);
-      // NGUI tiles from the widget's bottom-left corner.
-      background.tilePosition.set(0, (backgroundHeight % this.backgroundTexture.height) * unit);
-      background.eventMode = "none";
-      const [coverWidth, coverHeight] = ORIGINAL_MV_DARK_COVER_SIZE;
-      darkCover = new Graphics({ label: PIXI_MV_LIVE_DARK_COVER_LABEL })
-        .rect(centerX - coverWidth * unit / 2, centerY - coverHeight * unit / 2, coverWidth * unit, coverHeight * unit)
-        .fill({ color: 0x000000 });
-      darkCover.eventMode = "none";
-      darkCover.visible = false;
-      darkCover.alpha = 0;
-      this.stage.addChild(background, sprite, darkCover);
+      scene = buildMovieScene(this.stage, this.movieLayout, this.backgroundTexture, texture);
     } catch {
-      try { darkCover?.destroy({ children: false }); } catch { /* prepare failure stays primary */ }
-      try { background?.destroy({ children: false }); } catch { /* prepare failure stays primary */ }
-      try { if (sprite !== null) destroyMovieMesh(sprite, spriteShader); } catch { /* prepare failure stays primary */ }
+      // buildMovieScene has destroyed what of the scene it built; the texture and the source go after it.
       try { texture?.destroy(false); } catch { /* prepare failure stays primary */ }
       try { source?.destroy(); } catch { /* prepare failure stays primary */ }
       return this.latchFault(
@@ -218,10 +136,7 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
     this.video = video;
     this.source = source;
     this.texture = texture;
-    this.sprite = sprite;
-    this.spriteShader = spriteShader;
-    this.darkCover = darkCover;
-    this.background = background;
+    ({ sprite: this.sprite, spriteShader: this.spriteShader, darkCover: this.darkCover, background: this.background } = scene);
     this.backgroundVisible = true;
     this.refreshStageVisibility();
     this.installListeners(video);
@@ -308,9 +223,8 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
   setDarkCover(alpha: number, visible: boolean): MovieOperationResult<void> {
     const terminal = this.terminal<void>();
     if (terminal !== null) return terminal;
-    if (this.darkCover === null || typeof visible !== "boolean" ||
-      !Number.isFinite(alpha) || alpha < 0 || alpha > 1 ||
-      !Object.is(alpha, Math.fround(alpha)) || this.state === "unprepared") {
+    if (this.darkCover === null || typeof visible !== "boolean" || !isMovieDarkCoverAlpha(alpha) ||
+      this.state === "unprepared") {
       return this.reject(
         "movie.pixi.invalid-dark-cover",
         "Gameplay MV dark cover requires its prepared Graphics owner, exact Float32 unit alpha and explicit visibility.",
@@ -398,10 +312,9 @@ export class PixiMvLiveBackend implements SimulatorMovieBackend {
       this.sprite?.removeFromParent();
       this.background?.removeFromParent();
     });
-    capture("movie.pixi.dispose-dark-cover-threw", "MV dark-cover destroy threw during cleanup; remaining owners were still released.", () => this.darkCover?.destroy({ children: false }));
-    capture("movie.pixi.dispose-sprite-threw", "MV sprite destroy threw during cleanup; remaining owners were still released.", () => { if (this.sprite !== null) destroyMovieMesh(this.sprite, this.spriteShader); });
-    // The background texture belongs to the renderer's leased common resources; only the sprite is owned here.
-    capture("movie.pixi.dispose-background-threw", "MV background destroy threw during cleanup; remaining owners were still released.", () => this.background?.destroy({ children: false }));
+    destroyMovieScene({ darkCover: this.darkCover, sprite: this.sprite, spriteShader: this.spriteShader, background: this.background },
+      (part, destroy) => capture(`movie.pixi.dispose-${part}-threw`,
+        `MV ${part} destroy threw during cleanup; remaining owners were still released.`, destroy));
     capture("movie.pixi.dispose-texture-threw", "MV texture destroy threw during cleanup; remaining owners were still released.", () => this.texture?.destroy(false));
     capture("movie.pixi.dispose-source-threw", "MV VideoSource destroy threw during cleanup; remaining owners were still released.", () => this.source?.destroy());
     capture("movie.pixi.dispose-resource-threw", "MV Blob/video release threw during cleanup after Pixi owners were released.", () => this.prepared?.release());

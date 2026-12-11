@@ -12,16 +12,8 @@ import type {
 } from "../movieContracts";
 import { movieAccepted, movieRejected, validateMoviePreparedResource, validateMovieResourceProfile } from "../movieValidation";
 import type { OriginalMovieLayout } from "../../scene/originalSurfaceLayout";
-import {
-  createMovieMesh,
-  destroyMovieMesh,
-  ORIGINAL_MV_BACKGROUND_SIZE,
-  ORIGINAL_MV_DARK_COVER_SIZE,
-  PIXI_MV_LIVE_BACKGROUND_LABEL,
-  PIXI_MV_LIVE_DARK_COVER_LABEL,
-  PIXI_MV_LIVE_SPRITE_LABEL,
-  PIXI_MV_LIVE_STAGE_LABEL,
-} from "./pixiMvLiveBackend";
+import { buildMovieScene, destroyMovieScene, isMovieDarkCoverAlpha, movieMatchesProfile, movieSceneInputValid,
+  PIXI_MV_LIVE_STAGE_LABEL } from "./pixiMovieScene";
 
 /**
  * The MV of a video export. The scene and its states are those of PixiMvLiveBackend, but nothing plays on its own:
@@ -75,6 +67,9 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
     if (this.state !== "unprepared" || typeof sessionId !== "string" || sessionId.length === 0) {
       return this.reject("movie.export.invalid-prepare", "Export MV preparation requires one fresh session.");
     }
+    if (!movieSceneInputValid(resource, this.movieLayout, this.backgroundTexture)) {
+      return this.reject("movie.export.invalid-prepare-input", "Export MV preparation requires one exact simulator-derived resource, one original serialized movie-widget layout and a live background texture.");
+    }
     const profile = validateMovieResourceProfile(resource.profile);
     if (profile.status !== "accepted") return profile;
     const prepared = validateMoviePreparedResource(resource.prepared, profile.value.container);
@@ -83,6 +78,10 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
     if (!(video instanceof HTMLVideoElement) || !video.src.startsWith("blob:")) {
       return movieRejected("movie-platform-unavailable", "movie.export.invalid-browser-resource",
         "The export decodes the movie from the Blob the browser preflight prepared.");
+    }
+    if (!movieMatchesProfile(resource, profile.value, prepared.value)) {
+      return movieRejected("movie-resource-integrity", "movie.export.resource-profile-mismatch",
+        "Prepared video metadata and owned byte length must match the immutable movie profile before the export builds its decoder.");
     }
     try {
       // The Blob URL names the movie the preflight prepared; reading it back gives that Blob, not a copy in the page.
@@ -107,31 +106,8 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
       this.context2d = context2d;
       this.source = new CanvasSource({ resource: canvas });
       this.texture = new Texture({ source: this.source, label: `${profile.value.logicalId}:export-texture` });
-      const built = createMovieMesh(this.texture, this.movieLayout.width, this.movieLayout.height);
-      this.sprite = built.mesh;
-      this.spriteShader = built.shader;
-      this.sprite.label = PIXI_MV_LIVE_SPRITE_LABEL;
-      this.sprite.position.set(this.movieLayout.x, this.movieLayout.y);
-      this.sprite.eventMode = "none";
-      this.sprite.visible = false;
-      const unit = this.movieLayout.unitPixels;
-      const centerX = this.movieLayout.x + this.movieLayout.width / 2;
-      const centerY = this.movieLayout.y + this.movieLayout.height / 2;
-      const [backgroundWidth, backgroundHeight] = ORIGINAL_MV_BACKGROUND_SIZE;
-      this.background = new TilingSprite({ texture: this.backgroundTexture, label: PIXI_MV_LIVE_BACKGROUND_LABEL,
-        width: backgroundWidth * unit, height: backgroundHeight * unit });
-      this.background.position.set(centerX - backgroundWidth * unit / 2, centerY - backgroundHeight * unit / 2);
-      this.background.tileScale.set(unit, unit);
-      this.background.tilePosition.set(0, (backgroundHeight % this.backgroundTexture.height) * unit);
-      this.background.eventMode = "none";
-      const [coverWidth, coverHeight] = ORIGINAL_MV_DARK_COVER_SIZE;
-      this.darkCover = new Graphics({ label: PIXI_MV_LIVE_DARK_COVER_LABEL })
-        .rect(centerX - coverWidth * unit / 2, centerY - coverHeight * unit / 2, coverWidth * unit, coverHeight * unit)
-        .fill({ color: 0x000000 });
-      this.darkCover.eventMode = "none";
-      this.darkCover.visible = false;
-      this.darkCover.alpha = 0;
-      this.stage.addChild(this.background, this.sprite, this.darkCover);
+      ({ sprite: this.sprite, spriteShader: this.spriteShader, background: this.background, darkCover: this.darkCover } =
+        buildMovieScene(this.stage, this.movieLayout, this.backgroundTexture, this.texture));
     } catch {
       this.releaseOwners();
       return this.latchFault("movie.export.prepare-failed", "Export MV decoder, canvas texture and scene construction is atomic.");
@@ -262,7 +238,7 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
   setVisible(visible: boolean): MovieOperationResult<void> {
     const terminal = this.terminal<void>();
     if (terminal !== null) return terminal;
-    if (this.sprite === null || (visible && (!this.firstFramePresented || this.state === "ended"))) {
+    if (typeof visible !== "boolean" || this.sprite === null || (visible && (!this.firstFramePresented || this.state === "ended"))) {
       return this.reject("movie.export.invalid-visibility", "Movie visibility requires a presented first frame and a live movie.");
     }
     this.applyVisibility(visible);
@@ -272,7 +248,7 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
   setDarkCover(alpha: number, visible: boolean): MovieOperationResult<void> {
     const terminal = this.terminal<void>();
     if (terminal !== null) return terminal;
-    if (this.darkCover === null || !Number.isFinite(alpha) || alpha < 0 || alpha > 1 || this.state === "unprepared") {
+    if (this.darkCover === null || typeof visible !== "boolean" || !isMovieDarkCoverAlpha(alpha) || this.state === "unprepared") {
       return this.reject("movie.export.invalid-dark-cover", "The MV dark cover requires its prepared owner and a unit alpha.");
     }
     this.darkCoverAlpha = alpha;
@@ -336,9 +312,7 @@ export class PixiMvExportBackend implements SimulatorMovieBackend {
 
   private releaseOwners(): void {
     void this.closeFrames().catch(() => {});
-    try { this.darkCover?.destroy({ children: false }); } catch { /* cleanup continues */ }
-    try { if (this.sprite !== null) destroyMovieMesh(this.sprite, this.spriteShader); } catch { /* cleanup continues */ }
-    try { this.background?.destroy({ children: false }); } catch { /* cleanup continues */ }
+    destroyMovieScene({ darkCover: this.darkCover, sprite: this.sprite, spriteShader: this.spriteShader, background: this.background });
     try { this.texture?.destroy(false); } catch { /* cleanup continues */ }
     try { this.source?.destroy(); } catch { /* cleanup continues */ }
     try { this.input?.dispose(); } catch { /* cleanup continues */ }
