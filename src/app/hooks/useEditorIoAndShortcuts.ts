@@ -1032,7 +1032,7 @@ export function useEditorIoAndShortcuts(params: any) {
       ...(options.conversionWarnings ?? []).map((warning) => `官方谱面转换提示：${warning}。`),
       options.fullLengthUnknown ? "无法自动判断是否为完整版，可在「编辑信息」中修改。" : "",
       approxEq(summary.beatOffset, 0) ? "" : `首个 BPM 不在第 0 拍（位于第 ${summary.beatOffset} 拍），已整体平移对齐至第 0 拍。`,
-      summary.regressedExGarupa ? "当前未启用 ExGarupa，已移除变速与时间组，滑条的特殊节点改为普通节点，超出 7 轨或未对齐轨道的音符已移到最近的轨道（完全重合的音符已合并）。" : "",
+      summary.regressedExGarupa ? "当前未启用 ExGarupa：已移除变速与时间组，滑条的特殊节点已改为普通节点，超出 7 轨或未对齐的音符已移到最近轨道（完全重合的已合并）。" : "",
       summary.regressedSpRhythm ? "当前未启用 SP 节奏图示，方向滑键已改为普通滑键。" : "",
       summary.regressedHabahiro ? "谱面未启用宽轨（#HABAHIRO），宽音符（方向滑键除外）已重置为单宽。" : "",
       summary.normalizedHoldWidths > 0 ? `有 ${summary.normalizedHoldWidths} 条长押首尾宽度不一致，已统一为起点宽度。` : "",

@@ -618,7 +618,7 @@ export function useEditorSessionCache(params: any) {
         const detail = reason === null ? "" : `：${reason.replace(/。$/, "")}\n`;
         // With newProject the start offers 确定 as well (StartupShell): the cache moves into a backup and a new project begins.
         if (!cancelled) setStartupRestoreError(unreadable
-          ? { message: `无法恢复上次的编辑内容${detail || "，"}是否创建新的工程？（原工程将自动备份）`, newProject: true }
+          ? { message: `无法恢复上次的编辑内容${detail || "，"}是否新建工程？（原工程会自动备份）`, newProject: true }
           : { message: reason === null ? "暂时无法恢复上次的编辑内容，请重试。" : `无法恢复上次的编辑内容${detail}请重试。`,
             newProject: false });
       } finally {

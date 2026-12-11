@@ -589,7 +589,7 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   </UiPageViewport>
     <OverlayDialogModal dialog={error ? { tone: "error", message: error } : null}
       onConfirm={() => { setError(""); }} onCancel={() => { setError(""); }} />
-    <OriginalChoiceDialog open={!!searchError} title="谱面列表加载失败" message={searchError}
+    <OriginalChoiceDialog open={!!searchError} title="错误" message={searchError}
       onClose={() => setSearchError("")} choices={[
         { label: "关闭", action: () => setSearchError("") },
         { label: "重试", tone: "pink", action: () => {
