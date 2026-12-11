@@ -171,6 +171,17 @@ export function listRecordingEncoders(): Promise<readonly RecordingEncoderOption
   return encoderList;
 }
 
+/**
+ * Whether a choice can record at the size a probe was for. WebKit encodes with the system's one encoder whatever the
+ * preference (its one choice, see listRecordingEncoders), so there either probe passing will do.
+ */
+export const encoderUsable = (kind: VideoEncoderKind, support: VideoEncoderSupport) =>
+  CHROMIUM.test(navigator.userAgent) ? support[kind] : support.hardware || support.software;
+
+/** The preference a choice is configured with: Chromium's two encoders by name; WebKit takes its own. */
+export const encoderAcceleration = (kind: VideoEncoderKind): HardwareAcceleration =>
+  !CHROMIUM.test(navigator.userAgent) ? "no-preference" : kind === "hardware" ? "prefer-hardware" : "prefer-software";
+
 /** The saved choice when this device can use it, else the first it can; null when it can use none. */
 export const effectiveRecordingEncoder = (saved: VideoEncoderKind, options: readonly RecordingEncoderOption[]) =>
   options.some(option => option.kind === saved) ? saved : options[0]?.kind ?? null;

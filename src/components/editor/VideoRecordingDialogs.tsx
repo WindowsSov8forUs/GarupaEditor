@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import recordCameraIcon from "../../assets/icons/record-camera.svg";
-import { probeVideoEncoders, type VideoEncoderKind } from "../../app/videoExport/videoEncoderChoice";
+import { encoderUsable, probeVideoEncoders, type VideoEncoderKind } from "../../app/videoExport/videoEncoderChoice";
 import { OriginalAuthoredDialog } from "../OriginalAuthoredDialog";
 import { OriginalChoiceDialog } from "../OriginalChoiceDialog";
 import { OriginalPrefabModel, type OriginalComponent, type OriginalNode, type OriginalPrefab } from "../originalPrefabModel";
@@ -137,7 +137,7 @@ export function VideoRecordingSettingsDialog({ open, onClose, fps, encoder, sett
     if (!open || encoder === undefined) return;
     let current = true;
     void Promise.all(RESOLUTIONS.map(item => probeVideoEncoders(item.width, item.height, fps)))
-      .then(all => { if (current) setEncodable(all.map(support => encoder !== null && support[encoder])); });
+      .then(all => { if (current) setEncodable(all.map(support => encoder !== null && encoderUsable(encoder, support))); });
     return () => { current = false; };
   }, [open, fps, encoder]);
   const confirm = () => {

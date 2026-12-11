@@ -108,8 +108,19 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /** The device's names behind a recording's encoder, for the log (videoEncoderChoice.ts readEncoderHardware). */
-  private class DeviceBridge {
+  /**
+   * The device's names behind a recording's encoder, for the log (videoEncoderChoice.ts readEncoderHardware), and the
+   * screen kept on while a recording runs (exportChartVideo.ts).
+   */
+  private inner class DeviceBridge {
+    @JavascriptInterface
+    fun keepScreenOn(on: Boolean) {
+      runOnUiThread {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+    }
+
     @JavascriptInterface
     fun videoEncoders(): String {
       val encoders = JSONArray()

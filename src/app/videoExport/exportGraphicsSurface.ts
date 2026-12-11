@@ -29,9 +29,16 @@ export class ExportGraphicsSurface implements SimulatorGraphicsSurface {
   private preparation: SimulatorPreparationPresentation | null = null;
   /** Set by the export platform: how a preparation frame is advanced, drawn and captured. */
   runPreparationFrame: ExportPreparationFrame | null = null;
+  /** Set when the system takes the drawing context (a driver reset, the app sent away on Android). */
+  private lost = false;
+  private readonly onContextLost = () => {
+    this.lost = true;
+    appLog("warn", "video-export.context-lost", {});
+  };
 
   private constructor(private readonly app: Application, readonly canvas: HTMLCanvasElement) {
     this.releaseFlashBlend = installPixiFlashBlend(app.renderer);
+    canvas.addEventListener("webglcontextlost", this.onContextLost);
     const width = canvas.width, height = canvas.height;
     this.surface = Object.freeze({ revision: 0, viewportWidth: width, viewportHeight: height,
       safeArea: Object.freeze({ x: 0, y: 0, width, height }), origin: "bottom-left" as const });
@@ -123,9 +130,14 @@ export class ExportGraphicsSurface implements SimulatorGraphicsSurface {
     }));
   }
 
-  render(): void { this.app.render(); }
+  /** Frames drawn after the context is lost would be black: the recording stops instead. */
+  render(): void {
+    if (this.lost) throw new UserFacingError("画面渲染被系统中断，录制已停止。");
+    this.app.render();
+  }
 
   dispose(): void {
+    this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.preparation?.stop();
     this.mountOwner = null;
     this.linearOutputOwner?.dispose();

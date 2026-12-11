@@ -171,6 +171,8 @@ export function createExportPlatform(input: {
       if (complete) { releasePreparation(); releasePreparation = null; }
       return complete;
     } catch (error) {
+      // Kept as the run's failure, so the export reports it (a lost drawing context) rather than the launch boundary.
+      clock.failure ??= error;
       releasePreparation?.(); releasePreparation = null;
       throw error;
     }
