@@ -2,14 +2,14 @@ name: Beta Release
 
 # A pull request merged into main is released as the next beta of the version the repository plans (package.json,
 # set by hand with `npm run set-version`): X.Y.Z-beta.N. While that is still the last release's version (the next
-# one not decided), nothing is released and the PR is told so; its notes go into the first beta after. The notes
+# one not decided), nothing is released (the run says so); its notes go into the first beta after. The notes
 # are the PR body's 更新日志 section (its title when it has none). A PR labelled `no-beta` (docs, CI) releases
 # nothing by itself.
 #
 # Merges close together are one batch: the later run cancels the earlier one, deletes the tag and draft it left
 # unpublished, and releases one beta with the notes of every PR merged since the last published release or beta.
-# When the batch plans a new version while the old one's betas still wait for their release, the PR is told which
-# beta Stable Release would promote.
+# When the batch plans a new version while the old one's betas still wait for their release, the run names the beta
+# Stable Release would take.
 on:
   pull_request:
     types: [closed]
@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: beta-release
@@ -98,8 +97,9 @@ jobs:
           planned="$(node -p "require('./package.json').version")"
           if [ -z "$(node scripts/release.mjs next-beta "$planned")" ]; then
             last="$(node scripts/release.mjs last-release)"
-            gh pr comment "$PR_NUMBER" --repo "$repo" --body "仓库里的版本号还是已发布的 $last，下一版还没定，这次合并没有发布测试版。决定下一版后在 dev 上运行 \`npm run set-version X.Y.Z\` 并合并进来，之后的测试版会带上这次的更新日志。"
-            echo "::notice::下一版还没定（仓库版本号 $planned，上一个正式版 $last），不发布测试版"
+            message="仓库里的版本号还是已发布的 $last，下一版还没定，这次合并（#$PR_NUMBER）没有发布测试版。决定下一版后在 dev 上运行 \`npm run set-version X.Y.Z\` 并合并进来，之后的测试版会带上这次的更新日志。"
+            echo "::notice::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -127,7 +127,9 @@ jobs:
             waiting="$(gh api --paginate "repos/$repo/releases" --jq '.[]' | node scripts/release.mjs pending \
               | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).filter(beta => beta.tag !== 'v$version' && !'$version'.startsWith(beta.version + '-')).map(beta => beta.version + ' 的测试版（最新 ' + beta.tag + '）').join('、')")"
             if [ -n "$waiting" ]; then
-              gh pr comment "$PR_NUMBER" --repo "$repo" --body "这次合并把计划的版本号改成了 ${version%%-*}，而 $waiting还没有发布正式版。要发布的话，运行 Actions 里的 Stable Release 并在 tag 里填上它（现在有多个版本在等待，留空会要求填写），或者在频道里说一声。不发也可以：发布 ${version%%-*} 时，这些测试版会作为过时版本一并删除。"
+              message="这次合并把计划的版本号改成了 ${version%%-*}，而 $waiting还没有发布正式版。要发布的话，运行 Stable Release 并在 tag 里填上它（现在有多个版本在等待，留空会要求填写）。不发也可以：发布 ${version%%-*} 时，这些测试版会作为过时版本一并删除。"
+              echo "::notice::$message"
+              echo "$message" >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 
