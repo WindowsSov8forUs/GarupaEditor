@@ -5069,7 +5069,7 @@ function ChartEditorController() {
   const minimapBeatToTime = useCallback((beat: number) => beatToSeconds(beat, bpmTimeline), [bpmTimeline]);
   const minimapRenderModel = useEditorRenderModel({
     bpmTimeline, totalBeats, beatToY: minimapBeatToTime, notes: interactiveNotes,
-    slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
+    effectiveSlideChains: slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
     laneToColumn, getNoteSpanLanes, LANE_WIDTH: 1, longLineOpacityScale,
     isSimultaneousLineEnabled: false,
   });
