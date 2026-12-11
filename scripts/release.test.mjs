@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  batch, compareVersions, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, plannedAfter, prNotes, releaseNotes,
+  batch, compareVersions, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
   wixVersion, wrapNotes,
 } from "./release.mjs";
 
@@ -22,15 +22,10 @@ test("betas are numbered after the planned version", () => {
   // Planned on: 0.5.0 starts its own numbers, 0.4.1's stay as they are.
   assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1-beta.2"], "0.5.0"), "0.5.0-beta.1");
   assert.equal(nextBeta(TAGS, "1.0.0-dev"), "1.0.0-beta.1");
-  // Not raised after the release (dev not merged yet): its next patch.
-  assert.equal(nextBeta(TAGS, "0.4.0"), "0.4.1-beta.1");
-  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.4.1"), "0.4.2-beta.1");
-});
-
-test("after a release dev plans its next patch, or keeps a later plan", () => {
-  assert.equal(plannedAfter("0.4.1", "0.4.1"), "0.4.2");
-  assert.equal(plannedAfter("0.4.1", "0.5.0"), "0.5.0");
-  assert.equal(plannedAfter("0.5.0", "0.4.1"), "0.5.1");
+  // The next version not decided yet (still the last release's): no beta.
+  assert.equal(nextBeta(TAGS, "0.4.0"), null);
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.4.1"), null);
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.5.0"), "0.5.0-beta.1");
 });
 
 const release = (tag, notes, extra = {}) => ({ tag_name: `v${tag}`, id: tag, draft: false,

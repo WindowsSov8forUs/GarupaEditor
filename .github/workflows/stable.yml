@@ -3,7 +3,8 @@ name: Stable Release
 # Run by hand (Actions → Stable Release → Run workflow, on main), or `gh workflow run "Stable Release"`: promotes a
 # published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the one
 # version whose betas wait for a release; with more than one waiting, the run lists them and asks for the tag. The notes are its betas' since the last release; once published,
-# the round's pre-releases (releases and tags) are deleted and dev plans the next version.
+# the round's pre-releases (releases and tags) are deleted. The next version is not planned here: until someone sets
+# it (`npm run set-version`), merges release no betas.
 on:
   workflow_dispatch:
     inputs:
@@ -136,32 +137,3 @@ jobs:
             gh api -X DELETE "repos/$repo/git/refs/tags/$tag" || echo "::warning::$tag 的 tag 没能删除"
             echo "Deleted $tag"
           done
-
-  # dev plans the next version (its next patch, unless dev already plans a later one): betas are numbered after it,
-  # and a local build (Android especially, whose version code comes from it) installs over the released app.
-  plan-next:
-    name: Plan next version on dev
-    needs: [tag, build]
-    if: ${{ !inputs.draft }}
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout dev
-        uses: actions/checkout@v4
-        with:
-          ref: dev
-
-      - name: Commit version
-        env:
-          VERSION: ${{ needs.tag.outputs.version }}
-        run: |
-          current="$(node -p "require('./package.json').version")"
-          next="$(node scripts/release.mjs planned-after "$VERSION" "$current")"
-          node scripts/release.mjs set "$next"
-          if git diff --quiet; then
-            echo "dev already plans $next"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore: 版本号升至 $next（$VERSION 已发布）"
-          git push origin HEAD:dev

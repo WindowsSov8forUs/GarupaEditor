@@ -1,8 +1,10 @@
 name: Beta Release
 
 # A pull request merged into main is released as the next beta of the version the repository plans (package.json,
-# raised with `npm run set-version`): X.Y.Z-beta.N. The notes are the PR body's 更新日志 section (its title when it
-# has none). A PR labelled `no-beta` (docs, CI) releases nothing by itself.
+# set by hand with `npm run set-version`): X.Y.Z-beta.N. While that is still the last release's version (the next
+# one not decided), nothing is released and the PR is told so; its notes go into the first beta after. The notes
+# are the PR body's 更新日志 section (its title when it has none). A PR labelled `no-beta` (docs, CI) releases
+# nothing by itself.
 #
 # Merges close together are one batch: the later run cancels the earlier one, deletes the tag and draft it left
 # unpublished, and releases one beta with the notes of every PR merged since the last published release or beta.
@@ -94,6 +96,12 @@ jobs:
             exit 0
           fi
           planned="$(node -p "require('./package.json').version")"
+          if [ -z "$(node scripts/release.mjs next-beta "$planned")" ]; then
+            last="$(node scripts/release.mjs last-release)"
+            gh pr comment "$PR_NUMBER" --repo "$repo" --body "仓库里的版本号还是已发布的 $last，下一版还没定，这次合并没有发布测试版。决定下一版后在 dev 上运行 \`npm run set-version X.Y.Z\` 并合并进来，之后的测试版会带上这次的更新日志。"
+            echo "::notice::下一版还没定（仓库版本号 $planned，上一个正式版 $last），不发布测试版"
+            exit 0
+          fi
 
           # Its own number: a tag another run pushed first makes the push fail, and the number is taken again.
           version=""

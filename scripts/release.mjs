@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Version and release-note helpers for the release workflows (.github/workflows). The repository's version is the
-// next one planned (`npm run set-version 0.5.0` to plan another); betas are numbered after it, and a release promotes
-// a beta. The workflows write the tag's version into the checked-out files before building; nothing is committed,
-// except the next planned version on dev after a release.
+// next one planned, set by hand (`npm run set-version 0.5.0`); betas are numbered after it (none while it is still
+// the last release's), and a release promotes a beta. The workflows write the tag's version into the checked-out
+// files before building; nothing is committed.
 //
 //   node scripts/release.mjs set <version>            write the version into package.json, package-lock.json,
 //                                                    src-tauri/Cargo.toml, src-tauri/Cargo.lock, tauri.conf.json
 //   node scripts/release.mjs wix <version>            write the MSI's numeric version into tauri.conf.json
-//   node scripts/release.mjs next-beta <planned>      the next X.Y.Z-beta.N from the repository's tags
+//   node scripts/release.mjs next-beta <planned>      the next X.Y.Z-beta.N from the repository's tags (empty
+//                                                    while <planned> is not past the last release)
 //   node scripts/release.mjs last-release             the newest release (no pre-release part) among the tags
-//   node scripts/release.mjs planned-after <v> <cur>  the version dev plans after releasing <v> (dev now at <cur>)
 //   node scripts/release.mjs pr-notes                 the PR body's 更新日志 section (env PR_BODY, PR_TITLE)
 //   node scripts/release.mjs batch                    a beta for the PRs merged since the last published one
 //                                                    (one PR per line on stdin: {number, title, body, labels})
@@ -65,25 +65,17 @@ export function lastRelease(versions) {
   return versions.filter(isRelease).sort(compareVersions).at(-1) ?? "0.0.0";
 }
 
-const nextPatch = version => { const [major, minor, patch] = requireVersion(version).core; return `${major}.${minor}.${patch + 1}`; };
-
 /**
  * The next beta of the planned version (the repository's, a pre-release part ignored), numbered after the betas it
- * already has. A planned version not past the last release (not raised after it) is taken as its next patch.
+ * already has; null while the planned version is not past the last release (the next one not decided yet).
  */
 export function nextBeta(versions, planned) {
-  const last = lastRelease(versions);
-  let target = coreOf(planned);
-  if (compareVersions(target, last) <= 0) target = nextPatch(last);
+  const target = coreOf(planned);
+  if (compareVersions(target, lastRelease(versions)) <= 0) return null;
   const numbers = versions.map(version => requireVersion(version))
     .filter(version => version.core.join(".") === target && version.pre[0] === "beta" && typeof version.pre[1] === "number")
     .map(version => version.pre[1]);
   return `${target}-beta.${Math.max(0, ...numbers) + 1}`;
-}
-
-/** The next version planned after releasing `version`: its next patch, unless the repository already plans later. */
-export function plannedAfter(version, current) {
-  return compareVersions(coreOf(current), version) > 0 ? coreOf(current) : nextPatch(version);
 }
 
 const published = releases => releases.filter(release => !release.draft && parseVersion(release.tag_name))
@@ -224,8 +216,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   switch (command) {
     case "set": setVersion(String(argument ?? "").replace(/^v/, "")); break;
     case "wix": setWixVersion(String(argument ?? "").replace(/^v/, "")); break;
-    case "next-beta": out(nextBeta(repositoryTags(), String(argument ?? "0.0.0").replace(/^v/, ""))); break;
-    case "planned-after": out(plannedAfter(String(argument).replace(/^v/, ""), String(process.argv[4] ?? "0.0.0").replace(/^v/, ""))); break;
+    case "next-beta": out(nextBeta(repositoryTags(), String(argument ?? "0.0.0").replace(/^v/, "")) ?? ""); break;
     case "last-release": out(lastRelease(repositoryTags())); break;
     case "pending": out(JSON.stringify(pendingBetas(readReleases()))); break;
     case "outdated": for (const { tag, id } of outdatedPrereleases(readReleases(), String(argument).replace(/^v/, ""))) out(`${tag} ${id}`); break;
@@ -233,7 +224,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     case "batch": out(JSON.stringify(batch(readReleases()))); break;
     case "release-notes": out(releaseNotes(String(argument ?? "").replace(/^v/, ""), readReleases())); break;
     default:
-      process.stderr.write("usage: release.mjs set|wix|next-beta|planned-after|last-release|pr-notes|batch|pending|release-notes|outdated …\n");
+      process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|batch|pending|release-notes|outdated …\n");
       process.exit(2);
   }
 }
