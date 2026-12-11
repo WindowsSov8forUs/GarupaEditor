@@ -1,0 +1,85 @@
+name: Beta Release
+
+# A pull request merged into main is released as the next beta (X.Y.Z-beta.N, scripts/release.mjs next-beta): the
+# last release's patch version bumped, or its minor or major one with the PR's `minor` or `major` label. The
+# release notes are the PR body's 更新日志 section (its title when it has none). A PR labelled `no-beta` (docs, CI)
+# releases nothing.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    name: Tag beta
+    if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'no-beta')
+    runs-on: ubuntu-24.04
+    # One tag at a time, so that two merges never take the same number (only this short job waits: a group keeps
+    # one pending run, so a longer queue would cancel merges).
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Choose version
+        id: version
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          bump=patch
+          case " $LABELS " in
+            *" major "*) bump=major ;;
+            *" minor "*) bump=minor ;;
+          esac
+          version="$(node scripts/release.mjs next-beta "$bump")"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Beta: v$version ($bump)"
+
+      - name: Release notes
+        id: notes
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          notes="$(node scripts/release.mjs pr-notes)"
+          {
+            echo "notes<<RELEASE_NOTES_EOF"
+            echo "<!-- release-notes -->"
+            echo "$notes"
+            echo "<!-- /release-notes -->"
+            echo
+            echo "来自 #$PR_NUMBER（${SHA:0:7}）"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Push tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          git tag "$TAG" "$SHA"
+          git push origin "refs/tags/$TAG"
+
+  build:
+    needs: tag
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      notes: ${{ needs.tag.outputs.notes }}
+      publish: true
+      latest: false
+    secrets: inherit
