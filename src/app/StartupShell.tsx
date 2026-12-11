@@ -28,8 +28,13 @@ export default function StartupShell() {
   const [indicatorManager, setIndicatorManager] = useState<ApplicationResourceManager | null>(null);
   const [manager, setManager] = useState<ApplicationResourceManager | null>(null);
   const [error, setError] = useState("");
-  /** The part whose readiness failed, when a part reported it: a session that cannot be restored offers a new project. */
-  const [failedPart, setFailedPart] = useState<StartupPart | null>(null);
+  /** The failure lies in a saved session that cannot be read: the start offers a new project besides 重试. */
+  const [offersNewProject, setOffersNewProject] = useState(false);
+  /**
+   * Attempts in this launch whose session restore failed for a reason not known to be its data. The first offers only
+   * 重试; from the second on a failure that persists must not keep the user out, so it offers a new project as well.
+   */
+  const sessionFailures = useRef({ count: 0, generation: -1 });
   const [attempt, setAttempt] = useState(0);
 
   const generation = useRef(0);
@@ -72,7 +77,7 @@ export default function StartupShell() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (entering.current && current === generation.current && prepared.current && parts.every(part => readyParts.current.has(part))) {
         endDownload();
-        entering.current = false; running.current = false; setPhase("ready");
+        entering.current = false; running.current = false; sessionFailures.current.count = 0; setPhase("ready");
       }
     }));
   }, [endDownload]);
@@ -85,10 +90,18 @@ export default function StartupShell() {
   }, [endDownload]);
   const readiness = useMemo<StartupReadiness>(() => {
     const current = generation.current;
-    return { report(part, ready, failure) {
+    return { report(part, ready, failure, offerNewProject) {
     if (current !== generation.current) return;
     // A readiness failure is text written for the user (StartupReadiness); its source logs the error.
-    if (failure) { setFailedPart(part); failed(new UserFacingError(failure)); return; }
+    if (failure) {
+      let newProject = offerNewProject === true, message = failure;
+      if (!newProject && part === "session") {
+        const failures = sessionFailures.current;
+        if (failures.generation !== current) { failures.generation = current; failures.count += 1; }
+        if (failures.count >= 2) { newProject = true; message = `${failure}\n仍然失败时可以创建新的工程（原工程将自动备份）。`; }
+      }
+      setOffersNewProject(newProject); failed(new UserFacingError(message)); return;
+    }
     const changed = readyParts.current.has(part) !== ready;
     if (ready) readyParts.current.add(part); else readyParts.current.delete(part);
     if (changed) appLog("info", "application.startup.part", { part, ready,
@@ -100,7 +113,7 @@ export default function StartupShell() {
     running.current = true;
     endDownload(); releaseDownload.current = downloadActivity.prepare();
     const current = ++generation.current;
-    setError(""); setFailedPart(null); setManager(null);
+    setError(""); setOffersNewProject(false); setManager(null);
     readyParts.current.clear(); prepared.current = false;
     setAttempt(value => value + 1);
     try {
@@ -130,6 +143,7 @@ export default function StartupShell() {
     } finally {
       startingNewProject.current = false;
     }
+    sessionFailures.current.count = 0;
     void prepare();
   }, [prepare]);
   const enter = useCallback(() => {
@@ -185,7 +199,7 @@ export default function StartupShell() {
     <DownloadOverlay />
     {phase === "loading" && error && <Suspense fallback={null}>
       <StartupResourceDialog error={error} onRetry={retry}
-        {...failedPart === "session" ? { title: "错误", onConfirm: () => void startNewProject() } : {}} />
+        {...offersNewProject ? { title: "错误", onConfirm: () => void startNewProject() } : {}} />
     </Suspense>}
   </>;
 }

@@ -160,12 +160,14 @@ export function validateOfficialMasterRelations(master: OfficialMaster): void {
  * Returns the server's master, or the cached one when this server's check is skipped because the client
  * version is obsolete for it. Each server is decided on its own.
  */
-export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, server: OfficialServer = "jp"): Promise<OfficialMasterSnapshot | undefined> {
+/** `background`: these requests are background transfers (progress only, never the download screen). */
+export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, server: OfficialServer = "jp",
+  options: { background?: boolean } = {}): Promise<OfficialMasterSnapshot | undefined> {
   // The version a stored master was last fetched with, when the store has moved past the bundled one since.
   let clientVersion = previous?.clientVersion && versionPattern.test(previous.clientVersion)
     && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
   const request = async <T>(args: Record<string, string>, stage: string): Promise<T> => {
-    try { return await invokeTauriCommand<T>("official_music_request", args); }
+    try { return await invokeTauriCommand<T>("official_music_request", options.background ? { ...args, background: true } : args); }
     // The command's reason written for the user, if it has one, is named; the failure itself stays the cause.
     catch (error) { throw wrappedFailure(`${server} ${stage}失败`, error, "official.master-request-failed"); }
   };

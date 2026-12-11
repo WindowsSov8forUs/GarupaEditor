@@ -13,7 +13,7 @@ import { OriginalRoundCaption } from "./OriginalSongDetailParts";
 import { NOTGARUPA_AUTHOR_REQUIRED } from "../services/bestdori/resourceFlows";
 import { OverlayDialogModal } from "./OverlayDialogModal";
 import { appLog } from "../logging/applicationLogger";
-import { userFacingReason } from "../services/userFacingError";
+import { describeFailure, userFacingReason } from "../services/userFacingError";
 
 // Tags are Bestdori's text tags only (its other types take game IDs).
 const TAG_TYPE = "text";
@@ -172,7 +172,7 @@ export function ExportJsonModal({
           appLog("error", "export.tag-search-failed", { error });
           setTagCandidates([]);
           setTagCandidatesError(reason ?? "标签搜索失败。");
-          setErrorDialog(reason === null ? "标签搜索失败。" : `标签搜索失败：${reason}`);
+          setErrorDialog(describeFailure("标签搜索失败", error, "dialog"));
         } finally {
           if (tagSearchSeqRef.current === currentSeq) {
             setIsTagCandidatesLoading(false);

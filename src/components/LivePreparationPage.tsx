@@ -185,8 +185,9 @@ export function LivePreparationPage({ metadata, mode, onModeChange, mvEnabled, h
     2: { active: live }, 52: { active: live }, 48: { active: !live },
     // 演示模式设置 in 排练 (its balloon while auto play is on); in 录制 the same button is 录制设定, its balloon the quality.
     18: { active: practice || recordMode }, 14: { active: false }, 83: { active: recordMode || auto },
-    // A recording is always auto play, without the MV.
-    26: { active: live }, 89: { active: live && hasMv },
+    // A recording is always auto play (no 自动演出 selector, 26); it has the MV when the MV switch (89) is on, as a
+    // live does.
+    26: { active: live }, 89: { active: (live || recordMode) && hasMv },
     24: { x: difficultyNode.position.x + difficulty.offsetX },
     // The switch's own grey-out cover while 录制 is on.
     [PRACTICE_SWITCH.cover]: { active: recordMode },
@@ -248,7 +249,7 @@ export function LivePreparationPage({ metadata, mode, onModeChange, mvEnabled, h
       <OriginalPrefabView model={model} root={RECORD_SWITCH.root} bindings={bindings} />
       <div ref={animationRoot} className="original-prefab-origin" inert={busy}>
         <OriginalPrefabView model={model} root={19} bindings={bindings} />
-        {live && hasMv && <div className="original-prefab-origin" style={{ left: mvMount.x, top: -mvMount.y }}>
+        {(live || recordMode) && hasMv && <div className="original-prefab-origin" style={{ left: mvMount.x, top: -mvMount.y }}>
           <OriginalPrefabView model={mvEnabled ? mv : mvOff} />
         </div>}
       </div>

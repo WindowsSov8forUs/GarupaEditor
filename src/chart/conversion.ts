@@ -31,7 +31,7 @@ export interface ChartFormatConversionOptions {
 const BEAT_ZERO_EPSILON = 1e-9;
 
 /** A chart JSON label ("item[3].connections[0].beat") as the item, and its node, counted from 1, for validation messages. */
-function describeJsonItem(label: string): string {
+export function describeJsonItem(label: string): string {
   const match = /^item\[(\d+)\](?:\.connections\[(\d+)\])?/.exec(label);
   if (match === null) return label;
   const node = match[2] === undefined ? "" : `滑条中的第 ${Number(match[2]) + 1} 个节点`;

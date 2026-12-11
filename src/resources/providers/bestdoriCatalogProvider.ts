@@ -1,5 +1,5 @@
 import { networkFailureKind, withCommonCause, type DownloadFailureKind } from "../../services/downloadError";
-import { userFacingReason } from "../../services/userFacingError";
+import { describeFailure, userFacingReason } from "../../services/userFacingError";
 import { appLog } from "../../logging/applicationLogger";
 import { detectUserMediaType } from "../userMediaFormat";
 import type {
@@ -563,8 +563,7 @@ function titleFor(
 
 /** A rejected resource's notice for users: `{what}：{reason}` when the error carries a reason written for users. */
 function failureNotice(what: string, error: unknown): string | undefined {
-  const reason = userFacingReason(error);
-  return reason === null ? undefined : `${what}：${reason}`;
+  return userFacingReason(error) === null ? undefined : describeFailure(what, error, "line");
 }
 
 function normalizeManifest(value: unknown): ResourceResult<readonly string[]> {

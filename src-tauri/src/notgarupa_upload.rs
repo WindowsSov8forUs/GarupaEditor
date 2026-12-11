@@ -63,6 +63,8 @@ pub async fn notgarupa_upload_level(
     auth_state: tauri::State<'_, crate::BestdoriAuthState>,
     params: NotGarupaUploadParams,
 ) -> Result<NotGarupaUploadResponse, CommandError> {
+    // Every file the page staged for this upload goes when the command returns, used or not.
+    let _uploads = crate::uploaded_files(&app, params.files.iter().map(|file| file.upload_token.as_deref()));
     let key = UPLOAD_KEY.filter(|key| !key.is_empty()).ok_or_else(|| CommandError::for_user(
         "this GarupaEditor build has no NotGarupa upload key".to_string(),
         "当前为非正式构建版本，不支持上传到 NotGarupa。",
@@ -149,14 +151,14 @@ pub async fn notgarupa_upload_level(
         .multipart(form)
         .send()
         .await
-        .map_err(crate::describe_request_error)?;
+        .map_err(crate::download::CommandError::request)?;
     let status = response.status().as_u16();
     let retry_after = response
         .headers()
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.trim().parse::<u64>().ok());
-    let bytes = response.bytes().await.map_err(crate::describe_request_error)?;
+    let bytes = response.bytes().await.map_err(crate::download::CommandError::request)?;
     Ok(NotGarupaUploadResponse {
         status,
         body: serde_json::from_slice(&bytes).ok(),

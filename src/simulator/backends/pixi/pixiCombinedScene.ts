@@ -1,5 +1,5 @@
 import { Container } from "pixi.js";
-import { PIXI_MV_LIVE_STAGE_LABEL } from "./pixiMvLiveBackend";
+import { PIXI_MV_LIVE_STAGE_LABEL } from "./pixiMovieScene";
 import { integrityFailure, ok, type SimulatorResult } from "../../engine/result";
 import type { PixiStartupDirectionScene } from "./pixiStartupDirectionScene";
 import type { StartupDirectionSceneState } from "../../scene/startupDirectionScene";

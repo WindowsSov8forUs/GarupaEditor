@@ -205,6 +205,20 @@ pub(crate) fn sent_bytes(app: &tauri::AppHandle, base64: Option<&str>, upload_to
     }
 }
 
+/// The files a command's request staged through the byte channel. Whatever the command did not take (it returned
+/// before reaching them: a check failed, the user is signed out) is removed when the guard goes, however it returns.
+pub(crate) struct UploadedFiles(Vec<PathBuf>);
+
+impl Drop for UploadedFiles {
+    fn drop(&mut self) {
+        for path in &self.0 { let _ = fs::remove_file(path); }
+    }
+}
+
+pub(crate) fn uploaded_files<'a>(app: &tauri::AppHandle, tokens: impl IntoIterator<Item = Option<&'a str>>) -> UploadedFiles {
+    UploadedFiles(tokens.into_iter().flatten().filter_map(|token| uploaded_file_path(app, token).ok()).collect())
+}
+
 /// Moves an uploaded file to `target` (replacing it): a rename where both are on one volume, else a copy.
 pub(crate) fn move_uploaded_file(app: &tauri::AppHandle, token: &str, target: &Path) -> Result<(), String> {
     let path = uploaded_file_path(app, token)?;
@@ -879,6 +893,7 @@ async fn bestdori_post_multipart_file(
     auth_state: tauri::State<'_, BestdoriAuthState>,
     params: BestdoriPostMultipartFileParams,
 ) -> Result<serde_json::Value, download::CommandError> {
+    let _uploads = uploaded_files(&app, params.files.iter().map(|file| file.upload_token.as_deref()));
     let (normalized_url, client, cookie_header) = build_scoped_request_context(
         &auth_state,
         &params.url,
@@ -1144,7 +1159,8 @@ fn save_editor_chart_cache_blocking(app: tauri::AppHandle, chart_json: String) -
 
 /// Moves the auto-saved chart (and the older session files it may come from) out of the session cache into
 /// `session-backups/<time>/`, so that a cache which cannot be restored no longer blocks the start: the next start
-/// finds nothing to restore and begins a new project. The settings cache stays. Returns the backup directory.
+/// finds nothing to restore and begins a new project. The project's media is kept with it (`project-media/` and
+/// `blobs/`, see `resource_manager::backup_workspace_media`). The settings cache stays. Returns the backup directory.
 #[tauri::command]
 async fn backup_editor_chart_cache(app: tauri::AppHandle) -> Result<String, String> {
     resource_manager::blocking(move || backup_editor_chart_cache_blocking(app)).await
@@ -1158,6 +1174,12 @@ fn backup_editor_chart_cache_blocking(app: tauri::AppHandle) -> Result<String, S
         .as_millis();
     let backup = resolve_app_storage_root(&app)?.join("session-backups").join(stamp.to_string());
     fs::create_dir_all(&backup).map_err(|error| format!("create session backup dir failed: {error}"))?;
+    // The chart's media goes first: once the chart has moved, a new project begins and its media would be collected.
+    // If it cannot be kept, nothing moves and the start reports that the backup failed.
+    if let Err(error) = resource_manager::backup_workspace_media(&app, &backup) {
+        let _ = fs::remove_dir_all(&backup);
+        return Err(error);
+    }
     for name in [
         CHART_CACHE_FILE_NAME,
         CHART_CACHE_BACKUP_FILE_NAME,

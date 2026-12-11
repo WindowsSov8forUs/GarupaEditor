@@ -133,6 +133,18 @@ function normalizeOptionalText(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/**
+ * The cached chart's own data cannot be read: no retry gets past it, so the start offers a new project instead. Only
+ * failures known to be the data are wrapped; anything else is offered a retry.
+ */
+class SessionDataError extends Error {
+  constructor(readonly reason: unknown) { super("session cache data unreadable"); }
+}
+
+function readSessionData<T>(read: () => T): T {
+  try { return read(); } catch (error) { throw new SessionDataError(error); }
+}
+
 export function useEditorSessionCache(params: any) {
   const {
     project, restoreProject, playSessionActive,
@@ -199,8 +211,9 @@ export function useEditorSessionCache(params: any) {
   const resourceManager = useApplicationResourceManager();
 
   const [didRestoreAttemptFinish, setDidRestoreAttemptFinish] = useState(false);
-  const [startupRestoreError, setStartupRestoreError] = useState<string | null>(null);
-  useStartupReadiness("session", didRestoreAttemptFinish, startupRestoreError);
+  const [startupRestoreError, setStartupRestoreError] = useState<{ message: string; newProject: boolean } | null>(null);
+  useStartupReadiness("session", didRestoreAttemptFinish, startupRestoreError?.message ?? null,
+    startupRestoreError?.newProject ?? false);
   const latestProjectRef = useRef(project);
   latestProjectRef.current = project;
   const blockedRestoreProjectIdRef = useRef<string | null>(null);
@@ -351,17 +364,20 @@ export function useEditorSessionCache(params: any) {
         }
 
         if (loadedChart && typeof loadedChart.chartJson === "string") {
-          const parsedUnknown = JSON.parse(loadedChart.chartJson) as unknown;
+          const parsedUnknown = readSessionData(() => JSON.parse(loadedChart.chartJson) as unknown);
           if (!isRecord(parsedUnknown)) {
-            throw new Error("chart cache JSON root must be an object");
+            throw new SessionDataError(new Error("chart cache JSON root must be an object"));
           }
           if (parsedUnknown.format === PROJECT_FORMAT) {
-            const restored = await readChartProject(loadedChart.chartJson);
+            // Its checks (UserFacingError) and its JSON are the data; anything else (hashing) is not known to be.
+            const restored = await readChartProject(loadedChart.chartJson).catch((cause: unknown) => {
+              throw cause instanceof UserFacingError || cause instanceof SyntaxError ? new SessionDataError(cause) : cause;
+            });
             if (cancelled) return;
             restoreProject(restored);
             restoredChart = true;
           } else {
-            if (parsedUnknown.schemaVersion !== 1) throw new UserFacingError("不支持的旧谱面缓存版本");
+            if (parsedUnknown.schemaVersion !== 1) throw new SessionDataError(new UserFacingError("不支持的旧谱面缓存版本"));
           const snapshot = parsedUnknown as Partial<ChartSnapshotV1>;
           const nextSettings = normalizeSettings(
             isRecord(snapshot.settings) ? (snapshot.settings as Partial<ChartSettings>) : {},
@@ -456,7 +472,7 @@ export function useEditorSessionCache(params: any) {
           });
           const sortedNormalizedBpmEvents = sortBpmEvents(normalizedBpmEvents);
           if (isLastBeatOrderedBpmNegative(nextMetadata.bpm, sortedNormalizedBpmEvents)) {
-            throw new UserFacingError("缓存中的谱面末尾 BPM 为负数");
+            throw new SessionDataError(new UserFacingError("缓存中的谱面末尾 BPM 为负数"));
           }
 
           const rawSvEvents = Array.isArray(snapshot.svEvents) ? snapshot.svEvents : [];
@@ -592,14 +608,19 @@ export function useEditorSessionCache(params: any) {
         }
         if (settingsNotice !== null) showDialog(settingsNotice);
       } catch (error) {
-        const reason = userFacingReason(error);
-        if (reason === null) appLog("error", "session.restore-failed", { error });
+        // Only unreadable data is worth giving the cache up for; the cache file failing to load, its media failing,
+        // or a cause not known to be the data may pass on a retry, so those offer only 重试.
+        const unreadable = error instanceof SessionDataError;
+        const cause = unreadable ? error.reason : error;
+        const reason = userFacingReason(cause);
+        if (reason === null) appLog("error", "session.restore-failed", { error: cause, unreadable });
         blockedRestoreProjectIdRef.current = project.projectId;
-        // The start offers 确定 for this question (StartupShell): the cache moves into a backup and a new project begins.
-        if (!cancelled) setStartupRestoreError(reason === null
-          ? "无法恢复上次的编辑内容，是否创建新的工程？（原工程将自动备份）"
-          : `无法恢复上次的编辑内容：${reason.replace(/。$/, "")}\n是否创建新的工程？（原工程将自动备份）`);
-        showDialog(`会话缓存恢复失败${reason === null ? "" : `：\n${reason}`}。原缓存已保留，打开或导入项目后恢复自动保存。`, "error");
+        const detail = reason === null ? "" : `：${reason.replace(/。$/, "")}\n`;
+        // With newProject the start offers 确定 as well (StartupShell): the cache moves into a backup and a new project begins.
+        if (!cancelled) setStartupRestoreError(unreadable
+          ? { message: `无法恢复上次的编辑内容${detail || "，"}是否创建新的工程？（原工程将自动备份）`, newProject: true }
+          : { message: reason === null ? "暂时无法恢复上次的编辑内容，请重试。" : `无法恢复上次的编辑内容${detail}请重试。`,
+            newProject: false });
       } finally {
         if (!cancelled) {
           await applyBestdoriSkinSelection(initialSkinSelection);

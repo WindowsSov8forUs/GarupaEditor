@@ -19,7 +19,7 @@ export function downloadFailureKind(value: unknown): DownloadFailureKind | null 
 }
 
 /** The kinds that mean the network or the server could not be reached, as opposed to a bad answer or broken data. */
-export function isUnreachableKind(kind: DownloadFailureKind | null | undefined): boolean {
+function isUnreachableKind(kind: DownloadFailureKind | null | undefined): boolean {
   return kind === "timeout" || kind === "connection" || kind === "request";
 }
 
@@ -49,7 +49,7 @@ export function isNetworkUnreachable(error: unknown): boolean {
 /**
  * `error`, naming `cause` as what it came from: a wrapper that rewords a failure keeps what kind of failure it was.
  */
-export function withCause<E extends Error>(error: E, cause: unknown): E {
+function withCause<E extends Error>(error: E, cause: unknown): E {
   return Object.assign(error, { cause });
 }
 

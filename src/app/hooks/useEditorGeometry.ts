@@ -75,7 +75,6 @@ export function useEditorGeometry(params: any) {
     setMultiSelectedNotes,
     setToolLane,
     setUseToolLaneOverride,
-    NOTE_SPECS,
     setSelectionDrag,
     selectionMoveRef,
     suppressNextBoardClickRef,
@@ -685,7 +684,6 @@ export function useEditorGeometry(params: any) {
     [
       selectedNoteIdSet,
       LANE_WIDTH,
-      NOTE_SPECS,
       beatToY,
       boardWidth,
       bpmEvents,

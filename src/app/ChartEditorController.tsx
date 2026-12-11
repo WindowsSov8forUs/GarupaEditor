@@ -916,10 +916,6 @@ function ChartEditorController() {
   const [skinSelection, setSkinSelection] = useState<SkinSelection>(() => normalizeSkinSelection(DEFAULT_SKIN_SELECTION));
   // The saved selection while startup could not load it and shows the builtin default instead; settings keep it.
   const [unloadedSavedSkinSelection, setUnloadedSavedSkinSelection] = useState<SkinSelection | null>(null);
-  // Only set (useEditorIoAndShortcuts); the old skin window that showed it was removed.
-  const [, setPendingSkinSelection] = useState<SkinSelection>(() =>
-    normalizeSkinSelection(DEFAULT_SKIN_SELECTION),
-  );
   const [bestdoriSkinCatalogOptions, setBestdoriSkinCatalogOptions] = useState<BestdoriSkinCatalogOptions | null>(null);
   const [skinAssets, setSkinAssets] = useState<SkinAssets | null>(null);
   const [appliedSkinResources, setAppliedSkinResources] = useState<AppliedSkinResources | null>(null);
@@ -2558,7 +2554,6 @@ function ChartEditorController() {
     normalizeSvEvent,
     isLastBeatOrderedBpmNegative,
     parseSkinSelectionFromDocument,
-    setPendingSkinSelection,
     applyBestdoriSkinSelectionRef,
     setAudioDurationSec,
     setAudioFileName,
@@ -2583,7 +2578,6 @@ function ChartEditorController() {
     NOTE_TYPES,
     setTool,
     setIsToolArmed,
-    NOTE_SPECS,
     undoLastOperation,
     redoLastOperation,
     copyCurrentSelectionByShortcut,
@@ -2828,7 +2822,6 @@ function ChartEditorController() {
     setMultiSelectedNotes,
     setToolLane,
     setUseToolLaneOverride,
-    NOTE_SPECS,
     setSelectionDrag,
     selectionMoveRef,
     suppressNextBoardClickRef,
@@ -4443,7 +4436,7 @@ function ChartEditorController() {
   const requestExGarupaRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
+        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，将未对齐轨道的音符对齐到最近的轨道（对齐后可能与其他音符重叠，完全重合的音符会合并为一个），并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4474,14 +4467,14 @@ function ChartEditorController() {
     }
 
     if (turningOffExGarupa) {
-      const chartUsesExGarupa = isChartUsingExGarupa(nextChartState);
+      const chartUsesExGarupa = isChartUsingExGarupa(nextChartState, { habahiro: isHabahiroEnabled });
       if (chartUsesExGarupa) {
         const confirmed = await requestExGarupaRegressionConfirm();
         if (!confirmed) {
           return false;
         }
       }
-      nextChartState = regressChartWithoutExGarupa(nextChartState);
+      nextChartState = regressChartWithoutExGarupa(nextChartState, { habahiro: isHabahiroEnabled });
       shouldApplyRegressedChart = true;
     }
 
@@ -4512,6 +4505,7 @@ function ChartEditorController() {
   }, [
     canUseSpRhythmMode,
     isExGarupaEnabled,
+    isHabahiroEnabled,
     clearSelection,
     discardUndoHistory,
     normalizeEditorOptionSettings,
@@ -5069,7 +5063,7 @@ function ChartEditorController() {
   const minimapBeatToTime = useCallback((beat: number) => beatToSeconds(beat, bpmTimeline), [bpmTimeline]);
   const minimapRenderModel = useEditorRenderModel({
     bpmTimeline, totalBeats, beatToY: minimapBeatToTime, notes: interactiveNotes,
-    slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
+    effectiveSlideChains: slideChains, noteById, getRenderedNotePlacement, getSlideAnchorLane,
     laneToColumn, getNoteSpanLanes, LANE_WIDTH: 1, longLineOpacityScale,
     isSimultaneousLineEnabled: false,
   });
@@ -5854,13 +5848,13 @@ function ChartEditorController() {
   ]);
 
   const openSimulatorWindow = useCallback(async (mode: SimulatorModeSelection = SIMULATOR_PRE_ADAPTATION_DEFAULTS,
-    onExit?: (exit: SimulatorWindowExit) => void) => {
+    onExit: (exit: SimulatorWindowExit) => void) => {
     appLog("info", "editor.window.request", { kind: "openSimulatorWindow", sessionMode: mode.sessionMode, inputMode: mode.inputMode });
     let exited = false;
     const exit = (value: SimulatorWindowExit) => {
       if (exited) return;
       exited = true;
-      onExit?.(value);
+      onExit(value);
     };
     const invalidChart = chartProjectionError(project);
     if (invalidChart !== null) {

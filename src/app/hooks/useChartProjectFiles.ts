@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntimeEnvironment } from "../../services/bestdori/transport";
 import { isMobileRuntime, saveStagedFileToDevice } from "../mobileRuntime";
 import { startOperation } from "../../logging/applicationLogger";
-import { UserFacingError, userFacingReason } from "../../services/userFacingError";
+import { UserFacingError, describeFailure } from "../../services/userFacingError";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { captureChartProject } from "../../project/projectResources";
 import type { ChartProject, ChartProjectDraft } from "../../project/chartProject";
@@ -24,8 +24,7 @@ export function useChartProjectFiles(manager: ApplicationResourceManager, draft:
     try { await action(); finish(); }
     catch (error) {
       finish(error);
-      const what = `工程${kind === "open" ? "打开" : "保存"}失败`, reason = userFacingReason(error);
-      showDialog(reason === null ? `${what}。` : `${what}：\n${reason}`, "error");
+      showDialog(describeFailure(`工程${kind === "open" ? "打开" : "保存"}失败`, error, "dialog"), "error");
     }
     finally { busyRef.current = false; setBusy(false); }
   };

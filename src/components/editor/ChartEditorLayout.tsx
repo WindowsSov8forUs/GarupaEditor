@@ -17,7 +17,8 @@ import { EditorOptionsButton } from "./EditorOptionsButton";
 import { EditorOptionsDrawer } from "./EditorOptionsDrawer";
 import { recordingQualityName, useVideoRecording, VideoRecordingSettingsDialog, type VideoRecordingSettings } from "./VideoRecordingDialogs";
 import { useRecordingEncoders } from "../useRecordingEncoders";
-import { effectiveRecordingEncoder } from "../../app/videoExport/videoEncoderChoice";
+import { effectiveRecordingEncoder, listRecordingEncoders } from "../../app/videoExport/videoEncoderChoice";
+import { failureText } from "../../services/userFacingError";
 import { EditorControlColumn, EditorHistoryTools, EditorMirrorTools, EditorPlaybackClock, EditorSquareTool } from "./EditorControlColumn";
 import { EditorNotePropertiesDialog } from "./EditorNotePropertiesDialog";
 import { editorLeftGridSpan, SidebarActionButton } from "./SidebarPanel";
@@ -574,14 +575,30 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     void openSimulatorWindow(pending.mode, endLive).finally(pending.done);
   }, [launchRevision]);
   // The chart loaded for play is current in the render that records; the sample comes back afterwards, as after a live.
-  const recordLive = () => recording.record(recordingSettings.resolution, recordingEncoder ?? null, vm.exportChartVideoToFile)
-    .finally(() => setPreviewStopped(false));
+  // Before the device has answered which encoders it has (asked once, at the page's first render), the answer is
+  // waited for rather than taken as none. One at a time, also while it is awaited: a second 录制开始 then does
+  // nothing (it would otherwise bring the sample back during the recording).
+  const recordStarting = useRef(false);
+  const recordLive = async () => {
+    if (recordStarting.current) return;
+    recordStarting.current = true;
+    try {
+      const encoder = recordingEncoder !== undefined ? recordingEncoder
+        : effectiveRecordingEncoder(appOptionSettings.simulatorSettings.recordingEncoder, await listRecordingEncoders());
+      await recording.record(recordingSettings.resolution, encoder, vm.exportChartVideoToFile);
+    } catch (error) {
+      vm.showDialog(failureText("视频录制失败", error, "video-export.failed"), "error");
+    } finally {
+      recordStarting.current = false;
+      setPreviewStopped(false);
+    }
+  };
   const startLive = async (mode: SimulatorModeSelection) => {
     const selection = playSelection;
     const key = selection === null ? null : `${selection.source}:${selection.id}:${selection.officialDifficulty ?? ""}`;
     const record = recordMode;
-    // A recording leaves the MV out, so it needs no MV download.
-    const withMv = selection !== null && !record && mode.sessionMode === "live" && playbackMvMode && selection.hasMv;
+    // A recording is a live's session (whatever the 排练 switch says) and has the MV as a live does.
+    const withMv = selection !== null && (record || mode.sessionMode === "live") && playbackMvMode && selection.hasMv;
     const needsMv = withMv && !(loadedPlay.current?.key === key && loadedPlay.current.withMv);
     // liveStart asks before downloading a missing selected MV; cancel stays on this page.
     if (needsMv && !await new Promise<boolean>(answer => setMvDownloadAnswer(() => answer))) return;

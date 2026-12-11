@@ -1,4 +1,5 @@
 import { encodeBase64 } from "../base64";
+import { originalLoading } from "../components/originalLoadingState";
 import { sentBytes } from "../nativeByteChannel";
 import { loggedInvoke as invoke } from "../logging/applicationLogger";
 import { UserFacingError } from "../services/userFacingError";
@@ -146,9 +147,15 @@ export async function saveFileToDevice(fileName: string, mimeType: string, bytes
   const bridge = (window as unknown as { GarupaFiles?: { save(id: string, path: string, name: string, mime: string): void } })
     .GarupaFiles;
   if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("移动端仅支持在安卓应用中保存文件。");
-  const sent = await sentBytes(bytes, encodeBase64);
-  const prepared = await shareFile({ fileName, mimeType, ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : { base64Data: sent.base64 }) });
-  return saveStagedFileToDevice(prepared.path, fileName, mimeType);
+  // Writing a large project file to the share cache takes a moment too.
+  const indicator = originalLoading.hold("transmitting", {}, { blockInput: true });
+  try {
+    const sent = await sentBytes(bytes, encodeBase64);
+    const prepared = await shareFile({ fileName, mimeType, ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : { base64Data: sent.base64 }) });
+    return await saveStagedFileToDevice(prepared.path, fileName, mimeType);
+  } finally {
+    indicator.release();
+  }
 }
 
 /** saveFileToDevice for a file the application has already written to its share cache at `path`. */
@@ -157,11 +164,14 @@ export function saveStagedFileToDevice(path: string, fileName: string, mimeType:
     .GarupaFiles;
   if (!bridge || typeof bridge.save !== "function") throw new UserFacingError("移动端仅支持在安卓应用中保存文件。");
   const id = crypto.randomUUID();
-  return new Promise((resolve, reject) => {
+  // The transmitting indicator (input blocked) until the activity reports: the system "save as" covers it while it is
+  // open; after it, the copy into the chosen document (a recording or a project with its MV: hundreds of MB) runs.
+  const indicator = originalLoading.hold("transmitting", {}, { blockInput: true });
+  return new Promise<string | null>((resolve, reject) => {
     pendingSaves.set(id, { resolve, reject });
     try { bridge.save(id, path, fileName, mimeType); }
     catch (error) { pendingSaves.delete(id); reject(error); }
-  });
+  }).finally(() => indicator.release());
 }
 type SaveResult = { saved: true; name: string } | { saved: false; error?: string };
 const pendingSaves = new Map<string, { resolve(name: string | null): void; reject(error: Error): void }>();

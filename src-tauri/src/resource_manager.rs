@@ -569,7 +569,8 @@ pub fn resource_shutdown(
     remove_directory_contents(&root.join("snapshots"))?;
     remove_directory_contents(&root.join("transactions"))?;
     drop(runtime);
-    collect_garbage_paths(&root, &workspace)
+    collect_garbage_after(&root, &workspace, "close");
+    Ok(())
 }
 
 #[tauri::command]
@@ -791,6 +792,7 @@ fn install_network_package(
 #[tauri::command]
 pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput, upload_token: Option<String>) -> Result<StoredResourceRecordDto, String> {
     blocking(move || {
+        let _uploads = crate::uploaded_files(&app, [upload_token.as_deref()]);
         if file.logical_path != "display.png" || file.media_type != "image/png" {
             return Err("display image must be a decoded PNG".to_string());
         }
@@ -989,6 +991,9 @@ fn resource_commit_workspace_media_import_blocking(
     if integrity.byte_length == 0 {
         return Err("workspace media transaction is empty".to_string());
     }
+    let root = resource_root(&app)?;
+    // Compared now, outside the lock, for the same reason (see StagedWorkspaceMedia::existing_matched).
+    let existing_matched = blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity);
     // Held from here to the end: the commit reads and rewrites the workspace index, which reconciliation also
     // rewrites.
     let _runtime = state
@@ -1006,13 +1011,12 @@ fn resource_commit_workspace_media_import_blocking(
         &pending.file_name,
         provenance,
     )?;
-    let root = resource_root(&app)?;
     let workspace = workspace_media_root(&app)?;
     let record = commit_workspace_resource(
         &root,
         &workspace,
         descriptor,
-        StagedWorkspaceMedia { path: pending.path.clone(), media_type: pending.media_type, integrity },
+        StagedWorkspaceMedia { path: pending.path.clone(), media_type: pending.media_type, integrity, existing_matched },
         &transaction_id,
     )?;
     if let Some(directory) = pending.path.parent() {
@@ -1054,33 +1058,53 @@ fn detect_media_type(path: &Path) -> Result<Option<&'static str>, String> {
     else { None })
 }
 
-/// The payload ranges of the child boxes named `kind` within one range of an ISO BMFF file.
-fn mp4_boxes(file: &mut fs::File, start: u64, end: u64, kind: &[u8; 4]) -> Result<Vec<(u64, u64)>, String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let fail = |error: std::io::Error| format!("read media file failed: {error}");
-    let mut found = Vec::new();
+/// One box header read by `mp4_box_headers`: its name, where its payload starts and where it ends, its size, and
+/// whether the header gave that size in 64 bits.
+struct Mp4Box {
+    kind: [u8; 4],
+    payload_start: u64,
+    end: u64,
+    size: u64,
+    large: bool,
+}
+
+/// The boxes that follow one another from `start` up to `end` of an ISO BMFF file, read by their headers only. The
+/// walk stops at a header that does not fit (cut short, smaller than itself, or reaching past `end`) and at a box
+/// `accept` refuses; `complete` is whether it reached `end` exactly without stopping. A size of 0 runs to `end`.
+fn mp4_box_headers<F: std::io::Read + std::io::Seek>(file: &mut F, start: u64, end: u64,
+    accept: impl Fn(&Mp4Box) -> bool) -> std::io::Result<(Vec<Mp4Box>, bool)> {
+    use std::io::SeekFrom;
+    let mut boxes = Vec::new();
     let mut offset = start;
     while offset + 8 <= end {
         let mut header = [0u8; 16];
-        file.seek(SeekFrom::Start(offset)).map_err(fail)?;
-        file.read_exact(&mut header[..8]).map_err(fail)?;
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(&mut header[..8])?;
         let mut size = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
-        let mut header_length = 8;
+        let (mut header_length, mut large) = (8, false);
         if size == 1 {
-            if offset + 16 > end { break; }
-            file.read_exact(&mut header[8..]).map_err(fail)?;
-            let large = u64::from_be_bytes(header[8..].try_into().unwrap());
-            if large > end - offset { break; }
-            size = large;
-            header_length = 16;
+            if offset + 16 > end { return Ok((boxes, false)); }
+            file.read_exact(&mut header[8..])?;
+            size = u64::from_be_bytes(header[8..].try_into().unwrap());
+            (header_length, large) = (16, true);
         } else if size == 0 {
             size = end - offset;
         }
-        if size < header_length || offset + size > end { break; }
-        if &header[4..8] == kind { found.push((offset + header_length, offset + size)); }
+        if size < header_length || size > end - offset { return Ok((boxes, false)); }
+        let found = Mp4Box { kind: header[4..8].try_into().unwrap(), payload_start: offset + header_length,
+            end: offset + size, size, large };
+        if !accept(&found) { return Ok((boxes, false)); }
+        boxes.push(found);
         offset += size;
     }
-    Ok(found)
+    Ok((boxes, offset == end))
+}
+
+/// The payload ranges of the child boxes named `kind` within one range of an ISO BMFF file.
+fn mp4_boxes(file: &mut fs::File, start: u64, end: u64, kind: &[u8; 4]) -> Result<Vec<(u64, u64)>, String> {
+    let (boxes, _) = mp4_box_headers(file, start, end, |_| true)
+        .map_err(|error| format!("read media file failed: {error}"))?;
+    Ok(boxes.into_iter().filter(|found| &found.kind == kind).map(|found| (found.payload_start, found.end)).collect())
 }
 
 fn mp4_is_audio_only(file: &mut fs::File, length: u64) -> Result<bool, String> {
@@ -1136,11 +1160,13 @@ pub async fn resource_import_staged_workspace_media(app: tauri::AppHandle, input
                 return Err(format!("Media validation failed: purpose={purpose}, detected={}, bytes={}.",
                     media_type.unwrap_or("unknown"), staged.integrity.byte_length));
             };
+            let existing_matched = blob_matches(&root.join("blobs").join(&staged.integrity.sha256), &staged.integrity);
             let _runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
             let resource_id = format!("workspace/current/chart-media/{purpose}/{}", staged.integrity.sha256.to_ascii_lowercase());
             let descriptor = workspace_media_descriptor(&resource_id, &purpose, &file_name, provenance)?;
             let record = commit_workspace_resource(&root, &workspace_media_root(&app)?, descriptor,
-                StagedWorkspaceMedia { path: staged.path, media_type: media_type.to_string(), integrity: staged.integrity },
+                StagedWorkspaceMedia { path: staged.path, media_type: media_type.to_string(), integrity: staged.integrity,
+                    existing_matched },
                 &next_identity(state.inner(), "workspace-staged"))?;
             state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
             Ok(record.dto())
@@ -1411,7 +1437,7 @@ pub fn resource_finalize_legacy_media_migration(
         &manifest,
         &next_identity(state.inner(), "legacy-media-recovery"),
     )?;
-    collect_garbage_paths(&root, &workspace)?;
+    collect_garbage_after(&root, &workspace, "legacy-media-recovery");
     Ok(status)
 }
 
@@ -1535,24 +1561,72 @@ fn resource_read_snapshot_file_blocking(
     logical_path: String,
     state: tauri::State<'_, ApplicationResourceState>,
 ) -> Result<tauri::ipc::Response, String> {
-    let snapshot_id = normalize_snapshot_id(&snapshot_id)?;
-    let snapshot = {
-        let runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
-        if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
-            return Err("resource snapshot is not open".to_string());
-        }
-        Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or("resource snapshot is unavailable")?)
-    };
-    let root = resource_root(&app)?;
-    let slot = normalize_slot(&slot)?;
-    let logical_path = normalize_logical_path(&logical_path)?;
-    let file = snapshot
-        .files_by_slot
-        .get(&slot)
-        .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
-        .ok_or_else(|| "resource snapshot file is unavailable".to_string())?;
-    let bytes = read_resource_blob(&root, file)?;
+    let file = snapshot_file_record(state.inner(), &snapshot_id, &slot, &logical_path)
+        .map_err(SnapshotFileError::into_message)?;
+    let bytes = read_resource_blob(&resource_root(&app)?, &file)?;
     Ok(binary_response(bytes))
+}
+
+/// Why a file of a snapshot cannot be read: the text a command returns, and the status the snapshot scheme answers.
+enum SnapshotFileError {
+    BadName(String),
+    NotOpen,
+    Unavailable,
+    NoFile,
+    Failed(String),
+}
+
+impl SnapshotFileError {
+    fn into_message(self) -> String {
+        match self {
+            Self::BadName(message) | Self::Failed(message) => message,
+            Self::NotOpen => "resource snapshot is not open".to_string(),
+            Self::Unavailable => "resource snapshot is unavailable".to_string(),
+            Self::NoFile => "resource snapshot file is unavailable".to_string(),
+        }
+    }
+
+    fn into_status(self) -> (u16, String) {
+        let status = match self {
+            Self::BadName(_) => 400,
+            Self::NotOpen | Self::Unavailable => 403,
+            Self::NoFile => 404,
+            Self::Failed(_) => 500,
+        };
+        (status, self.into_message())
+    }
+}
+
+/// The record of one file of a snapshot: only a snapshot some consumer holds open is read, and only the files it
+/// froze. The names are checked before the lock is taken.
+fn snapshot_file_record(state: &ApplicationResourceState, snapshot_id: &str, slot: &str, logical_path: &str)
+    -> Result<StoredResourceFile, SnapshotFileError> {
+    let snapshot_id = normalize_snapshot_id(snapshot_id).map_err(SnapshotFileError::BadName)?;
+    let slot = normalize_slot(slot).map_err(SnapshotFileError::BadName)?;
+    let logical_path = normalize_logical_path(logical_path).map_err(SnapshotFileError::BadName)?;
+    let snapshot = {
+        let runtime = state.runtime.lock()
+            .map_err(|error| SnapshotFileError::Failed(format!("lock resource state failed: {error}")))?;
+        if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
+            return Err(SnapshotFileError::NotOpen);
+        }
+        Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or(SnapshotFileError::Unavailable)?)
+    };
+    snapshot.files_by_slot.get(&slot)
+        .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
+        .cloned()
+        .ok_or(SnapshotFileError::NoFile)
+}
+
+/// A snapshot file's blob, opened, with its length: a blob whose length is not its record's is refused.
+fn open_snapshot_blob(root: &Path, file: &StoredResourceFile) -> Result<(fs::File, u64), SnapshotFileError> {
+    let failed = |error: std::io::Error| SnapshotFileError::Failed(format!("read resource blob failed: {error}"));
+    let blob = fs::File::open(root.join("blobs").join(&file.blob)).map_err(failed)?;
+    let total = blob.metadata().map_err(failed)?.len();
+    if total != file.integrity.byte_length {
+        return Err(SnapshotFileError::Failed("resource blob length differs from its record".to_string()));
+    }
+    Ok((blob, total))
 }
 
 /// The URI scheme that serves the files of open snapshots: `<scheme>://localhost/<file>` (on Windows and Android
@@ -1562,8 +1636,6 @@ fn resource_read_snapshot_file_blocking(
 pub const SNAPSHOT_FILE_SCHEME: &str = "garupa-snapshot";
 /// The most bytes one response carries: a response body is held whole in memory, twice on Android.
 const SNAPSHOT_FILE_PIECE_LIMIT: u64 = 16 * 1024 * 1024;
-/// The length of an answer to a Range header that names no end, as media elements send.
-const SNAPSHOT_FILE_OPEN_RANGE_LENGTH: u64 = 2 * 1024 * 1024;
 
 pub fn snapshot_file_protocol(
     context: tauri::UriSchemeContext<'_, tauri::Wry>,
@@ -1579,8 +1651,6 @@ pub fn snapshot_file_protocol(
         // Every answer may be read by the page: its own origin differs from this scheme's.
         let mut response = tauri::http::Response::builder().status(status)
             .header("Access-Control-Allow-Origin", "*")
-            // Without this a page of another origin cannot read which part of the file an answer holds.
-            .header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
             .header("Cache-Control", "no-store");
         for (name, value) in headers { response = response.header(name, value); }
         responder.respond(response.body(body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
@@ -1589,17 +1659,9 @@ pub fn snapshot_file_protocol(
 
 type SnapshotFilePiece = (u16, Vec<(&'static str, String)>, Vec<u8>);
 
-/// The requested part of one file of an open snapshot. The part is `offset` and `length` in the query (answered
-/// 200), or a single Range header (answered 206), or the whole file when it fits one response.
+/// The requested part of one file of an open snapshot: `offset` and `length` in the query, or the whole file when
+/// it fits one response (the page reads in pieces this way; nothing sends a Range header).
 fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> Result<SnapshotFilePiece, (u16, String)> {
-    // A page asks first whether it may send a Range header from its own origin.
-    if request.method() == tauri::http::Method::OPTIONS {
-        return Ok((204, vec![
-            ("Access-Control-Allow-Methods", "GET, OPTIONS".to_string()),
-            ("Access-Control-Allow-Headers", "range".to_string()),
-            ("Access-Control-Max-Age", "600".to_string()),
-        ], Vec::new()));
-    }
     if request.method() != tauri::http::Method::GET {
         return Err((405, "snapshot files are read with GET".to_string()));
     }
@@ -1610,42 +1672,21 @@ fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Ve
         .ok_or((400, "snapshot file name is malformed".to_string()))?;
     let [snapshot_id, slot, logical_path] = <[String; 3]>::try_from(named)
         .map_err(|_| (400, "snapshot file name is malformed".to_string()))?;
-    let bad_name = |error: String| (400, error);
-    let snapshot_id = normalize_snapshot_id(&snapshot_id).map_err(bad_name)?;
-    let slot = normalize_slot(&slot).map_err(bad_name)?;
-    let logical_path = normalize_logical_path(&logical_path).map_err(bad_name)?;
-    // Only a snapshot some consumer holds open is served, and only the files it froze.
     let state = app.state::<ApplicationResourceState>();
-    let snapshot = {
-        let runtime = state.runtime.lock().map_err(|error| (500, format!("lock resource state failed: {error}")))?;
-        if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
-            return Err((403, "resource snapshot is not open".to_string()));
-        }
-        Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or((403, "resource snapshot is unavailable".to_string()))?)
-    };
-    let file = snapshot.files_by_slot.get(&slot)
-        .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
-        .ok_or((404, "resource snapshot file is unavailable".to_string()))?;
+    let file = snapshot_file_record(state.inner(), &snapshot_id, &slot, &logical_path)
+        .map_err(SnapshotFileError::into_status)?;
     let root = resource_root(app).map_err(|error| (500, error))?;
+    let (mut blob, total) = open_snapshot_blob(&root, &file).map_err(SnapshotFileError::into_status)?;
     let failed = |error: std::io::Error| (500, format!("read resource blob failed: {error}"));
-    let mut blob = fs::File::open(root.join("blobs").join(&file.blob)).map_err(failed)?;
-    let total = blob.metadata().map_err(failed)?.len();
-    if total != file.integrity.byte_length {
-        return Err((500, "resource blob length differs from its record".to_string()));
-    }
-    let (status, start, length) = snapshot_file_part(request, total)?;
+    let (start, length) = snapshot_file_part(request, total)?;
     let mut body = vec![0; length as usize];
     std::io::Seek::seek(&mut blob, std::io::SeekFrom::Start(start)).map_err(failed)?;
     std::io::Read::read_exact(&mut blob, &mut body).map_err(failed)?;
-    let mut headers = vec![
+    let headers = vec![
         ("Content-Type", file.media_type.clone()),
         ("Content-Length", length.to_string()),
-        ("Accept-Ranges", "bytes".to_string()),
     ];
-    if status == 206 {
-        headers.push(("Content-Range", format!("bytes {start}-{}/{total}", start + length - 1)));
-    }
-    Ok((status, headers, body))
+    Ok((200, headers, body))
 }
 
 /// Which movie container a snapshot file is, "mp4" or "webm", or null when it is neither. The page cannot look
@@ -1654,21 +1695,9 @@ fn snapshot_file_piece(app: &tauri::AppHandle, request: &tauri::http::Request<Ve
 pub async fn resource_inspect_snapshot_movie(app: tauri::AppHandle, snapshot_id: String, slot: String, logical_path: String) -> Result<Option<&'static str>, String> {
     blocking(move || {
         let state = app.state::<ApplicationResourceState>();
-        let snapshot_id = normalize_snapshot_id(&snapshot_id)?;
-        let slot = normalize_slot(&slot)?;
-        let logical_path = normalize_logical_path(&logical_path)?;
-        let snapshot = {
-            let runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
-            if runtime.open_snapshots.get(&snapshot_id).copied().unwrap_or(0) == 0 {
-                return Err("resource snapshot is not open".to_string());
-            }
-            Arc::clone(runtime.snapshots.get(&snapshot_id).ok_or("resource snapshot is unavailable")?)
-        };
-        let file = snapshot.files_by_slot.get(&slot)
-            .and_then(|files| files.iter().find(|file| file.logical_path == logical_path))
-            .ok_or_else(|| "resource snapshot file is unavailable".to_string())?;
-        let mut blob = fs::File::open(resource_root(&app)?.join("blobs").join(&file.blob))
-            .map_err(|error| format!("read resource blob failed: {error}"))?;
+        let file = snapshot_file_record(state.inner(), &snapshot_id, &slot, &logical_path)
+            .map_err(SnapshotFileError::into_message)?;
+        let (mut blob, _) = open_snapshot_blob(&resource_root(&app)?, &file).map_err(SnapshotFileError::into_message)?;
         inspect_movie_container(&mut blob).map_err(|error| format!("read resource blob failed: {error}"))
     }).await
 }
@@ -1686,32 +1715,12 @@ fn inspect_movie_container(file: &mut (impl std::io::Read + std::io::Seek)) -> s
         file.seek(SeekFrom::Start(offset))?;
         file.read_exact(buffer)
     };
+    // Top-level boxes with printable names, none given a 64-bit size of 4 GiB or more, that tile the file exactly.
     let mp4_boxes = {
-        let (mut kinds, mut offset, mut tiled) = (Vec::<[u8; 4]>::new(), 0u64, true);
-        while offset + 8 <= total {
-            let mut header = [0u8; 16];
-            read_at(file, offset, &mut header[..8])?;
-            let mut size = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as u64;
-            let kind = [header[4], header[5], header[6], header[7]];
-            let mut header_length = 8;
-            if size == 1 {
-                if offset + 16 > total { tiled = false; break; }
-                read_at(file, offset + 8, &mut header[8..])?;
-                // A box of 4 GiB or more is not accepted.
-                if header[8..12] != [0; 4] { tiled = false; break; }
-                size = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as u64;
-                header_length = 16;
-            } else if size == 0 {
-                size = total - offset;
-            }
-            if !kind.iter().all(|byte| (0x20..=0x7e).contains(byte)) || size < header_length || offset + size > total {
-                tiled = false;
-                break;
-            }
-            kinds.push(kind);
-            offset += size;
-        }
-        (tiled && offset == total).then_some(kinds)
+        let (boxes, complete) = mp4_box_headers(file, 0, total, |found| {
+            found.kind.iter().all(|byte| (0x20..=0x7e).contains(byte)) && !(found.large && found.size >> 32 != 0)
+        })?;
+        complete.then(|| boxes.into_iter().map(|found| found.kind).collect::<Vec<_>>())
     };
     let mut head = [0u8; 256];
     let head_length = total.min(256) as usize;
@@ -1749,48 +1758,21 @@ fn inspect_movie_container(file: &mut (impl std::io::Read + std::io::Seek)) -> s
 trait ReadSeek: std::io::Read + std::io::Seek {}
 impl<T: std::io::Read + std::io::Seek> ReadSeek for T {}
 
-/// Which bytes of a file of `total` bytes a request asks for: the response status, the first byte and the count.
-fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u16, u64, u64), (u16, String)> {
+/// Which bytes of a file of `total` bytes a request asks for: the first byte and the count.
+fn snapshot_file_part(request: &tauri::http::Request<Vec<u8>>, total: u64) -> Result<(u64, u64), (u16, String)> {
     let query = request.uri().query().unwrap_or_default();
-    if !query.is_empty() {
-        let number = |name: &str| query.split('&')
-            .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
-            .and_then(|digits| digits.parse::<u64>().ok());
-        return match (number("offset"), number("length")) {
-            (Some(offset), Some(length)) if length > 0 && length <= SNAPSHOT_FILE_PIECE_LIMIT
-                && offset.checked_add(length).is_some_and(|end| end <= total) => Ok((200, offset, length)),
-            _ => Err((400, "snapshot file part is outside the file or over the piece limit".to_string())),
-        };
-    }
-    let Some(range) = request.headers().get("range") else {
-        return if total <= SNAPSHOT_FILE_PIECE_LIMIT { Ok((200, 0, total)) }
+    if query.is_empty() {
+        return if total <= SNAPSHOT_FILE_PIECE_LIMIT { Ok((0, total)) }
             else { Err((400, "a file this large is read in parts".to_string())) };
-    };
-    let unsatisfiable = || (416, "snapshot file range is not satisfiable".to_string());
-    let (first, last) = range.to_str().ok()
-        .and_then(|value| value.trim().strip_prefix("bytes="))
-        .filter(|spec| !spec.contains(','))
-        .and_then(|spec| spec.split_once('-'))
-        .ok_or_else(unsatisfiable)?;
-    let (start, end) = match (first.trim(), last.trim()) {
-        // The last `count` bytes.
-        ("", count) => {
-            let count = count.parse::<u64>().ok().filter(|count| *count > 0).ok_or_else(unsatisfiable)?;
-            (total.saturating_sub(count), total)
-        }
-        (first, "") => {
-            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
-            (start, total.min(start.saturating_add(SNAPSHOT_FILE_OPEN_RANGE_LENGTH)))
-        }
-        (first, last) => {
-            let start = first.parse::<u64>().map_err(|_| unsatisfiable())?;
-            let last = last.parse::<u64>().map_err(|_| unsatisfiable())?;
-            (start, total.min(last.saturating_add(1)))
-        }
-    };
-    if start >= end { return Err(unsatisfiable()); }
-    // A shorter answer than asked is a valid one: the reader asks again from where it ended.
-    Ok((206, start, (end - start).min(SNAPSHOT_FILE_PIECE_LIMIT)))
+    }
+    let number = |name: &str| query.split('&')
+        .find_map(|pair| pair.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')))
+        .and_then(|digits| digits.parse::<u64>().ok());
+    match (number("offset"), number("length")) {
+        (Some(offset), Some(length)) if length > 0 && length <= SNAPSHOT_FILE_PIECE_LIMIT
+            && offset.checked_add(length).is_some_and(|end| end <= total) => Ok((offset, length)),
+        _ => Err((400, "snapshot file part is outside the file or over the piece limit".to_string())),
+    }
 }
 
 #[tauri::command]
@@ -1890,7 +1872,8 @@ fn resource_remove_blocking(
             &index,
             &next_identity(state.inner(), "workspace-remove"),
         )?;
-        return collect_garbage_paths(&root, &workspace);
+        collect_garbage_after(&root, &workspace, "workspace-remove");
+        return Ok(());
     }
     let record = read_record(&root, &resource_id).ok();
     let path = record_path(&root, &resource_id);
@@ -1930,6 +1913,66 @@ fn resource_collect_garbage_blocking(
     collect_garbage_paths(&root, &workspace)
 }
 
+/// Copies the current project's media into a session backup: the workspace media index and records into
+/// `<backup>/project-media/`, and every blob they name into `<backup>/blobs/` (a hard link where the volume allows,
+/// otherwise a copy). A new project drops these records and garbage collection then deletes their blobs, so a
+/// backup without them keeps a chart whose media is gone. Runs under the resource lock, so no collection or import
+/// runs meanwhile.
+pub(crate) fn backup_workspace_media(app: &tauri::AppHandle, backup: &Path) -> Result<(), String> {
+    let state = app.state::<ApplicationResourceState>();
+    let _guard = state
+        .runtime
+        .lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?;
+    copy_workspace_media(&resource_root(app)?, &workspace_media_root(app)?, backup)
+}
+
+fn copy_workspace_media(root: &Path, workspace: &Path, backup: &Path) -> Result<(), String> {
+    let target = backup.join(WORKSPACE_MEDIA_DIRECTORY);
+    let blobs = backup.join("blobs");
+    for directory in [target.join("records"), blobs.clone()] {
+        fs::create_dir_all(&directory).map_err(|error| format!("create media backup directory failed: {error}"))?;
+    }
+    let index = read_workspace_index(workspace)?;
+    fs::copy(workspace.join(INDEX_FILE), target.join(INDEX_FILE))
+        .map_err(|error| format!("back up workspace media index failed: {error}"))?;
+    // The backup is the way out of a start that cannot restore its session, so what is already lost or damaged is
+    // noted and passed over instead of failing it. (Garbage collection stops at a damaged record instead: it must
+    // delete nothing it cannot account for.) Only failing to keep what is there fails the backup.
+    for resource_id in &index.resource_ids {
+        let source = workspace_record_path(workspace, resource_id);
+        if !source.exists() {
+            continue;
+        }
+        fs::copy(&source, workspace_record_path(&target, resource_id))
+            .map_err(|error| format!("back up workspace media record {resource_id} failed: {error}"))?;
+        let record = match read_workspace_record(workspace, resource_id) {
+            Ok(record) => record,
+            Err(error) => {
+                crate::application_log::record("warn", "session.backup-record-unreadable", serde_json::json!({
+                    "resourceId": resource_id, "error": error,
+                    "note": "the record file is kept as it is; the media files it names are unknown and not kept" }));
+                continue;
+            }
+        };
+        for file in record.files {
+            let (from, to) = (root.join("blobs").join(&file.blob), blobs.join(&file.blob));
+            if to.exists() || fs::hard_link(&from, &to).is_ok() {
+                continue;
+            }
+            match fs::copy(&from, &to) {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    crate::application_log::record("warn", "session.backup-media-missing",
+                        serde_json::json!({ "resourceId": resource_id, "blob": file.blob }));
+                }
+                Err(error) => return Err(format!("back up media file {} failed: {error}", file.blob)),
+            }
+        }
+    }
+    Ok(())
+}
+
 fn archive_legacy_user_record(
     root: &Path,
     recovery: &Path,
@@ -1963,6 +2006,16 @@ fn archive_legacy_user_record(
             "sha256": file.integrity.sha256,
         })).collect::<Vec<_>>(),
     }))
+}
+
+/// Collection after an operation that has already done its work (removing a media record, closing, a migration): a
+/// collection that stops (an unreadable record still owns blobs nobody can name) is logged, not reported as the
+/// operation failing. The blobs wait for a later collection.
+fn collect_garbage_after(root: &Path, workspace: &Path, operation: &str) {
+    if let Err(error) = collect_garbage_paths(root, workspace) {
+        crate::application_log::record("warn", "resources.gc.stopped",
+            serde_json::json!({"operation": operation, "error": error}));
+    }
 }
 
 fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
@@ -2052,6 +2105,9 @@ struct StagedWorkspaceMedia {
     path: PathBuf,
     media_type: String,
     integrity: ObservedIntegrityDto,
+    /// Whether the blob store already held these bytes, checked before the resource lock was taken (hashing a large
+    /// MV takes seconds, and every snapshot read waits for the lock).
+    existing_matched: bool,
 }
 
 /// Publishes one staged media file as a workspace record. The file is moved into the blob store, not copied.
@@ -2077,7 +2133,7 @@ fn commit_workspace_resource(
     let result = (|| {
         let media_type = normalize_media_type(&staged.media_type)?;
         let blob_path = root.join("blobs").join(&staged.integrity.sha256);
-        publish_resource_blob(&staged.path, &blob_path, &staged.integrity)?;
+        publish_checked_resource_blob(&staged.path, &blob_path, &staged.integrity, staged.existing_matched)?;
         let mut stored_files = vec![StoredResourceFile {
             logical_path: "workspace-media.bin".to_string(),
             media_type,
@@ -2368,6 +2424,18 @@ fn publish_resource_blob(temp: &Path, target: &Path, expected: &ObservedIntegrit
         return fs::remove_file(temp).map_err(|error| format!("remove duplicate resource blob failed: {error}"));
     }
     // Absent, or present with other content (a damaged blob): the verified bytes replace it.
+    fs::rename(temp, target).map_err(|error| format!("publish resource blob failed: {error}"))
+}
+
+/// publish_resource_blob for a blob compared before the lock was taken: under the lock only that it is still there
+/// at its length is confirmed. A blob collected meanwhile (or one that did not match) is replaced by the staged file.
+fn publish_checked_resource_blob(temp: &Path, target: &Path, expected: &ObservedIntegrityDto, existing_matched: bool)
+    -> Result<(), String> {
+    let still_there = existing_matched
+        && fs::metadata(target).map(|metadata| metadata.len() == expected.byte_length).unwrap_or(false);
+    if still_there {
+        return fs::remove_file(temp).map_err(|error| format!("remove duplicate resource blob failed: {error}"));
+    }
     fs::rename(temp, target).map_err(|error| format!("publish resource blob failed: {error}"))
 }
 
@@ -3651,7 +3719,9 @@ mod storage_safety_tests {
             let integrity = observe_synced_file(&path).unwrap();
             assert!(integrity == observe_bytes(bytes));
             commit_workspace_resource(&root, &workspace, descriptor,
-                StagedWorkspaceMedia { path: path.clone(), media_type: "image/png".to_string(), integrity }, transaction).unwrap();
+                StagedWorkspaceMedia { path: path.clone(), media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                transaction).unwrap();
             assert!(!path.exists());
             id
         };
@@ -3666,6 +3736,68 @@ mod storage_safety_tests {
 
         import(b"cover", "cover", "c");
         reconcile_workspace_media(&root, &workspace, &session, refs(), &state).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_session_backup_keeps_the_project_media_through_garbage_collection() {
+        let root = scratch("backup-media");
+        let (workspace, session, backup) = (root.join("workspace"), root.join("session"), root.join("backup"));
+        let state = ApplicationResourceState::default();
+        let mut ids = Vec::new();
+        for (bytes, purpose) in [(&b"cover"[..], "cover"), (&b"audio"[..], "bgm")] {
+            let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
+            let path = root.join("transactions").join(format!("staged-{purpose}"));
+            write_synced(&path, bytes).unwrap();
+            let integrity = observe_synced_file(&path).unwrap();
+            commit_workspace_resource(&root, &workspace, descriptor,
+                StagedWorkspaceMedia { path, media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                purpose).unwrap();
+            ids.push(id);
+        }
+        copy_workspace_media(&root, &workspace, &backup).unwrap();
+
+        // The new project drops the records, and collection deletes their blobs from the resource root.
+        reconcile_workspace_media(&root, &workspace, &session, Vec::new(), &state).unwrap();
+        collect_garbage_paths(&root, &workspace).unwrap();
+        for bytes in [&b"cover"[..], &b"audio"[..]] {
+            let blob = observe_bytes(bytes).sha256;
+            assert!(!root.join("blobs").join(&blob).exists());
+            assert_eq!(fs::read(backup.join("blobs").join(&blob)).unwrap(), bytes);
+        }
+        let backed_up = backup.join(WORKSPACE_MEDIA_DIRECTORY);
+        assert_eq!(read_workspace_index(&backed_up).unwrap().resource_ids.len(), 2);
+        for id in &ids {
+            let record = read_workspace_record(&backed_up, id).unwrap();
+            assert!(record.files.iter().all(|file| backup.join("blobs").join(&file.blob).exists()));
+        }
+
+        // Media already lost and a damaged record do not stop a backup: the rest is kept, the damaged record as it is.
+        let backup = root.join("backup-damaged");
+        for (bytes, purpose) in [(&b"cover"[..], "cover"), (&b"audio"[..], "bgm")] {
+            let id = format!("workspace/current/chart-media/{purpose}/{}", observe_bytes(bytes).sha256.to_ascii_lowercase());
+            let descriptor = workspace_media_descriptor(&id, purpose, "file.bin", serde_json::json!({ "kind": "user-upload" })).unwrap();
+            let path = root.join("transactions").join(format!("staged-again-{purpose}"));
+            write_synced(&path, bytes).unwrap();
+            let integrity = observe_synced_file(&path).unwrap();
+            commit_workspace_resource(&root, &workspace, descriptor,
+                StagedWorkspaceMedia { path, media_type: "image/png".to_string(),
+                    existing_matched: blob_matches(&root.join("blobs").join(&integrity.sha256), &integrity), integrity },
+                &format!("again-{purpose}")).unwrap();
+        }
+        fs::remove_file(root.join("blobs").join(observe_bytes(b"cover").sha256)).unwrap();
+        let damaged = "workspace/current/chart-media/mv/damaged";
+        let mut index = read_workspace_index(&workspace).unwrap();
+        index.resource_ids.push(damaged.to_string());
+        write_workspace_index(&root, &workspace, &index, "damaged").unwrap();
+        fs::write(workspace_record_path(&workspace, damaged), b"{ truncated").unwrap();
+        copy_workspace_media(&root, &workspace, &backup).unwrap();
+        assert!(!backup.join("blobs").join(observe_bytes(b"cover").sha256).exists());
+        assert_eq!(fs::read(backup.join("blobs").join(observe_bytes(b"audio").sha256)).unwrap(), b"audio");
+        assert_eq!(fs::read(workspace_record_path(&backup.join(WORKSPACE_MEDIA_DIRECTORY), damaged)).unwrap(), b"{ truncated");
+        assert_eq!(read_workspace_index(&backup.join(WORKSPACE_MEDIA_DIRECTORY)).unwrap().resource_ids.len(), 3);
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -3710,31 +3842,19 @@ mod storage_safety_tests {
 
     #[test]
     fn a_snapshot_file_request_names_one_bounded_part() {
-        let part = |uri: &str, range: Option<&str>, total: u64| {
-            let mut request = tauri::http::Request::builder().uri(uri);
-            if let Some(range) = range { request = request.header("Range", range); }
-            snapshot_file_part(&request.body(Vec::new()).unwrap(), total).map_err(|(status, _)| status)
+        let part = |uri: &str, total: u64| {
+            snapshot_file_part(&tauri::http::Request::builder().uri(uri).body(Vec::new()).unwrap(), total)
+                .map_err(|(status, _)| status)
         };
         let file = "garupa-snapshot://localhost/name";
         let limit = SNAPSHOT_FILE_PIECE_LIMIT;
-        assert_eq!(part(&format!("{file}?offset=10&length=20"), None, 30), Ok((200, 10, 20)));
-        assert_eq!(part(&format!("{file}?offset=11&length=20"), None, 30), Err(400));
-        assert_eq!(part(&format!("{file}?offset=0&length=0"), None, 30), Err(400));
-        assert_eq!(part(&format!("{file}?offset=0&length={}", limit + 1), None, limit * 2), Err(400));
-        assert_eq!(part(&format!("{file}?offset=18446744073709551615&length=2"), None, 30), Err(400));
-        assert_eq!(part(file, None, 30), Ok((200, 0, 30)));
-        assert_eq!(part(file, None, limit + 1), Err(400));
-        assert_eq!(part(file, Some("bytes=0-"), 30), Ok((206, 0, 30)));
-        assert_eq!(part(file, Some("bytes=0-"), limit * 4), Ok((206, 0, SNAPSHOT_FILE_OPEN_RANGE_LENGTH)));
-        assert_eq!(part(file, Some("bytes=5-9"), 30), Ok((206, 5, 5)));
-        assert_eq!(part(file, Some("bytes=5-99"), 30), Ok((206, 5, 25)));
-        assert_eq!(part(file, Some("bytes=0-99999999999"), limit * 4), Ok((206, 0, limit)));
-        assert_eq!(part(file, Some("bytes=-4"), 30), Ok((206, 26, 4)));
-        assert_eq!(part(file, Some("bytes=-99"), 30), Ok((206, 0, 30)));
-        assert_eq!(part(file, Some("bytes=30-"), 30), Err(416));
-        assert_eq!(part(file, Some("bytes=9-5"), 30), Err(416));
-        assert_eq!(part(file, Some("bytes=0-1,4-5"), 30), Err(416));
-        assert_eq!(part(file, Some("items=0-1"), 30), Err(416));
+        assert_eq!(part(&format!("{file}?offset=10&length=20"), 30), Ok((10, 20)));
+        assert_eq!(part(&format!("{file}?offset=11&length=20"), 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length=0"), 30), Err(400));
+        assert_eq!(part(&format!("{file}?offset=0&length={}", limit + 1), limit * 2), Err(400));
+        assert_eq!(part(&format!("{file}?offset=18446744073709551615&length=2"), 30), Err(400));
+        assert_eq!(part(file, 30), Ok((0, 30)));
+        assert_eq!(part(file, limit + 1), Err(400));
     }
 
     #[test]
@@ -3773,6 +3893,59 @@ mod storage_safety_tests {
         assert_eq!(inspect(&webm(b"A_OPUS", &[0x1f, 0x43, 0xb6, 0x75])), None);
         assert_eq!(inspect(b"ID3\x04 an mp3 renamed to mp4 ....."), None);
         assert_eq!(inspect(b"short"), None);
+    }
+
+    #[test]
+    fn mp4_box_rules_hold_for_both_readers() {
+        let root = scratch("mp4-rules");
+        let detect = |bytes: &[u8]| {
+            let path = root.join("file");
+            fs::write(&path, bytes).unwrap();
+            detect_media_type(&path).unwrap()
+        };
+        let inspect = |bytes: &[u8]| inspect_movie_container(&mut std::io::Cursor::new(bytes.to_vec())).unwrap();
+        let boxed = |kind: &[u8; 4], payload: &[u8]| {
+            let mut bytes = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(kind); bytes.extend_from_slice(payload); bytes
+        };
+        // A box whose header gives its size in 64 bits (size field 1).
+        let large = |kind: &[u8; 4], size: u64, payload: &[u8]| {
+            let mut bytes = 1u32.to_be_bytes().to_vec();
+            bytes.extend_from_slice(kind); bytes.extend_from_slice(&size.to_be_bytes()); bytes.extend_from_slice(payload); bytes
+        };
+        let sound = {
+            let mut hdlr = vec![0u8; 8]; hdlr.extend_from_slice(b"soun"); hdlr.extend_from_slice(&[0u8; 12]);
+            boxed(b"trak", &boxed(b"mdia", &boxed(b"hdlr", &hdlr)))
+        };
+        let ftyp = boxed(b"ftyp", b"isom\0\0\0\0");
+        let audio_moov = boxed(b"moov", &sound);
+        let movie_moov = boxed(b"moov", b"....avc1....");
+
+        // Audio detection: an ordinary sound-only file.
+        assert_eq!(detect(&[ftyp.clone(), boxed(b"mdat", &[7; 40]), audio_moov.clone()].concat()), Some("audio/mp4"));
+        // A box with an unprintable name is walked past.
+        assert_eq!(detect(&[ftyp.clone(), boxed(&[0, 1, 2, 3], &[7; 8]), audio_moov.clone()].concat()), Some("audio/mp4"));
+        // A 64-bit size that fits is followed.
+        assert_eq!(detect(&[ftyp.clone(), large(b"mdat", 24, &[7; 8]), audio_moov.clone()].concat()), Some("audio/mp4"));
+        // A 64-bit size past the end stops the walk before moov: not known to be audio.
+        assert_eq!(detect(&[ftyp.clone(), large(b"mdat", (1 << 32) + 24, &[7; 8]), audio_moov.clone()].concat()), Some("video/mp4"));
+        // A moov cut short is not read.
+        let mut cut = [ftyp.clone(), boxed(b"mdat", &[7; 40]), audio_moov.clone()].concat();
+        cut.truncate(cut.len() - 4);
+        assert_eq!(detect(&cut), Some("video/mp4"));
+
+        // Movie inspection: an ordinary file.
+        assert_eq!(inspect(&[ftyp.clone(), boxed(b"mdat", &[0; 64]), movie_moov.clone()].concat()), Some("mp4"));
+        // An unprintable top-level name, or a 64-bit size of 4 GiB or more, and the file is not a movie.
+        assert_eq!(inspect(&[ftyp.clone(), boxed(&[0, 1, 2, 3], &[0; 8]), boxed(b"mdat", &[0; 64]), movie_moov.clone()].concat()), None);
+        assert_eq!(inspect(&[ftyp.clone(), large(b"mdat", (1 << 32) + 24, &[0; 8]), movie_moov.clone()].concat()), None);
+        // A 64-bit size below 4 GiB that tiles is accepted.
+        assert_eq!(inspect(&[ftyp.clone(), large(b"mdat", 24, &[0; 8]), movie_moov.clone()].concat()), Some("mp4"));
+        // A last box cut short does not tile the file.
+        let mut cut = [ftyp.clone(), boxed(b"mdat", &[0; 64]), movie_moov.clone()].concat();
+        cut.truncate(cut.len() - 2);
+        assert_eq!(inspect(&cut), None);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

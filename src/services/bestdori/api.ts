@@ -4,6 +4,7 @@ import { bytesFromIpc, encodeBase64 } from "../../base64";
 import { readDownloadBody } from "../download";
 import { downloadActivity } from "../downloadActivity";
 import { UserFacingError, wrappedFailure } from "../userFacingError";
+import { isNetworkUnreachable } from "../downloadError";
 import { downloadBytes } from "../download";
 import { appLog } from "../../logging/applicationLogger";
 import {
@@ -802,7 +803,7 @@ async function requestBestdoriBinary(
 }
 
 /** A package file fetched for installation: its bytes, or the token of the copy the platform staged in its store. */
-export type FetchedInstallFile =
+type FetchedInstallFile =
   | { readonly bytes: Uint8Array; readonly byteLength: number }
   | { readonly stagedToken: string; readonly byteLength: number };
 
@@ -1065,17 +1066,24 @@ export async function uploadNotGarupaLevel(params: NotGarupaUploadLevelParams): 
     { fieldName: "cover", file: params.cover },
     ...(params.illustBackground ? [{ fieldName: "illustBackground", file: params.illustBackground }] : []),
   ];
-  const response = await invokeTauriCommand<NotGarupaUploadResponse>("notgarupa_upload_level", {
-    params: {
-      fields,
-      files: await Promise.all(files.map(async ({ fieldName, file }) => ({
-        fieldName,
-        fileName: normalizeBestdoriUploadFileName(file.fileName),
-        ...await sentFile(file.fileBytes),
-        mimeType: trimNonEmptyStringOrNull(file.mimeType),
-      }))),
-    },
-  });
+  let response: NotGarupaUploadResponse;
+  try {
+    response = await invokeTauriCommand<NotGarupaUploadResponse>("notgarupa_upload_level", {
+      params: {
+        fields,
+        files: await Promise.all(files.map(async ({ fieldName, file }) => ({
+          fieldName,
+          fileName: normalizeBestdoriUploadFileName(file.fileName),
+          ...await sentFile(file.fileBytes),
+          mimeType: trimNonEmptyStringOrNull(file.mimeType),
+        }))),
+      },
+    });
+  } catch (error) {
+    // No answer from the server at all: said as such, rather than as a bare upload failure.
+    if (isNetworkUnreachable(error)) throw new UserFacingError("无法连接 NotGarupa，请检查网络后重试。", error);
+    throw error;
+  }
   // Both published and pending (waiting for review) levels have their uid.
   if (response.status === 200) return parseNotGarupaUploadSuccess(response.body).uid;
   const failure = parseNotGarupaUploadFailure(response.body);

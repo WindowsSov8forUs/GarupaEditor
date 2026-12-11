@@ -109,12 +109,32 @@ pub async fn video_export_finish(id: String) -> Result<String, String> {
     crate::resource_manager::blocking(move || {
         let OpenExport { temp, target, file } = exports().lock().map_err(|e| e.to_string())?.remove(&id)
             .ok_or_else(|| "video export is not open".to_string())?;
-        let flushed = file.sync_all().map_err(|error| format!("flush video file failed: {error}"));
+        let flushed = file.sync_all();
         drop(file);
-        let result = flushed.and_then(|()| fs::rename(&temp, &target).map_err(|error| format!("publish video file failed: {error}")));
-        if result.is_err() { let _ = fs::remove_file(&temp); }
-        result.map(|()| target.to_string_lossy().to_string())
+        if let Err(error) = flushed {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("flush video file failed: {error}"));
+        }
+        publish(&temp, &target).map(|path| path.to_string_lossy().to_string())
     }).await
+}
+
+/// Moves the finished video to its destination. When that name cannot be taken (on Windows, a player still has the
+/// file it replaces open), the video goes next to it as "name (1).mp4" and so on, then "name <ms>.mp4"; only if no name
+/// can be taken does it stay where it was written (the error says where), so a finished recording is never thrown away.
+fn publish(temp: &std::path::Path, target: &std::path::Path) -> Result<PathBuf, String> {
+    let error = match fs::rename(temp, target) { Ok(()) => return Ok(target.to_path_buf()), Err(error) => error };
+    let stem = target.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_else(|| "video".to_string());
+    for n in 1..100 {
+        let other = target.with_file_name(format!("{stem} ({n}).mp4"));
+        if other.exists() { continue; }
+        if fs::rename(temp, &other).is_ok() { return Ok(other); }
+    }
+    // Last, a name no earlier file has: the time it was saved.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let other = target.with_file_name(format!("{stem} {stamp}.mp4"));
+    if fs::rename(temp, &other).is_ok() { return Ok(other); }
+    Err(format!("publish video file failed: {error}; the video is kept at {}", temp.display()))
 }
 
 /// Ends an export without a video: what was written is removed.

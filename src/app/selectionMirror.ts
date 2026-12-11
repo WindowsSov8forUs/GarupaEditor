@@ -114,10 +114,13 @@ export function mirrorSelection<T extends SlideChainLike>(context: SelectionMirr
   const changed = new Map<string, ChartNote>();
 
   const selected = new Set(context.selectedNoteIds.filter(id => byId.has(id)));
-  const visible = [...selected].map(id => byId.get(id)!);
-  const moving = [...visible, ...[...hiddenNodesWithSelection(context, selected, byId)].map(id => byId.get(id)!)];
+  const chosen = [...selected].map(id => byId.get(id)!);
+  const moving = [...chosen, ...[...hiddenNodesWithSelection(context, selected, byId)].map(id => byId.get(id)!)];
   if (axis === "horizontal") {
-    const bounds = visible.map(note => noteLaneBounds(note, habahiro));
+    // The centre is the lane range of the selected visible notes: a selected Hidden node goes with them like the
+    // Hidden nodes of their Slide, whether or not the selection names it. Hidden nodes alone keep their own range.
+    const visible = chosen.filter(note => note.type !== "hidden");
+    const bounds = (visible.length > 0 ? visible : chosen).map(note => noteLaneBounds(note, habahiro));
     const sum = Math.min(...bounds.map(bound => bound.start)) + Math.max(...bounds.map(bound => bound.end));
     for (const note of moving) {
       const bound = noteLaneBounds(note, habahiro);
@@ -129,16 +132,20 @@ export function mirrorSelection<T extends SlideChainLike>(context: SelectionMirr
       changed.set(note.id, { ...note, type, lane });
     }
   } else {
-    const sum = Math.min(...visible.map(note => note.beat)) + Math.max(...visible.map(note => note.beat));
+    const sum = Math.min(...chosen.map(note => note.beat)) + Math.max(...chosen.map(note => note.beat));
     for (const note of moving) changed.set(note.id, { ...note, beat: toFixed6(sum - note.beat) });
   }
   if (changed.size === 0) return null;
 
   const nextNotes = notes.map(note => changed.get(note.id) ?? note);
   const nextById = new Map(nextNotes.map(note => [note.id, note] as const));
+  const overhang = (bound: ReturnType<typeof noteLaneBounds>) => Math.max(0, laneMin - bound.start, bound.end - laneMax);
   for (const note of changed.values()) {
     const bound = noteLaneBounds(note, habahiro);
-    if (bound.start < laneMin - EPSILON || bound.end > laneMax + EPSILON) return { ok: false, reason: "out-of-board" };
+    // A Hidden node may already lie off the board where its line passes; the mirror may not take it further off.
+    if (note.type === "hidden"
+      ? overhang(bound) > overhang(noteLaneBounds(byId.get(note.id)!, habahiro)) + EPSILON
+      : bound.start < laneMin - EPSILON || bound.end > laneMax + EPSILON) return { ok: false, reason: "out-of-board" };
     if (note.type === "hidden") continue;
     for (const other of nextNotes) {
       if (changed.has(other.id) || other.type === "hidden" || !approxEq(other.beat, note.beat)) continue;
