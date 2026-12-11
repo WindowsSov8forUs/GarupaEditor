@@ -569,7 +569,8 @@ pub fn resource_shutdown(
     remove_directory_contents(&root.join("snapshots"))?;
     remove_directory_contents(&root.join("transactions"))?;
     drop(runtime);
-    collect_garbage_paths(&root, &workspace)
+    collect_garbage_after(&root, &workspace, "close");
+    Ok(())
 }
 
 #[tauri::command]
@@ -1411,7 +1412,7 @@ pub fn resource_finalize_legacy_media_migration(
         &manifest,
         &next_identity(state.inner(), "legacy-media-recovery"),
     )?;
-    collect_garbage_paths(&root, &workspace)?;
+    collect_garbage_after(&root, &workspace, "legacy-media-recovery");
     Ok(status)
 }
 
@@ -1890,7 +1891,8 @@ fn resource_remove_blocking(
             &index,
             &next_identity(state.inner(), "workspace-remove"),
         )?;
-        return collect_garbage_paths(&root, &workspace);
+        collect_garbage_after(&root, &workspace, "workspace-remove");
+        return Ok(());
     }
     let record = read_record(&root, &resource_id).ok();
     let path = record_path(&root, &resource_id);
@@ -1963,6 +1965,16 @@ fn archive_legacy_user_record(
             "sha256": file.integrity.sha256,
         })).collect::<Vec<_>>(),
     }))
+}
+
+/// Collection after an operation that has already done its work (removing a media record, closing, a migration): a
+/// collection that stops (an unreadable record still owns blobs nobody can name) is logged, not reported as the
+/// operation failing. The blobs wait for a later collection.
+fn collect_garbage_after(root: &Path, workspace: &Path, operation: &str) {
+    if let Err(error) = collect_garbage_paths(root, workspace) {
+        crate::application_log::record("warn", "resources.gc.stopped",
+            serde_json::json!({"operation": operation, "error": error}));
+    }
 }
 
 fn collect_garbage_paths(root: &Path, workspace: &Path) -> Result<(), String> {
