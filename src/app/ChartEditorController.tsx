@@ -4443,7 +4443,7 @@ function ChartEditorController() {
   const requestExGarupaRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
+        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，将未对齐轨道的音符对齐到最近的轨道（对齐后可能与其他音符重叠，完全重合的音符会合并为一个），并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4474,14 +4474,14 @@ function ChartEditorController() {
     }
 
     if (turningOffExGarupa) {
-      const chartUsesExGarupa = isChartUsingExGarupa(nextChartState);
+      const chartUsesExGarupa = isChartUsingExGarupa(nextChartState, { habahiro: isHabahiroEnabled });
       if (chartUsesExGarupa) {
         const confirmed = await requestExGarupaRegressionConfirm();
         if (!confirmed) {
           return false;
         }
       }
-      nextChartState = regressChartWithoutExGarupa(nextChartState);
+      nextChartState = regressChartWithoutExGarupa(nextChartState, { habahiro: isHabahiroEnabled });
       shouldApplyRegressedChart = true;
     }
 
@@ -4512,6 +4512,7 @@ function ChartEditorController() {
   }, [
     canUseSpRhythmMode,
     isExGarupaEnabled,
+    isHabahiroEnabled,
     clearSelection,
     discardUndoHistory,
     normalizeEditorOptionSettings,

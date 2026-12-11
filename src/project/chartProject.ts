@@ -57,7 +57,7 @@ export interface ChartProject {
 /** Sort object keys only. Arrays (including same-beat events and connections) keep their order. */
 export function canonicalJson(value: unknown): string {
   const encode = (item: unknown): unknown => {
-    if (typeof item === "number" && !Number.isFinite(item)) throw new Error("项目包含非有限数值");
+    if (typeof item === "number" && !Number.isFinite(item)) throw new UserFacingError("工程中包含无效的数值。");
     if (Array.isArray(item)) return item.map(encode);
     if (item !== null && typeof item === "object") return Object.fromEntries(
       Object.entries(item).filter(([, v]) => v !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)

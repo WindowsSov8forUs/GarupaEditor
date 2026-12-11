@@ -138,33 +138,42 @@ function slideChainUsesExGarupa(chain: SlideChain, noteById: Map<string, ChartNo
 const STANDARD_LANE_MIN = 0;
 const STANDARD_LANE_MAX = 6;
 
+/**
+ * Lanes a note's width covers. Without HABAHIRO only a Directional is wide: the editor reads any other note as one lane
+ * and ignores a width it still carries.
+ */
+function noteSpanWidth(note: ChartNote, habahiro: boolean): number {
+  return habahiro || isDirectionalNoteType(note.type) ? normalizeNoteWidth(note.width) : 1;
+}
+
 /** Lanes a note covers: a Directional from its root toward its arrow, any other note centred on its lane. */
-function noteLaneSpan(note: ChartNote): [number, number] {
-  const width = normalizeNoteWidth(note.width);
+function noteLaneSpan(note: ChartNote, habahiro: boolean, width = noteSpanWidth(note, habahiro)): [number, number] {
   const start = noteLaneSpanStart(note.type, note.lane, width);
   return [start, start + width - 1];
 }
 
-function noteOutsideStandardLanes(note: ChartNote): boolean {
-  const [low, high] = noteLaneSpan(note);
+function noteOutsideStandardLanes(note: ChartNote, habahiro: boolean): boolean {
+  const [low, high] = noteLaneSpan(note, habahiro);
   return low < STANDARD_LANE_MIN - 1e-6 || high > STANDARD_LANE_MAX + 1e-6;
 }
 
 /** Moves a note that reaches outside lanes 0–6 back inside, keeping its width (at most 7 lanes). */
-function clampNoteToStandardLanes(note: ChartNote): ChartNote {
-  if (!noteOutsideStandardLanes(note)) return note;
-  const width = Math.min(STANDARD_LANE_MAX - STANDARD_LANE_MIN + 1, normalizeNoteWidth(note.width));
-  const sized = { ...note, width };
-  const [low, high] = noteLaneSpan(sized);
+function clampNoteToStandardLanes(note: ChartNote, habahiro: boolean): ChartNote {
+  if (!noteOutsideStandardLanes(note, habahiro)) return note;
+  const spanWidth = noteSpanWidth(note, habahiro);
+  const width = Math.min(STANDARD_LANE_MAX - STANDARD_LANE_MIN + 1, spanWidth);
+  const [low, high] = noteLaneSpan(note, habahiro, width);
   const shift = low < STANDARD_LANE_MIN ? STANDARD_LANE_MIN - low : high > STANDARD_LANE_MAX ? STANDARD_LANE_MAX - high : 0;
-  return { ...sized, lane: Number((note.lane + shift).toFixed(6)) };
+  return { ...note, ...(width < spanWidth ? { width } : {}), lane: Number((note.lane + shift).toFixed(6)) };
 }
 
-export function isChartUsingExGarupa(input: ChartStateLike): boolean {
+/** `habahiro`: whether the chart's wide notes count (its HABAHIRO header), see noteSpanWidth. */
+export function isChartUsingExGarupa(input: ChartStateLike, { habahiro }: { habahiro: boolean }): boolean {
   const noteById = new Map(input.notes.map((note) => [note.id, note] as const));
   return (
     (input.svEvents?.length ?? 0) > 0 ||
-    input.notes.some(noteOutsideStandardLanes) ||
+    input.notes.some((note) => noteOutsideStandardLanes(note, habahiro)) ||
+    input.notes.some((note) => noteOffLaneGrid(note, habahiro)) ||
     input.notes.some(noteUsesNonGlobalTimingGroup) ||
     input.slideChains.some(chainUsesNonGlobalTimingGroup) ||
     (input.svEvents ?? []).some(eventUsesNonGlobalTimingGroup) ||
@@ -220,16 +229,35 @@ function regressExGarupaTail(note: ChartNote): ChartNote {
 
 /**
  * Outside ExGarupa a visible note sits on the lane grid: odd widths and directional notes round (half up) to a whole
- * lane, even widths to a half lane. Hidden nodes keep their lane, where their line passes.
+ * lane, even widths (which need HABAHIRO, see noteSpanWidth) to a half lane. Hidden nodes keep their lane, where their
+ * line passes.
  */
-function snapExGarupaLane(note: ChartNote): ChartNote {
+function snapExGarupaLane(note: ChartNote, habahiro: boolean): ChartNote {
   if (note.type === "hidden") return note;
-  const half = !isDirectionalNoteType(note.type) && normalizeNoteWidth(note.width) % 2 === 0;
+  const half = !isDirectionalNoteType(note.type) && noteSpanWidth(note, habahiro) % 2 === 0;
   const lane = half ? Math.round(note.lane - 0.5 + 1e-9) + 0.5 : Math.round(note.lane + 1e-9);
   return lane === note.lane ? note : { ...note, lane };
 }
 
-export function regressChartWithoutExGarupa(input: ChartStateLike): ChartStateLike {
+/** A visible note off the lane grid, which only ExGarupa can place. */
+function noteOffLaneGrid(note: ChartNote, habahiro: boolean): boolean {
+  return Math.abs(snapExGarupaLane(note, habahiro).lane - note.lane) > 1e-6;
+}
+
+/** Snapping can bring notes together: of notes outside a Slide that end up alike in every respect, the first stays. */
+function dropExactDuplicates(notes: ChartNote[], slideNoteIds: ReadonlySet<string>, habahiro: boolean): ChartNote[] {
+  const seen = new Set<string>();
+  return notes.filter((note) => {
+    if (slideNoteIds.has(note.id)) return true;
+    const key = [note.type, note.beat.toFixed(6), note.lane.toFixed(6), noteSpanWidth(note, habahiro),
+      note.endBeat?.toFixed(6) ?? "", note.endLane?.toFixed(6) ?? ""].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function regressChartWithoutExGarupa(input: ChartStateLike, { habahiro }: { habahiro: boolean }): ChartStateLike {
   const originalById = new Map(input.notes.map((note) => [note.id, note] as const));
   const nextNoteById = new Map<string, ChartNote>();
   const keptSlideChains: SlideChain[] = [];
@@ -290,11 +318,11 @@ export function regressChartWithoutExGarupa(input: ChartStateLike): ChartStateLi
 
   return {
     ...input,
-    notes: input.notes
+    notes: dropExactDuplicates(input.notes
       .map((note) => nextNoteById.get(note.id))
       .filter((note): note is ChartNote => note !== undefined)
-      .map(snapExGarupaLane)
-      .map(clampNoteToStandardLanes),
+      .map((note) => snapExGarupaLane(note, habahiro))
+      .map((note) => clampNoteToStandardLanes(note, habahiro)), slideNoteIds, habahiro),
     slideChains: keptSlideChains,
     svEvents: [],
     timingGroups: {
