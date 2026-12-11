@@ -98,7 +98,7 @@ export default function StartupShell() {
       if (!newProject && part === "session") {
         const failures = sessionFailures.current;
         if (failures.generation !== current) { failures.generation = current; failures.count += 1; }
-        if (failures.count >= 2) { newProject = true; message = `${failure}\n仍然失败时可以创建新的工程（原工程将自动备份）。`; }
+        if (failures.count >= 2) { newProject = true; message = `${failure}\n也可点「确定」新建工程（原工程会自动备份）。`; }
       }
       setOffersNewProject(newProject); failed(new UserFacingError(message)); return;
     }
@@ -138,7 +138,7 @@ export default function StartupShell() {
       await invoke("backup_editor_chart_cache");
     } catch (cause) {
       appLog("error", "session.cache-backup-failed", { error: cause });
-      setError("原工程备份失败，未能创建新的工程。");
+      setError("原工程备份失败，未能新建工程。");
       return;
     } finally {
       startingNewProject.current = false;
@@ -199,7 +199,7 @@ export default function StartupShell() {
     <DownloadOverlay />
     {phase === "loading" && error && <Suspense fallback={null}>
       <StartupResourceDialog error={error} onRetry={retry}
-        {...offersNewProject ? { title: "错误", onConfirm: () => void startNewProject() } : {}} />
+        {...offersNewProject ? { onConfirm: () => void startNewProject() } : {}} />
     </Suspense>}
   </>;
 }

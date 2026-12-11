@@ -49,7 +49,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
   static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
     return {
       hasError: true,
-      message: userFacingReason(error) ?? "发生未知错误，请重试。",
+      message: userFacingReason(error) ?? "界面显示出错，请重试。",
     };
   }
 
@@ -66,8 +66,8 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
   render() {
     if (this.state.hasError) {
       return (
-        <StartupResourceDialog title="界面渲染异常"
-          error={this.state.message || "发生未知错误，请重试。"}
+        <StartupResourceDialog
+          error={this.state.message || "界面显示出错，请重试。"}
           onRetry={this.handleRecover} />
       );
     }

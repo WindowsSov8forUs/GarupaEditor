@@ -132,7 +132,7 @@ export class ExportGraphicsSurface implements SimulatorGraphicsSurface {
 
   /** Frames drawn after the context is lost would be black: the recording stops instead. */
   render(): void {
-    if (this.lost) throw new UserFacingError("画面渲染被系统中断，录制已停止。");
+    if (this.lost) throw new UserFacingError("画面绘制被系统中断，请重新录制。");
     this.app.render();
   }
 

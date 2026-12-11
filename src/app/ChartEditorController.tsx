@@ -4426,7 +4426,7 @@ function ChartEditorController() {
   const requestSpRhythmRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "切换到「基础」模式将不可逆地修改当前谱面（方向滑键转为普通滑键、移除隐藏节点），并清空撤销记录。是否继续？",
+        "切换到「基础」模式会修改当前谱面并清空撤销记录（无法撤销）：\n方向滑键转为普通滑键，移除隐藏节点。\n是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4436,7 +4436,7 @@ function ChartEditorController() {
   const requestExGarupaRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭「ExGarupa」将不可逆地修改当前谱面（回退变速、非全局时间组、无头/无尾滑条及扩展滑条节点，将超出 7 轨的音符移回轨道内，将未对齐轨道的音符对齐到最近的轨道（对齐后可能与其他音符重叠，完全重合的音符会合并为一个），并将轨道数恢复为 7），同时清空撤销记录。是否继续？",
+        "关闭「ExGarupa」会修改当前谱面并清空撤销记录（无法撤销）：\n移除变速和非全局时间组，删去滑条两端的隐藏节点、将特殊节点改为普通节点，轨道恢复为 7 轨；超出 7 轨或未对齐的音符移到最近轨道（可能与其他音符重叠，完全重合的会合并）。\n是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );
@@ -4565,7 +4565,7 @@ function ChartEditorController() {
   const requestHabahiroRegressionConfirm = useCallback(() => {
     return new Promise<boolean>((resolve) => {
       showDialog(
-        "关闭「HABAHIRO」将不可逆地修改当前谱面（宽音符转为单宽、移除变轨事件），并清空撤销记录。是否继续？",
+        "关闭「HABAHIRO」会修改当前谱面并清空撤销记录（无法撤销）：\n宽音符转为单宽，移除变轨事件。\n是否继续？",
         "warning",
         { onConfirm: () => resolve(true), onCancel: () => resolve(false) },
       );

@@ -295,7 +295,7 @@ export class AutonomousSimulatorModule {
       this.closeTerminal(moduleFailure(
         "platform-unavailable",
         SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY,
-        "画面渲染被系统中断，本次播放已中止，请重试。",
+        "画面绘制被系统中断，本次播放已中止，请重试。",
       ));
       return accepted(undefined);
     }
