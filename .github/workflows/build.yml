@@ -280,7 +280,16 @@ jobs:
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$APK_ASSET" "$RUNNER_TEMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_ASSET"
-          gh release upload "$TAG" "$APK_ASSET" --clobber
+          # GitHub sometimes answers an upload that went through with an error (a retry meeting the file it just
+          # took): an asset of the same name and size there counts as uploaded.
+          upload() {
+            gh release upload "$TAG" "$1" --clobber && return 0
+            local size
+            size="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$1\") | .size")"
+            [ "$size" = "$(wc -c < "$1" | tr -d ' ')" ] && echo "::warning::$1 上传时报错，但 release 里已有完整的文件" && return 0
+            return 1
+          }
+          upload "$APK_ASSET"
 
       - name: Build and upload release bundle
         if: matrix.platform != 'macos' && matrix.platform != 'android'
@@ -317,7 +326,16 @@ jobs:
           "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet "dmgbuild==2.0.0"
           DMG_ASSET="${PROJECT_NAME}_${VERSION}_darwin_${ASSET_ARCH}.dmg"
           "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s .github/macos-dmg-settings.py -D app="$APP" "$PROJECT_NAME" "$DMG_ASSET"
-          gh release upload "$TAG" "$DMG_ASSET" --clobber
+          # GitHub sometimes answers an upload that went through with an error (a retry meeting the file it just
+          # took): an asset of the same name and size there counts as uploaded.
+          upload() {
+            gh release upload "$TAG" "$1" --clobber && return 0
+            local size
+            size="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$1\") | .size")"
+            [ "$size" = "$(wc -c < "$1" | tr -d ' ')" ] && echo "::warning::$1 上传时报错，但 release 里已有完整的文件" && return 0
+            return 1
+          }
+          upload "$DMG_ASSET"
 
   publish:
     name: Publish release
