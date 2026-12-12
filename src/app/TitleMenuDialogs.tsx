@@ -10,7 +10,7 @@ import { BuiltinResourcePresentationProvider } from "../resources/applicationRes
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
 import { useBestdoriAccount } from "./useBestdoriAccount";
 import { checkForUpdate, openExternalUrl, PROJECT_REPOSITORY_URL, releaseDate, UpdateCheckError, type UpdateCheckResult } from "./updateCheck";
-import { version } from "../../package.json";
+import { APP_VERSION, APP_VERSION_LABEL } from "./appVersion";
 
 /** The title's own credit line (in place of the original's copyright). */
 export const TITLE_CREDIT_TEXT = "@WindowsSov8forUs 开发非官方程序，由 Claude 协助";
@@ -110,7 +110,7 @@ export function TitleMenuDialogs({ window, onWindow }: { window: Window; onWindo
       <div className="transfer-body">
         <div className="transfer-page" style={{ overflow: "visible" }}>
           {ABOUT_LINES.map((line, index) => <OriginalFormMessage key={index}
-            text={index === 0 ? `GarupaEditor  ${version}` : line} lines={line.split("\n").length} />)}
+            text={index === 0 ? `GarupaEditor  ${APP_VERSION_LABEL}` : line} lines={line.split("\n").length} />)}
         </div>
         <div className="transfer-actions" style={buttonRow}>
           <OriginalFormButton tone="pink" onClick={() => void openExternalUrl(PROJECT_REPOSITORY_URL)}>项目主页</OriginalFormButton>
@@ -142,7 +142,7 @@ function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }
     setState({ status: "checking" });
     const force = forceNext.current;
     forceNext.current = false;
-    checkForUpdate(version, controller.signal, force)
+    checkForUpdate(APP_VERSION, controller.signal, force)
       .then(result => setState({ status: "done", result }))
       .catch(cause => { if (!controller.signal.aborted) setState({ status: "failed",
         message: cause instanceof UpdateCheckError ? cause.message : "无法连接 GitHub" }); });

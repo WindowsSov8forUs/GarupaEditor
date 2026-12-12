@@ -1,0 +1,84 @@
+// node --test scripts/release.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  batch, compareVersions, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
+  wixVersion, wrapNotes,
+} from "./release.mjs";
+
+const TAGS = ["0.3.0", "0.4.0-alpha.9", "0.4.0-alpha.10", "0.4.0-rc.7", "0.4.0"];
+
+test("versions order as SemVer", () => {
+  assert.ok(compareVersions("0.4.0-alpha.10", "0.4.0-alpha.9") > 0);
+  assert.ok(compareVersions("0.4.0", "0.4.0-rc.7") > 0);
+  assert.ok(compareVersions("0.4.1-beta.2", "0.4.1-beta.10") < 0);
+  assert.equal(lastRelease(TAGS), "0.4.0");
+  assert.equal(lastRelease(["0.1.0-beta.1"]), "0.0.0");
+});
+
+test("betas are numbered after the planned version", () => {
+  assert.equal(nextBeta(TAGS, "0.4.1"), "0.4.1-beta.1");
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1-beta.2"], "0.4.1"), "0.4.1-beta.3");
+  // Planned on: 0.5.0 starts its own numbers, 0.4.1's stay as they are.
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1-beta.2"], "0.5.0"), "0.5.0-beta.1");
+  assert.equal(nextBeta(TAGS, "1.0.0-dev"), "1.0.0-beta.1");
+  // The next version not decided yet (still the last release's): no beta.
+  assert.equal(nextBeta(TAGS, "0.4.0"), null);
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.4.1"), null);
+  assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.5.0"), "0.5.0-beta.1");
+});
+
+const release = (tag, notes, extra = {}) => ({ tag_name: `v${tag}`, id: tag, draft: false,
+  body: notes ? `${wrapNotes(notes)}\n\n来自 #1` : "自动构建", ...extra });
+
+test("the betas waiting for a release, oldest version first", () => {
+  const releases = [release("0.4.0"), release("0.4.0-rc.7"), release("0.4.1-beta.1"), release("0.4.1-beta.3"),
+    release("0.4.1-beta.2"), release("0.5.0-beta.1"), release("0.5.0-beta.2", null, { draft: true })];
+  assert.deepEqual(pendingBetas(releases), [{ version: "0.4.1", tag: "v0.4.1-beta.3" }, { version: "0.5.0", tag: "v0.5.0-beta.1" }]);
+  assert.deepEqual(pendingBetas([...releases, release("0.4.1")]), [{ version: "0.5.0", tag: "v0.5.0-beta.1" }]);
+  assert.deepEqual(pendingBetas([release("0.4.0")]), []);
+});
+
+test("a release makes its round's pre-releases outdated", () => {
+  const releases = [release("0.4.0"), release("0.4.0-rc.7"), release("0.4.1-beta.1"), release("0.4.1-beta.2", null, { draft: true }),
+    release("0.5.0-beta.1")];
+  assert.deepEqual(outdatedPrereleases(releases, "0.4.1").map(({ tag }) => tag), ["v0.4.1-beta.1", "v0.4.1-beta.2"]);
+  assert.deepEqual(outdatedPrereleases(releases, "0.5.0").map(({ tag }) => tag), ["v0.4.1-beta.1", "v0.4.1-beta.2", "v0.5.0-beta.1"]);
+  assert.deepEqual(outdatedPrereleases([...releases, release("0.4.1")], "0.5.0").map(({ tag }) => tag), ["v0.5.0-beta.1"]);
+});
+
+test("the MSI version keeps only numbers", () => {
+  assert.equal(wixVersion("0.4.1-beta.3"), "0.4.1.3");
+  assert.equal(wixVersion("0.4.1"), "0.4.1");
+  assert.equal(wixVersion("0.4.0-rc"), "0.4.0");
+});
+
+test("PR notes come from the 更新日志 section", () => {
+  const body = "说明\n\n## 更新日志\n<!-- 写给用户 -->\n- 修复 A\n- 新增 B\n\n## 测试\n- 跑过";
+  assert.equal(prNotes(body, "fix: x"), "- 修复 A\n- 新增 B");
+  assert.equal(prNotes("## 更新日志\r\n\r\n- 只有一条\r\n", "t"), "- 只有一条");
+  assert.equal(prNotes("没有这一节", "fix: 标题"), "- fix: 标题");
+  assert.equal(prNotes("## 更新日志\n<!-- 空 -->\n## 测试", "fix: 标题"), "- fix: 标题");
+  assert.equal(prNotes(null, "t"), "- t");
+  // The template's empty bullet left as it is.
+  assert.equal(prNotes("## 更新日志\n\n- \n\n## 说明\n", "fix: 标题"), "- fix: 标题");
+});
+
+test("a release gathers its betas' notes since the last release", () => {
+  const releases = [
+    release("0.5.0-beta.1", "- C"), release("0.4.1-beta.2", "- B"), release("0.4.1-beta.1", "- A"),
+    release("0.4.0"), release("0.4.0-rc.7", "- 旧的"), release("0.5.0-beta.2", "- 草稿", { draft: true }),
+  ];
+  assert.equal(releaseNotes("0.5.0", releases), "- A\n- B\n- C");
+  assert.equal(releaseNotes("0.4.1", releases), "- A\n- B");
+  assert.equal(releaseNotes("0.5.0", [...releases, release("0.4.1")]), "- C");
+});
+
+test("PRs merged close together make one beta", () => {
+  const pr = (number, labels = [], body = `## 更新日志\n- 改动 ${number}`) => ({ number, title: `PR ${number}`, body, labels });
+  assert.deepEqual(batch([pr(1), pr(2)]), { release: true, notes: "- 改动 1\n- 改动 2", numbers: [1, 2] });
+  // A no-beta PR after one that was not released yet: that one is still released.
+  assert.deepEqual(batch([pr(1), pr(2, ["no-beta"])]), { release: true, notes: "- 改动 1", numbers: [1] });
+  assert.equal(batch([pr(3, ["no-beta"])]).release, false);
+  assert.equal(batch([pr(6, [], "没有更新日志")]).notes, "- PR 6");
+});

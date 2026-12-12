@@ -1,0 +1,139 @@
+name: Stable Release
+
+# Run by hand (Actions → Stable Release → Run workflow, on main), or `gh workflow run "Stable Release"`: promotes a
+# published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the one
+# version whose betas wait for a release; with more than one waiting, the run lists them and asks for the tag. The notes are its betas' since the last release; once published,
+# the round's pre-releases (releases and tags) are deleted. The next version is not planned here: until someone sets
+# it (`npm run set-version`), merges release no betas.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要转为正式版的测试版 tag，如 v0.4.1-beta.3（留空：只有一个版本在等待时自动选它）
+        required: false
+        type: string
+        default: ""
+      draft:
+        description: 只建草稿，不发布、不清理、不改 dev（试运行）
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    name: Tag release
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.choose.outputs.tag }}
+      version: ${{ steps.choose.outputs.version }}
+      notes: ${{ steps.choose.outputs.notes }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::正式版只从 main 发布，请在 main 上运行（当前：$GITHUB_REF_NAME）"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Choose beta and tag release
+        id: choose
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases" --jq '.[]' > "$RUNNER_TEMP/releases.jsonl"
+          pending="$(node scripts/release.mjs pending < "$RUNNER_TEMP/releases.jsonl")"
+          echo "Waiting for a release: $pending"
+          beta="$INPUT_TAG"
+          if [ -z "$beta" ]; then
+            count="$(node -p "JSON.parse(process.argv[1]).length" "$pending")"
+            if [ "$count" = "0" ]; then
+              echo "::error::没有等待发布正式版的测试版"
+              exit 1
+            fi
+            if [ "$count" != "1" ]; then
+              echo "::error::有多个版本在等待发布正式版，请填写要转正的 tag：$(node -p "JSON.parse(process.argv[1]).map(beta => beta.version + ' → ' + beta.tag).join('，')" "$pending")"
+              exit 1
+            fi
+            beta="$(node -p "JSON.parse(process.argv[1])[0].tag" "$pending")"
+          fi
+          case "$beta" in v*) ;; *) beta="v$beta" ;; esac
+          if ! node -e "
+            const tag = process.argv[1];
+            const releases = require('fs').readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+            const found = releases.find(release => release.tag_name === tag);
+            process.exit(found && !found.draft && found.prerelease ? 0 : 1);" "$beta" "$RUNNER_TEMP/releases.jsonl"; then
+            echo "::error::$beta 不是已发布的测试版"
+            exit 1
+          fi
+          version="${beta#v}"
+          version="${version%%-*}"
+          last="$(node scripts/release.mjs last-release)"
+          newer="$(node --input-type=module -e "import { compareVersions } from './scripts/release.mjs'; console.log(compareVersions(process.argv[1], process.argv[2]) > 0)" "$version" "$last")"
+          if [ "$newer" != "true" ]; then
+            echo "::error::$version 不比上一个正式版 $last 新"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::标签 v$version 已存在"
+            exit 1
+          fi
+          notes="$(node scripts/release.mjs release-notes "$version" < "$RUNNER_TEMP/releases.jsonl")"
+          if [ -z "$notes" ]; then
+            notes="自动构建 GarupaEditor 的多平台可安装发布包。"
+          fi
+          commit="$(git rev-list -n 1 "$beta")"
+          git tag "v$version" "$commit"
+          git push origin "refs/tags/v$version"
+          echo "Release: v$version from $beta (${commit:0:7}), last release $last"
+          {
+            echo "tag=v$version"
+            echo "version=$version"
+            echo "notes<<RELEASE_NOTES_EOF"
+            echo "$notes"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      notes: ${{ needs.tag.outputs.notes }}
+      publish: ${{ !inputs.draft }}
+      latest: true
+    secrets: inherit
+
+  # The round's betas are outdated by the release: their releases and tags go.
+  clean-betas:
+    name: Delete outdated betas
+    needs: [tag, build]
+    if: ${{ !inputs.draft }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Delete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases" --jq '.[]' | node scripts/release.mjs outdated "$VERSION" | while read -r tag id; do
+            gh api -X DELETE "repos/$repo/releases/$id"
+            gh api -X DELETE "repos/$repo/git/refs/tags/$tag" || echo "::warning::$tag 的 tag 没能删除"
+            echo "Deleted $tag"
+          done
