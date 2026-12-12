@@ -7,6 +7,10 @@
 //   node scripts/release.mjs set <version>            write the version into package.json, package-lock.json,
 //                                                    src-tauri/Cargo.toml, src-tauri/Cargo.lock, tauri.conf.json
 //   node scripts/release.mjs wix <version>            write the MSI's numeric version into tauri.conf.json
+//   node scripts/release.mjs updater-config <version> make the build's updater artifacts (signed installers) and
+//                                                    point its updater at the manifest of its channel
+//   node scripts/release.mjs manifest <release.json> <sig dir>   the updater manifest of a published release
+//   node scripts/release.mjs newer <a> <b>            whether version <a> is newer than <b> (true / false)
 //   node scripts/release.mjs next-beta <planned>      the next X.Y.Z-beta.N from the repository's tags (empty
 //                                                    while <planned> is not past the last release)
 //   node scripts/release.mjs last-release             the newest release (no pre-release part) among the tags
@@ -19,7 +23,7 @@
 //   node scripts/release.mjs outdated <version>       the pre-releases a release of <version> makes outdated
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -203,6 +207,46 @@ export function setWixVersion(version) {
 }
 
 /** GitHub's release list on stdin: one JSON array, or one release per line (`gh api --paginate --jq '.[]'`). */
+/** Where the updater manifests live: assets of the release `updater` (betas follow beta.json, releases stable.json). */
+export const UPDATER_MANIFEST_BASE = "https://github.com/WindowsSov8forUs/GarupaEditor/releases/download/updater";
+
+/** The manifests a published version goes into: a release into both (it is newer than its betas), a beta into beta. */
+export const manifestChannels = version => (isRelease(version) ? ["stable", "beta"] : ["beta"]);
+
+/** The build's updater: signed installers made, and the manifest of its channel followed. */
+export function setUpdaterConfig(version) {
+  const file = `${ROOT}/src-tauri/tauri.conf.json`, config = JSON.parse(readFileSync(file, "utf8"));
+  config.bundle.createUpdaterArtifacts = true;
+  config.plugins.updater.endpoints = [`${UPDATER_MANIFEST_BASE}/${isRelease(version) ? "stable" : "beta"}.json`];
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+/** The release assets the updater installs, by the platform keys tauri-plugin-updater looks up. */
+const UPDATER_ASSETS = [
+  { suffix: "_windows_x64-setup.exe", keys: ["windows-x86_64-nsis", "windows-x86_64"] },
+  { suffix: "_windows_x64.msi", keys: ["windows-x86_64-msi"] },
+  { suffix: "_windows_arm64-setup.exe", keys: ["windows-aarch64-nsis", "windows-aarch64"] },
+  { suffix: "_windows_arm64.msi", keys: ["windows-aarch64-msi"] },
+  { suffix: "_darwin_x64.app.tar.gz", keys: ["darwin-x86_64-app", "darwin-x86_64"] },
+  { suffix: "_darwin_aarch64.app.tar.gz", keys: ["darwin-aarch64-app", "darwin-aarch64"] },
+];
+
+/**
+ * The updater manifest of a release (GitHub's release object): each installer that has its signature (`<asset>.sig`,
+ * its text in `signatures`) under its platform keys. A platform without a signed installer is left out.
+ */
+export function updaterManifest(release, signatures) {
+  const version = release.tag_name.replace(/^v/, "");
+  const platforms = {};
+  for (const { suffix, keys } of UPDATER_ASSETS) {
+    const asset = release.assets.find(item => item.name.endsWith(suffix));
+    const signature = asset && signatures[`${asset.name}.sig`];
+    if (!asset || !signature) continue;
+    for (const key of keys) platforms[key] = { url: asset.browser_download_url, signature: signature.trim() };
+  }
+  return { version, notes: notesOf(release.body) || String(release.body ?? "").trim(), pub_date: release.published_at, platforms };
+}
+
 function readReleases() {
   const text = readFileSync(0, "utf8").trim();
   if (!text) return [];
@@ -222,6 +266,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     case "outdated": for (const { tag, id } of outdatedPrereleases(readReleases(), String(argument).replace(/^v/, ""))) out(`${tag} ${id}`); break;
     case "pr-notes": out(prNotes(process.env.PR_BODY, process.env.PR_TITLE)); break;
     case "batch": out(JSON.stringify(batch(readReleases()))); break;
+    case "updater-config": setUpdaterConfig(String(argument ?? "").replace(/^v/, "")); break;
+    case "manifest": {
+      const release = JSON.parse(readFileSync(argument, "utf8")), directory = process.argv[4];
+      const signatures = Object.fromEntries(release.assets.filter(item => existsSync(`${directory}/${item.name}.sig`))
+        .map(item => [`${item.name}.sig`, readFileSync(`${directory}/${item.name}.sig`, "utf8")]));
+      out(JSON.stringify(updaterManifest(release, signatures), null, 2));
+      break;
+    }
+    case "newer": out(String(compareVersions(String(argument).replace(/^v/, ""), String(process.argv[4]).replace(/^v/, "")) > 0)); break;
     case "release-notes": out(releaseNotes(String(argument ?? "").replace(/^v/, ""), readReleases())); break;
     default:
       process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|batch|pending|release-notes|outdated …\n");

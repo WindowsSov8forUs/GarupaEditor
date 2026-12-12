@@ -76,6 +76,7 @@ jobs:
           # The batch: the PRs whose merges no published release or beta carries yet.
           excludes=()
           for tag in $published; do
+            case "$tag" in v[0-9]*) ;; *) continue ;; esac
             if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then excludes+=("^refs/tags/$tag"); fi
           done
           : > "$RUNNER_TEMP/prs.jsonl"

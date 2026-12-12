@@ -11,6 +11,8 @@ import { listApplicationBuiltinImages } from "../resources/builtin/builtinResour
 import { useBestdoriAccount } from "./useBestdoriAccount";
 import { checkForUpdate, openExternalUrl, PROJECT_REPOSITORY_URL, releaseDate, UpdateCheckError, type UpdateCheckResult } from "./updateCheck";
 import { APP_VERSION, APP_VERSION_LABEL } from "./appVersion";
+import { canInstallUpdates, installUpdate } from "./appUpdate";
+import { appLog } from "../logging/applicationLogger";
 
 /** The title's own credit line (in place of the original's copyright). */
 export const TITLE_CREDIT_TEXT = "@WindowsSov8forUs 开发非官方程序，由 Claude 协助";
@@ -126,6 +128,9 @@ export function TitleMenuDialogs({ window, onWindow }: { window: Window; onWindo
 }
 
 type UpdateState = { status: "checking" } | { status: "done"; result: UpdateCheckResult } | { status: "failed"; message: string };
+/** Installing the newer version found: asked first (the app restarts), then downloaded with its progress. */
+type InstallState = { phase: "confirm" } | { phase: "downloading"; percent: number | null } | { phase: "installing" }
+  | { phase: "failed"; message: string };
 
 /** Space above and below the update window's one line, so the window is not flat (design px). */
 const UPDATE_MESSAGE_PADDING = 14;
@@ -136,10 +141,12 @@ function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }
   const [attempt, setAttempt] = useState(0);
   // Set by 重试 for the next check only; reopening the window may reuse a recent result again.
   const forceNext = useRef(false);
+  const [install, setInstall] = useState<InstallState | null>(null);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setState({ status: "checking" });
+    setInstall(null);
     const force = forceNext.current;
     forceNext.current = false;
     checkForUpdate(APP_VERSION, controller.signal, force)
@@ -152,19 +159,45 @@ function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }
   const newer = state.status === "done" && state.result.newer;
   const published = latest ? releaseDate(latest.publishedAt) : "";
   // One sentence per state (the running version is in the title's corner); the message keeps one height throughout.
-  const text = state.status === "checking" ? "正在检查更新……"
-    : state.status === "failed" ? `检查更新失败：${state.message}`
-      : newer ? `发现新版本：${latest!.version}${published ? `（${published}）` : ""}`
-        : "当前已是最新版本";
-  return <OriginalTransferDialog open={open} title="检查更新" fitContent onClose={onClose}>
+  const busy = install?.phase === "downloading" || install?.phase === "installing";
+  const startInstall = () => {
+    setInstall({ phase: "downloading", percent: null });
+    installUpdate(({ downloaded, total }) => {
+      setInstall(downloaded > 0 && total && downloaded >= total ? { phase: "installing" }
+        : { phase: "downloading", percent: total ? Math.floor(downloaded / total * 100) : null });
+    }).then(installed => {
+      if (!installed) setInstall({ phase: "failed", message: "这个版本暂时不能在应用内更新，请前往下载" });
+    }).catch(cause => {
+      appLog("error", "update.install-failed", { error: cause, version: latest?.version });
+      setInstall({ phase: "failed", message: "无法下载或安装更新，请稍后重试或前往下载" });
+    });
+  };
+  const text = install?.phase === "confirm" ? `更新到 ${latest!.version} 需要下载并安装新版本，完成后 GarupaEditor 会重新启动。`
+    : install?.phase === "downloading" ? `正在下载更新……${install.percent === null ? "" : ` ${install.percent}%`}`
+      : install?.phase === "installing" ? "正在安装更新，完成后会重新启动……"
+        : install?.phase === "failed" ? `更新失败：${install.message}`
+          : state.status === "checking" ? "正在检查更新……"
+            : state.status === "failed" ? `检查更新失败：${state.message}`
+              : newer ? `发现新版本：${latest!.version}${published ? `（${published}）` : ""}`
+                : "当前已是最新版本";
+  // While it downloads and installs, the window stays: closing it would not stop the update.
+  const close = () => { if (!busy) onClose(); };
+  return <OriginalTransferDialog open={open} title="检查更新" fitContent onClose={close}>
     <div className="transfer-body">
       <div className="transfer-page" style={{ overflow: "visible" }}>
         <div style={{ padding: `${UPDATE_MESSAGE_PADDING}px 0` }}><OriginalFormMessage text={text} /></div>
       </div>
       <div className="transfer-actions" style={{ minWidth: 2 * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X }}>
-        {newer && <OriginalFormButton tone="pink" onClick={() => void openExternalUrl(latest!.url)}>前往下载</OriginalFormButton>}
-        {state.status === "failed" && <OriginalFormButton tone="pink" onClick={() => { forceNext.current = true; setAttempt(value => value + 1); }}>重试</OriginalFormButton>}
-        <OriginalFormButton onClick={onClose}>关闭</OriginalFormButton>
+        {install?.phase === "confirm" ? <>
+          <OriginalFormButton tone="pink" onClick={startInstall}>更新</OriginalFormButton>
+          <OriginalFormButton onClick={() => setInstall(null)}>取消</OriginalFormButton>
+        </> : busy ? null : <>
+          {newer && install === null && canInstallUpdates()
+            ? <OriginalFormButton tone="pink" onClick={() => setInstall({ phase: "confirm" })}>更新</OriginalFormButton>
+            : newer && <OriginalFormButton tone="pink" onClick={() => void openExternalUrl(latest!.url)}>前往下载</OriginalFormButton>}
+          {state.status === "failed" && <OriginalFormButton tone="pink" onClick={() => { forceNext.current = true; setAttempt(value => value + 1); }}>重试</OriginalFormButton>}
+          <OriginalFormButton onClick={onClose}>关闭</OriginalFormButton>
+        </>}
       </div>
     </div>
   </OriginalTransferDialog>;
