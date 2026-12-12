@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  batch, compareVersions, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
+  batch, compareVersions, manifestChannels, updaterManifest, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
   wixVersion, wrapNotes,
 } from "./release.mjs";
 
@@ -81,4 +81,23 @@ test("PRs merged close together make one beta", () => {
   assert.deepEqual(batch([pr(1), pr(2, ["no-beta"])]), { release: true, notes: "- 改动 1", numbers: [1] });
   assert.equal(batch([pr(3, ["no-beta"])]).release, false);
   assert.equal(batch([pr(6, [], "没有更新日志")]).notes, "- PR 6");
+});
+
+test("the updater manifest lists the signed installers by platform", () => {
+  const asset = name => ({ name, browser_download_url: `https://example/${name}` });
+  const release = { tag_name: "v0.4.1-beta.3", published_at: "2026-12-13T00:00:00Z", body: `${wrapNotes("- 改动")}\n\n来自 #1`,
+    assets: ["GarupaEditor_0.4.1-beta.3_windows_x64-setup.exe", "GarupaEditor_0.4.1-beta.3_windows_x64.msi",
+      "GarupaEditor_0.4.1-beta.3_darwin_aarch64.app.tar.gz", "GarupaEditor_0.4.1-beta.3_darwin_aarch64.dmg",
+      "GarupaEditor_0.4.1-beta.3_linux_amd64.deb"].map(asset) };
+  const manifest = updaterManifest(release, {
+    "GarupaEditor_0.4.1-beta.3_windows_x64-setup.exe.sig": "sigA\n",
+    "GarupaEditor_0.4.1-beta.3_darwin_aarch64.app.tar.gz.sig": "sigB",
+  });
+  assert.equal(manifest.version, "0.4.1-beta.3");
+  assert.equal(manifest.notes, "- 改动");
+  assert.deepEqual(Object.keys(manifest.platforms).sort(), ["darwin-aarch64", "darwin-aarch64-app", "windows-x86_64", "windows-x86_64-nsis"]);
+  assert.equal(manifest.platforms["windows-x86_64"].signature, "sigA");
+  assert.equal(manifest.platforms["darwin-aarch64"].url, "https://example/GarupaEditor_0.4.1-beta.3_darwin_aarch64.app.tar.gz");
+  assert.deepEqual(manifestChannels("0.4.1"), ["stable", "beta"]);
+  assert.deepEqual(manifestChannels("0.4.1-beta.3"), ["beta"]);
 });

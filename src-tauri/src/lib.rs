@@ -1608,6 +1608,12 @@ pub fn run() {
             if let Err(error) = app_handle.plugin(application_log::plugin()) {
                 eprintln!("initialize application log failed: {error}");
             }
+            // Updates installed from the app (检查更新), desktop only: Android has no updater.
+            #[cfg(desktop)]
+            {
+                app_handle.plugin(tauri_plugin_updater::Builder::new().build())?;
+                app_handle.plugin(tauri_plugin_process::init())?;
+            }
             application_log::initialize(&app_handle);
             download::initialize(app_handle.clone());
             if let Ok(directory) = resolve_app_storage_root(&app_handle) { system_proxy::initialize(&directory); }

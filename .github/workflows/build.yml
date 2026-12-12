@@ -36,6 +36,9 @@ env:
   NOTGARUPA_UPLOAD_KEY: ${{ secrets.NOTGARUPA_UPLOAD_KEY }}
   # The front end shows a build without it as a local one (src/app/appVersion.ts).
   GARUPA_RELEASE_BUILD: "1"
+  # Signs the installers the app's updater installs (checked against the public key in tauri.conf.json).
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
   create-release:
@@ -229,6 +232,20 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: node scripts/release.mjs set "$TAG"
 
+      # Windows and macOS install updates from the app: their installers are signed for it (Linux packages update
+      # through the system, Android has no updater).
+      - name: Enable updater artifacts
+        if: matrix.platform == 'windows' || matrix.platform == 'macos'
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY 未设置：这个版本的安装包不签名，应用内无法更新到它"
+            exit 0
+          fi
+          node scripts/release.mjs updater-config "$TAG"
+
       - name: Prepare Windows WebView2 loader fallback
         if: matrix.platform == 'windows' && matrix.arch == 'x64'
         shell: pwsh
@@ -301,6 +318,30 @@ jobs:
           tagName: ${{ inputs.tag }}
           args: ${{ matrix.tauriArgs }}
           assetNamePattern: "${{ env.PROJECT_NAME }}_[version]_[platform]_[arch][setup][ext]"
+          # The updater manifests are written once the release is published (job publish), the signatures below.
+          includeUpdaterJson: false
+          uploadUpdaterSignatures: false
+
+      - name: Upload Windows updater signatures
+        if: matrix.platform == 'windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || exit 0
+          VERSION="$(node -p "require('./package.json').version")"
+          BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle"
+          for kind in nsis msi; do
+            sigs=("$BUNDLE/$kind"/*.sig)
+            if [ "${#sigs[@]}" -ne 1 ] || [ ! -f "${sigs[0]}" ]; then
+              echo "::error::$kind 的更新签名应有一个，找到：${sigs[*]}"
+              exit 1
+            fi
+            if [ "$kind" = nsis ]; then name="${PROJECT_NAME}_${VERSION}_windows_${{ matrix.arch }}-setup.exe.sig"; else name="${PROJECT_NAME}_${VERSION}_windows_${{ matrix.arch }}.msi.sig"; fi
+            cp "${sigs[0]}" "$name"
+            gh release upload "$TAG" "$name" --clobber
+          done
 
       - name: Build macOS app
         if: matrix.platform == 'macos'
@@ -336,6 +377,14 @@ jobs:
             return 1
           }
           upload "$DMG_ASSET"
+          # The updater's archive of the app and its signature (made when the updater key is set).
+          if [ -f "$APP.tar.gz.sig" ]; then
+            UPDATE_ASSET="${PROJECT_NAME}_${VERSION}_darwin_${ASSET_ARCH}.app.tar.gz"
+            cp "$APP.tar.gz" "$UPDATE_ASSET"
+            cp "$APP.tar.gz.sig" "$UPDATE_ASSET.sig"
+            upload "$UPDATE_ASSET"
+            upload "$UPDATE_ASSET.sig"
+          fi
 
   publish:
     name: Publish release
@@ -358,3 +407,43 @@ jobs:
               draft: false,
               make_latest: process.env.LATEST === 'true' ? 'true' : 'false'
             });
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      # The app's updater reads beta.json (betas) or stable.json (releases), assets of the release `updater`. A
+      # published release goes into its channels' manifests unless they already offer a newer version.
+      - name: Update updater manifests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          work="$RUNNER_TEMP/updater"
+          mkdir -p "$work/sigs"
+          gh api "repos/$repo/releases/tags/$TAG" > "$work/release.json"
+          gh release download "$TAG" --repo "$repo" --pattern '*.sig' --dir "$work/sigs" || true
+          node scripts/release.mjs manifest "$work/release.json" "$work/sigs" > "$work/manifest.json"
+          if [ "$(node -p "Object.keys(require('$work/manifest.json').platforms).length")" = 0 ]; then
+            echo "::notice::$TAG 没有签名的安装包，不写入更新清单"
+            exit 0
+          fi
+          if ! gh release view updater --repo "$repo" >/dev/null 2>&1; then
+            gh release create updater --repo "$repo" --target main --prerelease --title "自动更新清单" \
+              --notes "GarupaEditor 应用内更新读取的清单（beta.json：测试版，stable.json：正式版），由发布流程自动维护，请勿删除。"
+          fi
+          version="$(node -p "require('$work/manifest.json').version")"
+          for channel in $(node --input-type=module -e "import { manifestChannels } from './scripts/release.mjs'; console.log(manifestChannels(process.argv[1]).join(' '))" "$version"); do
+            if gh release download updater --repo "$repo" --pattern "$channel.json" --output "$work/old-$channel.json" 2>/dev/null; then
+              old="$(node -p "require('$work/old-$channel.json').version")"
+              if [ "$(node scripts/release.mjs newer "$old" "$version")" = true ]; then
+                echo "$channel.json keeps $old (newer than $version)"
+                continue
+              fi
+            fi
+            cp "$work/manifest.json" "$work/$channel.json"
+            gh release upload updater "$work/$channel.json" --repo "$repo" --clobber
+            echo "$channel.json -> $version"
+          done
