@@ -7,7 +7,7 @@ import { UserFacingError } from "../services/userFacingError";
 import { notesOf } from "./releaseNotes.mjs";
 
 export const PROJECT_REPOSITORY_URL = "https://github.com/WindowsSov8forUs/GarupaEditor";
-const RELEASES_API = "https://api.github.com/repos/WindowsSov8forUs/GarupaEditor/releases?per_page=20";
+const RELEASES_API = "https://api.github.com/repos/WindowsSov8forUs/GarupaEditor/releases";
 
 export type ReleaseInfo = { version: string; url: string; publishedAt: string; notes: string };
 
@@ -52,9 +52,12 @@ export function compareVersions(a: string, b: string): number {
 export class UpdateCheckError extends UserFacingError {}
 
 export async function checkForUpdate(current: string, signal?: AbortSignal): Promise<ReleaseInfo | null> {
+  // A long run of betas can push the latest stable release off the first page.
+  const includePrereleases = isPrereleaseVersion(current);
+  const url = includePrereleases ? `${RELEASES_API}?per_page=20` : `${RELEASES_API}/latest`;
   let response: Response;
   try {
-    response = await fetch(RELEASES_API, { signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
+    response = await fetch(url, { signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
   } catch (cause) {
     if (signal?.aborted) throw cause;
     throw new UpdateCheckError("无法连接 GitHub", cause);
@@ -64,17 +67,16 @@ export async function checkForUpdate(current: string, signal?: AbortSignal): Pro
   let releases: { tag_name?: string; html_url?: string; published_at?: string; body?: string;
     draft?: boolean; prerelease?: boolean }[];
   try {
-    releases = await response.json();
+    const result = await response.json();
+    releases = includePrereleases ? result : [result];
   } catch (cause) {
     if (signal?.aborted) throw cause;
     throw new UpdateCheckError("更新信息格式异常，请稍后再试", cause);
   }
   if (!Array.isArray(releases)) throw new UpdateCheckError("更新信息格式异常，请稍后再试");
-  // Testers (a pre-release build) follow pre-releases too; everyone else only releases.
-  const includePrereleases = isPrereleaseVersion(current);
   let latest: ReleaseInfo | null = null;
   for (const release of releases) {
-    if (release.draft || !release.tag_name || !parseVersion(release.tag_name)) continue;
+    if (!release || release.draft || typeof release.tag_name !== "string" || !parseVersion(release.tag_name)) continue;
     if (!includePrereleases && (release.prerelease === true || isPrereleaseVersion(release.tag_name))) continue;
     const version = release.tag_name.replace(/^v/, "");
     if (!latest || compareVersions(version, latest.version) > 0) {
