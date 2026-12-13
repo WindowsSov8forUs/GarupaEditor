@@ -18,6 +18,16 @@ export function downloadFailureKind(value: unknown): DownloadFailureKind | null 
   return typeof value === "string" && DOWNLOAD_FAILURE_KINDS.includes(value) ? value as DownloadFailureKind : null;
 }
 
+/** Native commands and browser downloads keep diagnostics separate from the text shown to the user. */
+export function downloadFailure(value: { message: string; userMessage: string; kind: DownloadFailureKind }, cause: unknown): DownloadFailure;
+export function downloadFailure(value: unknown): DownloadFailure | null;
+export function downloadFailure(value: unknown, cause?: unknown): DownloadFailure | null {
+  if (!value || typeof value !== "object" || !("message" in value) || typeof value.message !== "string"
+    || !("userMessage" in value) || typeof value.userMessage !== "string") return null;
+  const failure = new DownloadFailure(value.message, value.userMessage, downloadFailureKind("kind" in value ? value.kind : null));
+  return cause === undefined ? failure : withCause(failure, cause);
+}
+
 /** The kinds that mean the network or the server could not be reached, as opposed to a bad answer or broken data. */
 function isUnreachableKind(kind: DownloadFailureKind | null | undefined): boolean {
   return kind === "timeout" || kind === "connection" || kind === "request";

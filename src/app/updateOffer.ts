@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { appLog } from "../logging/applicationLogger";
 import { connectNativeDownloads, downloadActivity } from "../services/downloadActivity";
+import { downloadFailure } from "../services/downloadError";
 import { UserFacingError } from "../services/userFacingError";
 import { canInstallUpdates, installUpdate } from "./appUpdate";
 import { APP_VERSION } from "./appVersion";
@@ -32,27 +33,29 @@ function checkManifest(signal: AbortSignal) {
 }
 
 async function checkOffer(signal: AbortSignal): Promise<UpdateOffer | null> {
-  let enabled: boolean | undefined;
+  const kind = canInstallUpdates() ? "install" : "external";
   try {
-    enabled = await (confirmation ??= confirmFrontend());
+    const enabled = await (confirmation ??= confirmFrontend().catch(error => {
+      confirmation = undefined;
+      throw error;
+    }));
     if (enabled && !signal.aborted) {
       const available = await checkManifest(signal);
       if (available) {
         const { version, notes, backendMatches, downloadBytes } = available;
         if (compareVersions(version, APP_VERSION) <= 0) return null;
         if (backendMatches) return { kind: "frontend", version, notes, downloadBytes };
-        return { kind: canInstallUpdates() ? "install" : "external", version, notes,
+        return { kind, version, notes,
           url: `${PROJECT_REPOSITORY_URL}/releases/tag/v${version}`, publishedAt: "" };
       }
     }
   } catch (error) {
-    if (enabled === undefined) confirmation = undefined;
     appLog("warn", "frontend-update.check-failed", { error });
   }
   if (signal.aborted) return null;
   // A missing or rejected manifest says nothing about the latest full release.
   const release = await checkForUpdate(APP_VERSION, signal);
-  return release && { ...release, kind: enabled !== false && canInstallUpdates() ? "install" : "external" };
+  return release && { ...release, kind };
 }
 
 let launchCheck: AbortController | undefined;
@@ -94,10 +97,7 @@ export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: ()
       window.location.reload();
     } catch (cause) {
       release();
-      if (cause && typeof cause === "object" && "userMessage" in cause && typeof cause.userMessage === "string") {
-        throw new UserFacingError(cause.userMessage, cause);
-      }
-      throw cause;
+      throw downloadFailure(cause) ?? cause;
     }
     return;
   }

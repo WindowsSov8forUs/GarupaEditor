@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { BestdoriLoginModal } from "../components/BestdoriLoginModal";
 import { OriginalFormButton, OriginalFormMessage, ORIGINAL_FORM_BUTTON_WIDTH, TRANSFER_PAGE_PADDING_X } from "../components/OriginalFormParts";
+import { OriginalSprite } from "../components/OriginalUi";
 import { OriginalTransferDialog } from "../components/OriginalTransferDialog";
 import { OriginalAuthoredDialog } from "../components/OriginalAuthoredDialog";
 import { OriginalPrefabModel, type OriginalPrefab } from "../components/originalPrefabModel";
@@ -129,6 +130,11 @@ export function TitleMenuDialogs({ window, onWindow }: { window: TitleWindow; on
   </BuiltinResourcePresentationProvider>;
 }
 
+/** Keep the original update dialog’s vertical inset around single messages (design px). */
+const UPDATE_MESSAGE_PADDING = 14;
+/** Five lines at the transfer dialog's line height (.transfer-authored-content in OriginalFormParts.css). */
+const UPDATE_NOTES_MAX_HEIGHT = `${5 * 1.35}em`;
+
 type UpdateView =
   | { step: "checking" | "current" | "installing" }
   | { step: "offer" | "downloading"; offer: UpdateOffer }
@@ -148,12 +154,13 @@ function UpdateDetails({ offer }: { offer: UpdateOffer }) {
   const notes = offer.notes.replace(/^[-*] /gm, "・").replace(/`/g, "").trim();
   return <>
     <OriginalFormMessage text={date ? `${offer.version}（${date}）` : offer.version} />
-    {notes && <div style={{ padding: "12px 16px", borderRadius: 10, background: "#f4f4f6" }}>
+    {notes && <div className="transfer-page transfer-page-static" style={{ position: "relative", overflow: "visible" }}>
+      <OriginalSprite sprite="bg_form_text" scale={1} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
       <div className="transfer-page" aria-label="更新日志" tabIndex={0}
-        style={{ maxHeight: "6.75em", padding: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-          textAlign: "left", overscrollBehavior: "contain" }}>{notes}</div>
+        style={{ position: "relative", padding: 0, maxHeight: UPDATE_NOTES_MAX_HEIGHT, whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere", overscrollBehavior: "contain" }}>{notes}</div>
     </div>}
-    <div>{updateDescription(offer)}</div>
+    <OriginalFormMessage text={updateDescription(offer)} />
   </>;
 }
 
@@ -193,13 +200,16 @@ function TitleUpdateDialog({ source, onClose }: { source: "menu" | UpdateOffer |
     : view.step === "installing" ? "下载完成，正在安装并重新启动……"
     : view.step === "failed" ? view.message : "";
   const downloadUrl = view.step === "failed" && view.offer?.kind === "install" ? view.offer.url : null;
-  const buttons = downloadUrl ? 3 : offer || view.step === "failed" ? 2 : 1;
+  // Give the notes and explanation the width of the three-button dialog. Short messages keep the two-button width.
+  const columns = offer || downloadUrl ? 3 : 2;
+  const minWidth = columns * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X;
   return <OriginalTransferDialog open={source !== null} title={title} fitContent busy={busy} onClose={onClose}>
-    <div className="transfer-body" style={{ minWidth: offer ? 740 : 560 }}>
-      <div className="transfer-page transfer-page-static transfer-page-follows-actions" style={{ textAlign: "center", overflow: "visible" }}>
-        {offer ? <UpdateDetails offer={offer} /> : <div style={{ padding: "14px 0" }}>{text}</div>}
+    <div className="transfer-body" style={{ minWidth }}>
+      <div className="transfer-page transfer-page-static transfer-page-follows-actions" style={{ overflow: "visible" }}>
+        {offer ? <UpdateDetails offer={offer} />
+          : <div style={{ padding: `${UPDATE_MESSAGE_PADDING}px 0` }}><OriginalFormMessage text={text} /></div>}
       </div>
-      {view.step !== "installing" && <div className="transfer-actions" style={{ minWidth: buttons * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X }}>
+      {view.step !== "installing" && <div className="transfer-actions">
         {offer && <OriginalFormButton tone="pink" onClick={() => start(offer)}>
           {offer.kind === "frontend" ? "开始下载" : offer.kind === "install" ? "立即更新" : "前往下载"}
         </OriginalFormButton>}

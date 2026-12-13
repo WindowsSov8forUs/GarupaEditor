@@ -242,7 +242,7 @@ export function updaterManifest(release, signatures) {
     if (!asset || !signature) continue;
     for (const key of keys) platforms[key] = { url: asset.browser_download_url, signature: signature.trim() };
   }
-  return { version, notes: notesOf(release.body) || String(release.body ?? "").trim(), pub_date: release.published_at, platforms };
+  return { version, notes: notesOf(release.body, true), pub_date: release.published_at, platforms };
 }
 
 export const FRONTEND_FILE_LIST = "garupa-files.json";
