@@ -4,12 +4,12 @@
  */
 
 import { UserFacingError } from "../services/userFacingError";
+import { notesOf } from "./releaseNotes.mjs";
 
 export const PROJECT_REPOSITORY_URL = "https://github.com/WindowsSov8forUs/GarupaEditor";
 const RELEASES_API = "https://api.github.com/repos/WindowsSov8forUs/GarupaEditor/releases?per_page=20";
 
-export type ReleaseInfo = { version: string; url: string; publishedAt: string };
-export type UpdateCheckResult = { current: string; latest: ReleaseInfo | null; newer: boolean };
+export type ReleaseInfo = { version: string; url: string; publishedAt: string; notes: string };
 
 type Version = { core: number[]; pre: (number | string)[] };
 
@@ -51,7 +51,7 @@ export function compareVersions(a: string, b: string): number {
 /** A failed update check; its message is written for the user. */
 export class UpdateCheckError extends UserFacingError {}
 
-export async function checkForUpdate(current: string, signal?: AbortSignal): Promise<UpdateCheckResult> {
+export async function checkForUpdate(current: string, signal?: AbortSignal): Promise<ReleaseInfo | null> {
   let response: Response;
   try {
     response = await fetch(RELEASES_API, { signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
@@ -61,7 +61,7 @@ export async function checkForUpdate(current: string, signal?: AbortSignal): Pro
   }
   if (response.status === 403 || response.status === 429) throw new UpdateCheckError("GitHub 请求受限，请稍后再试");
   if (!response.ok) throw new UpdateCheckError(`GitHub 服务异常（HTTP ${response.status}）`);
-  let releases: { tag_name?: string; html_url?: string; published_at?: string;
+  let releases: { tag_name?: string; html_url?: string; published_at?: string; body?: string;
     draft?: boolean; prerelease?: boolean }[];
   try {
     releases = await response.json();
@@ -78,10 +78,12 @@ export async function checkForUpdate(current: string, signal?: AbortSignal): Pro
     if (!includePrereleases && (release.prerelease === true || isPrereleaseVersion(release.tag_name))) continue;
     const version = release.tag_name.replace(/^v/, "");
     if (!latest || compareVersions(version, latest.version) > 0) {
-      latest = { version, url: release.html_url ?? `${PROJECT_REPOSITORY_URL}/releases`, publishedAt: release.published_at ?? "" };
+      latest = { version, url: release.html_url ?? `${PROJECT_REPOSITORY_URL}/releases/tag/v${version}`,
+        publishedAt: release.published_at ?? "", notes: notesOf(release.body, true) };
     }
   }
-  return { current, latest, newer: latest !== null && compareVersions(latest.version, current) > 0 };
+  if (!latest) throw new UpdateCheckError("未能从 GitHub 获取版本信息，请稍后重试");
+  return compareVersions(latest.version, current) > 0 ? latest : null;
 }
 
 /** A release's publication date as YYYY-MM-DD (local time); empty when unknown. */

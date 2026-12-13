@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { BestdoriLoginModal } from "../components/BestdoriLoginModal";
 import { OriginalFormButton, OriginalFormMessage, ORIGINAL_FORM_BUTTON_WIDTH, TRANSFER_PAGE_PADDING_X } from "../components/OriginalFormParts";
 import { OriginalTransferDialog } from "../components/OriginalTransferDialog";
@@ -9,9 +9,10 @@ import bestdoriIcon from "../assets/icons/bestdori.webp?url&no-inline";
 import { BuiltinResourcePresentationProvider } from "../resources/applicationResourceContext";
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
 import { useBestdoriAccount } from "./useBestdoriAccount";
-import { checkForUpdate, openExternalUrl, PROJECT_REPOSITORY_URL, releaseDate, UpdateCheckError, type UpdateCheckResult } from "./updateCheck";
-import { APP_VERSION, APP_VERSION_LABEL } from "./appVersion";
-import { canInstallUpdates, installUpdate } from "./appUpdate";
+import { openExternalUrl, PROJECT_REPOSITORY_URL, releaseDate } from "./updateCheck";
+import { checkFromMenu, downloadUpdate, type UpdateOffer } from "./updateOffer";
+import { APP_VERSION_LABEL } from "./appVersion";
+import { describeFailure, userFacingReason } from "../services/userFacingError";
 import { appLog } from "../logging/applicationLogger";
 
 /** The title's own credit line (in place of the original's copyright). */
@@ -86,13 +87,13 @@ const MENU_ACCOUNT_ICON = (() => {
   return { x: at.x - windowAt.x, y: at.y - windowAt.y, size: 64 * at.scaleY * 0.9 };
 })();
 
-type Window = "menu" | "about" | "update" | null;
+export type TitleWindow = "menu" | "about" | "update" | UpdateOffer | null;
 
 /**
  * The windows behind the title's menu button: the menu itself (Bestdori 账号, 关于, 检查更新) and the three it opens.
  * `window` is which one is open; the account window is the editor's own login window.
  */
-export function TitleMenuDialogs({ window, onWindow }: { window: Window; onWindow(next: Window): void }) {
+export function TitleMenuDialogs({ window, onWindow }: { window: TitleWindow; onWindow(next: TitleWindow): void }) {
   const [notice, setNotice] = useState("");
   const account = useBestdoriAccount({ report: setNotice });
   const close = () => onWindow(null);
@@ -120,80 +121,93 @@ export function TitleMenuDialogs({ window, onWindow }: { window: Window; onWindo
         </div>
       </div>
     </OriginalTransferDialog>
-    <TitleUpdateDialog open={window === "update"} onClose={close} />
+    <TitleUpdateDialog source={window === "update" ? "menu" : typeof window === "object" ? window : null}
+      onClose={close} />
     <BestdoriLoginModal {...account.modalProps} errorMessage={notice || account.modalProps.errorMessage}
       onClose={() => { setNotice(""); account.modalProps.onClose(); }}
       onSubmit={() => { setNotice(""); account.modalProps.onSubmit(); }} />
   </BuiltinResourcePresentationProvider>;
 }
 
-type UpdateState = { status: "checking" } | { status: "done"; result: UpdateCheckResult } | { status: "failed"; message: string };
-/** Installing the newer version found: asked first (the app restarts), then downloaded with its progress. */
-type InstallState = { phase: "confirm" } | { phase: "downloading"; percent: number | null } | { phase: "installing" }
-  | { phase: "failed"; message: string };
+type UpdateView =
+  | { step: "checking" | "current" | "installing" }
+  | { step: "offer" | "downloading"; offer: UpdateOffer }
+  | { step: "failed"; offer: UpdateOffer | null; message: string };
 
-/** Space above and below the update window's one line, so the window is not flat (design px). */
-const UPDATE_MESSAGE_PADDING = 14;
+function updateDescription(offer: UpdateOffer) {
+  if (offer.kind !== "frontend") return offer.kind === "install"
+    ? "下载并安装完成后，GarupaEditor 将自动重新启动。"
+    : "此版本需要更新主程序，请前往发布页下载。";
+  const mb = offer.downloadBytes / (1024 * 1024);
+  const size = mb < 0.1 ? "不到 0.1 MB" : `约 ${mb.toFixed(1)} MB`;
+  return `将下载${size} 更新数据，完成后自动刷新画面。`;
+}
 
-function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }) {
-  const [state, setState] = useState<UpdateState>({ status: "checking" });
+function UpdateDetails({ offer }: { offer: UpdateOffer }) {
+  const date = offer.kind === "frontend" ? "" : releaseDate(offer.publishedAt);
+  const notes = offer.notes.replace(/^[-*] /gm, "・").replace(/`/g, "").trim();
+  return <>
+    <OriginalFormMessage text={date ? `${offer.version}（${date}）` : offer.version} />
+    {notes && <div style={{ padding: "12px 16px", borderRadius: 10, background: "#f4f4f6" }}>
+      <div className="transfer-page" aria-label="更新日志" tabIndex={0}
+        style={{ maxHeight: "6.75em", padding: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+          textAlign: "left", overscrollBehavior: "contain" }}>{notes}</div>
+    </div>}
+    <div>{updateDescription(offer)}</div>
+  </>;
+}
+
+function TitleUpdateDialog({ source, onClose }: { source: "menu" | UpdateOffer | null; onClose(): void }) {
+  const [view, setView] = useState<UpdateView>({ step: "checking" });
   const [attempt, setAttempt] = useState(0);
-  const [install, setInstall] = useState<InstallState | null>(null);
-  useEffect(() => {
-    if (!open) return;
+  useLayoutEffect(() => {
+    if (!source) return;
+    if (source !== "menu") { setView({ step: "offer", offer: source }); return; }
     const controller = new AbortController();
-    setState({ status: "checking" });
-    setInstall(null);
-    checkForUpdate(APP_VERSION, controller.signal)
-      .then(result => setState({ status: "done", result }))
-      .catch(cause => { if (!controller.signal.aborted) setState({ status: "failed",
-        message: cause instanceof UpdateCheckError ? cause.message : "无法连接 GitHub" }); });
+    setView({ step: "checking" });
+    void checkFromMenu(controller.signal).then(offer => {
+      if (!controller.signal.aborted) setView(offer ? { step: "offer", offer } : { step: "current" });
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      appLog("warn", "update.check-failed", { error });
+      setView({ step: "failed", offer: null, message: describeFailure("检查更新失败", error, "line") });
+    });
     return () => controller.abort();
-  }, [open, attempt]);
-  const latest = state.status === "done" ? state.result.latest : null;
-  const newer = state.status === "done" && state.result.newer;
-  const published = latest ? releaseDate(latest.publishedAt) : "";
-  // One sentence per state (the running version is in the title's corner); the message keeps one height throughout.
-  const busy = install?.phase === "downloading" || install?.phase === "installing";
-  const startInstall = () => {
-    setInstall({ phase: "downloading", percent: null });
-    installUpdate(({ downloaded, total }) => {
-      setInstall(downloaded > 0 && total && downloaded >= total ? { phase: "installing" }
-        : { phase: "downloading", percent: total ? Math.floor(downloaded / total * 100) : null });
-    }).then(installed => {
-      if (!installed) setInstall({ phase: "failed", message: "这个版本暂时不能在应用内更新，请前往下载" });
-    }).catch(cause => {
-      appLog("error", "update.install-failed", { error: cause, version: latest?.version });
-      setInstall({ phase: "failed", message: "无法下载或安装更新，请稍后重试或前往下载" });
+  }, [source, attempt]);
+
+  const start = (offer: UpdateOffer) => {
+    if (offer.kind === "external") { void openExternalUrl(offer.url); return; }
+    setView({ step: "downloading", offer });
+    void downloadUpdate(offer, () => setView({ step: "installing" })).catch(error => {
+      appLog("error", "update.install-failed", { error, version: offer.version });
+      const reason = userFacingReason(error) ?? (offer.kind === "frontend"
+        ? "无法下载更新数据，请稍后重试。" : "无法下载或安装更新，请稍后重试或前往下载。");
+      setView({ step: "failed", offer, message: `更新失败：${reason}` });
     });
   };
-  const text = install?.phase === "confirm" ? `更新到 ${latest!.version} 需要下载并安装新版本，完成后 GarupaEditor 会重新启动。`
-    : install?.phase === "downloading" ? `正在下载更新……${install.percent === null ? "" : ` ${install.percent}%`}`
-      : install?.phase === "installing" ? "正在安装更新，完成后会重新启动……"
-        : install?.phase === "failed" ? `更新失败：${install.message}`
-          : state.status === "checking" ? "正在检查更新……"
-            : state.status === "failed" ? `检查更新失败：${state.message}`
-              : newer ? `发现新版本：${latest!.version}${published ? `（${published}）` : ""}`
-                : "当前已是最新版本";
-  // While it downloads and installs, the window stays: closing it would not stop the update.
-  const close = () => { if (!busy) onClose(); };
-  return <OriginalTransferDialog open={open} title="检查更新" fitContent onClose={close}>
-    <div className="transfer-body">
-      <div className="transfer-page" style={{ overflow: "visible" }}>
-        <div style={{ padding: `${UPDATE_MESSAGE_PADDING}px 0` }}><OriginalFormMessage text={text} /></div>
+  const busy = view.step === "downloading" || view.step === "installing";
+  const offer = view.step === "offer" || view.step === "downloading" ? view.offer : null;
+  const title = !offer ? "检查更新" : offer.kind === "frontend" ? "需要下载更新数据" : "发现新版本";
+  const text = view.step === "checking" ? "正在检查更新……"
+    : view.step === "current" ? "当前已是最新版本"
+    : view.step === "installing" ? "下载完成，正在安装并重新启动……"
+    : view.step === "failed" ? view.message : "";
+  const downloadUrl = view.step === "failed" && view.offer?.kind === "install" ? view.offer.url : null;
+  const buttons = downloadUrl ? 3 : offer || view.step === "failed" ? 2 : 1;
+  return <OriginalTransferDialog open={source !== null} title={title} fitContent busy={busy} onClose={onClose}>
+    <div className="transfer-body" style={{ minWidth: offer ? 740 : 560 }}>
+      <div className="transfer-page transfer-page-static transfer-page-follows-actions" style={{ textAlign: "center", overflow: "visible" }}>
+        {offer ? <UpdateDetails offer={offer} /> : <div style={{ padding: "14px 0" }}>{text}</div>}
       </div>
-      <div className="transfer-actions" style={{ minWidth: 2 * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X }}>
-        {install?.phase === "confirm" ? <>
-          <OriginalFormButton tone="pink" onClick={startInstall}>更新</OriginalFormButton>
-          <OriginalFormButton onClick={() => setInstall(null)}>取消</OriginalFormButton>
-        </> : busy ? null : <>
-          {newer && install === null && canInstallUpdates()
-            ? <OriginalFormButton tone="pink" onClick={() => setInstall({ phase: "confirm" })}>更新</OriginalFormButton>
-            : newer && <OriginalFormButton tone="pink" onClick={() => void openExternalUrl(latest!.url)}>前往下载</OriginalFormButton>}
-          {state.status === "failed" && <OriginalFormButton tone="pink" onClick={() => setAttempt(value => value + 1)}>重试</OriginalFormButton>}
-          <OriginalFormButton onClick={onClose}>关闭</OriginalFormButton>
-        </>}
-      </div>
+      {view.step !== "installing" && <div className="transfer-actions" style={{ minWidth: buttons * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X }}>
+        {offer && <OriginalFormButton tone="pink" onClick={() => start(offer)}>
+          {offer.kind === "frontend" ? "开始下载" : offer.kind === "install" ? "立即更新" : "前往下载"}
+        </OriginalFormButton>}
+        {view.step === "failed" && <OriginalFormButton tone="pink"
+          onClick={() => view.offer ? start(view.offer) : setAttempt(value => value + 1)}>重试</OriginalFormButton>}
+        {downloadUrl && <OriginalFormButton onClick={() => void openExternalUrl(downloadUrl)}>前往下载</OriginalFormButton>}
+        <OriginalFormButton onClick={onClose}>{offer ? "稍后再说" : "关闭"}</OriginalFormButton>
+      </div>}
     </div>
   </OriginalTransferDialog>;
 }

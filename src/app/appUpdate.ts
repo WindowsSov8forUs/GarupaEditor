@@ -17,13 +17,12 @@ export function canInstallUpdates(): boolean {
   return /Windows|Macintosh|Mac OS X/.test(navigator.userAgent);
 }
 
-export type InstallProgress = { downloaded: number; total: number | null };
-
 /**
  * Downloads and installs the update the manifest offers, then restarts. False when the manifest offers none for this
  * platform (not published for it yet): the caller opens the release page instead.
  */
-export async function installUpdate(onProgress: (progress: InstallProgress) => void): Promise<boolean> {
+export async function installUpdate(onProgress: (downloaded: number, total: number | null) => void,
+  onInstalling: () => void): Promise<boolean> {
   const { check } = await import("@tauri-apps/plugin-updater");
   const update = await check({ timeout: 30_000 });
   if (!update) return false;
@@ -31,7 +30,8 @@ export async function installUpdate(onProgress: (progress: InstallProgress) => v
   await update.downloadAndInstall(event => {
     if (event.event === "Started") total = event.data.contentLength ?? null;
     else if (event.event === "Progress") downloaded += event.data.chunkLength;
-    onProgress({ downloaded, total });
+    else if (event.event === "Finished") { onInstalling(); return; }
+    onProgress(downloaded, total);
   });
   // Windows: the installer has already closed the app. macOS: the new bundle is in place, start it.
   const { relaunch } = await import("@tauri-apps/plugin-process");
