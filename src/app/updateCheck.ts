@@ -48,22 +48,10 @@ export function compareVersions(a: string, b: string): number {
   return left.pre.length - right.pre.length;
 }
 
-/** How long a successful check is reused before GitHub is asked again (in this run of the app). */
-const CHECK_CACHE_MS = 5 * 60 * 1000;
-let cachedCheck: { at: number; current: string; result: UpdateCheckResult } | null = null;
-
-/** A failed check, its reason in words for the window (GitHub's status, or no connection). */
 /** A failed update check; its message is written for the user. */
 export class UpdateCheckError extends UserFacingError {}
 
-/**
- * The newest release against `current`. A result from the last few minutes is reused (GitHub limits unauthenticated
- * requests); `force` (重试) always asks again.
- */
-export async function checkForUpdate(current: string, signal?: AbortSignal, force = false): Promise<UpdateCheckResult> {
-  if (!force && cachedCheck && cachedCheck.current === current && Date.now() - cachedCheck.at < CHECK_CACHE_MS) {
-    return cachedCheck.result;
-  }
+export async function checkForUpdate(current: string, signal?: AbortSignal): Promise<UpdateCheckResult> {
   let response: Response;
   try {
     response = await fetch(RELEASES_API, { signal, cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
@@ -93,9 +81,7 @@ export async function checkForUpdate(current: string, signal?: AbortSignal, forc
       latest = { version, url: release.html_url ?? `${PROJECT_REPOSITORY_URL}/releases`, publishedAt: release.published_at ?? "" };
     }
   }
-  const result = { current, latest, newer: latest !== null && compareVersions(latest.version, current) > 0 };
-  cachedCheck = { at: Date.now(), current, result };
-  return result;
+  return { current, latest, newer: latest !== null && compareVersions(latest.version, current) > 0 };
 }
 
 /** A release's publication date as YYYY-MM-DD (local time); empty when unknown. */

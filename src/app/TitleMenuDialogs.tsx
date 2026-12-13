@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BestdoriLoginModal } from "../components/BestdoriLoginModal";
 import { OriginalFormButton, OriginalFormMessage, ORIGINAL_FORM_BUTTON_WIDTH, TRANSFER_PAGE_PADDING_X } from "../components/OriginalFormParts";
 import { OriginalTransferDialog } from "../components/OriginalTransferDialog";
@@ -137,19 +137,14 @@ const UPDATE_MESSAGE_PADDING = 14;
 
 function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   const [state, setState] = useState<UpdateState>({ status: "checking" });
-  // 重试 asks GitHub again; opening the window may reuse a recent result.
   const [attempt, setAttempt] = useState(0);
-  // Set by 重试 for the next check only; reopening the window may reuse a recent result again.
-  const forceNext = useRef(false);
   const [install, setInstall] = useState<InstallState | null>(null);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setState({ status: "checking" });
     setInstall(null);
-    const force = forceNext.current;
-    forceNext.current = false;
-    checkForUpdate(APP_VERSION, controller.signal, force)
+    checkForUpdate(APP_VERSION, controller.signal)
       .then(result => setState({ status: "done", result }))
       .catch(cause => { if (!controller.signal.aborted) setState({ status: "failed",
         message: cause instanceof UpdateCheckError ? cause.message : "无法连接 GitHub" }); });
@@ -195,7 +190,7 @@ function TitleUpdateDialog({ open, onClose }: { open: boolean; onClose(): void }
           {newer && install === null && canInstallUpdates()
             ? <OriginalFormButton tone="pink" onClick={() => setInstall({ phase: "confirm" })}>更新</OriginalFormButton>
             : newer && <OriginalFormButton tone="pink" onClick={() => void openExternalUrl(latest!.url)}>前往下载</OriginalFormButton>}
-          {state.status === "failed" && <OriginalFormButton tone="pink" onClick={() => { forceNext.current = true; setAttempt(value => value + 1); }}>重试</OriginalFormButton>}
+          {state.status === "failed" && <OriginalFormButton tone="pink" onClick={() => setAttempt(value => value + 1)}>重试</OriginalFormButton>}
           <OriginalFormButton onClick={onClose}>关闭</OriginalFormButton>
         </>}
       </div>
