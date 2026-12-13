@@ -1,5 +1,5 @@
 import { appLog } from "../logging/applicationLogger";
-import { downloadFailure } from "./downloadError";
+import { DownloadFailure, withCause } from "./downloadError";
 
 import { downloadActivity } from "./downloadActivity";
 
@@ -56,11 +56,11 @@ export async function downloadBytes(url: string): Promise<ArrayBuffer> {
           const advice = delay > 30_000 ? "，服务器繁忙，请稍后再试"
             : status !== undefined ? "，请稍后重试" : "，请检查网络后重试";
           // A fetch that fails without an answer names no reason: it is counted as no connection.
-          throw downloadFailure({
-            message: `${error instanceof Error ? error.message : String(error)} at ${endpoint}; attempts=${attempt}/${attempts}`,
-            userMessage: `${summary}${advice}。`,
-            kind: status !== undefined ? "http-status" : controller.signal.aborted ? "timeout" : "connection",
-          }, error);
+          throw withCause(new DownloadFailure(
+            `${error instanceof Error ? error.message : String(error)} at ${endpoint}; attempts=${attempt}/${attempts}`,
+            `${summary}${advice}。`,
+            status !== undefined ? "http-status" : controller.signal.aborted ? "timeout" : "connection",
+          ), error);
         }
         appLog("warn", "download.retry", { url, attempt, attempts, delayMs: delay, error });
       } finally {
