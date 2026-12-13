@@ -31,8 +31,10 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { notesOf } from "../src/app/releaseNotes.mjs";
+export { notesOf, wrapNotes } from "../src/app/releaseNotes.mjs";
+
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const NOTES_START = "<!-- release-notes -->", NOTES_END = "<!-- /release-notes -->";
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
 
 export function parseVersion(text) {
@@ -139,13 +141,6 @@ export function prNotes(body, title) {
   return `- ${String(title ?? "").trim()}`;
 }
 
-/** The notes a release body carries between its markers. */
-export function notesOf(body) {
-  const text = String(body ?? "");
-  const start = text.indexOf(NOTES_START), end = text.indexOf(NOTES_END);
-  return start >= 0 && end > start ? text.slice(start + NOTES_START.length, end).trim() : "";
-}
-
 /**
  * A beta for the pull requests merged since the last published release or beta, oldest first (merges close together
  * make one beta: the later run cancels the earlier). PRs labelled `no-beta` add nothing; the batch is released when
@@ -159,8 +154,6 @@ export function batch(prs) {
     numbers: counted.map(pr => pr.number),
   };
 }
-
-export const wrapNotes = notes => `${NOTES_START}\n${notes.trim()}\n${NOTES_END}`;
 
 /** A release's notes: its pre-releases' since the last release before it, oldest first. */
 export function releaseNotes(version, releases) {
@@ -249,7 +242,7 @@ export function updaterManifest(release, signatures) {
     if (!asset || !signature) continue;
     for (const key of keys) platforms[key] = { url: asset.browser_download_url, signature: signature.trim() };
   }
-  return { version, notes: notesOf(release.body) || String(release.body ?? "").trim(), pub_date: release.published_at, platforms };
+  return { version, notes: notesOf(release.body, true), pub_date: release.published_at, platforms };
 }
 
 export const FRONTEND_FILE_LIST = "garupa-files.json";

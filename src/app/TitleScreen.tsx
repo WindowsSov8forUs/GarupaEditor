@@ -9,8 +9,8 @@ import { TitlePlayback, type TitlePhase as Phase } from "./TitlePlayback";
 import { TitleLogoMotion } from "./TitleLogoMotion";
 import { TitleAudio } from "./TitleAudio";
 import { TitleBottomRightCorner, TitleTopLeftCorner } from "./TitleCorners";
-import { TitleMenuDialogs } from "./TitleMenuDialogs";
-import { updateFrontendAtTitle } from "./frontendUpdate";
+import { TitleMenuDialogs, type TitleWindow } from "./TitleMenuDialogs";
+import { checkAtTitle, takeTitleOffer } from "./updateOffer";
 import logo from "../../assets/garupaeditor-logo.png?url";
 import { appLog } from "../logging/applicationLogger";
 
@@ -64,15 +64,14 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
   const topLeft = useRef<HTMLDivElement>(null);
   const bottomRight = useRef<HTMLDivElement>(null);
   // The menu's windows; the scene keeps playing behind them, but a tap goes to them, not to the title.
-  const [menuWindow, setMenuWindow] = useState<"menu" | "about" | "update" | null>(null);
+  const [menuWindow, setMenuWindow] = useState<TitleWindow>(null);
   const openMenu = useCallback(() => setMenuWindow("menu"), []);
-  // Once a launch: a newer front end is installed here; a newer application opens the update window.
-  const atTitle = useRef(true);
-  useEffect(() => {
-    atTitle.current = true;
-    void updateFrontendAtTitle(() => { if (atTitle.current) setMenuWindow("update"); }, () => atTitle.current);
-    return () => { atTitle.current = false; };
-  }, []);
+  useEffect(checkAtTitle, []);
+  const changeWindow = (next: TitleWindow) => {
+    setMenuWindow(next);
+    // Only a prompt opened by TAP TO START resumes the pending entrance.
+    if (next === null && menuWindow && typeof menuWindow === "object") click.current();
+  };
   const [available, setAvailable] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -161,6 +160,11 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
       };
       click.current = () => {
         const now = performance.now() / 1000;
+        // Clicking during the opening animation only skips it. Intercept the tap before playback starts entering.
+        if (playback.sample(now).phase === "idle_9th") {
+          const offer = takeTitleOffer();
+          if (offer) { setMenuWindow(offer); return; }
+        }
         const action = playback.click(now);
         if (action === "skip") logoAnimation.skip(now);
         if (action === "enter") {
@@ -171,7 +175,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
       };
       const tick = (now: number) => {
         if (cancelled) return;
-        if (render(now / 1000)) { click.current = () => {}; atTitle.current = false; onEnter(); return; }
+        if (render(now / 1000)) { click.current = () => {}; onEnter(); return; }
         frame = requestAnimationFrame(tick);
       };
       render(performance.now() / 1000); setAvailable(true);
@@ -198,9 +202,9 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
     </div>
     <TitleTopLeftCorner ref={topLeft} scale={viewport.scale} inset={viewport.safeInsets} />
     {/* Input-only surface must not receive global button artwork or its pseudo-elements. */}
-    <button data-input-only="" aria-label="点击开始" disabled={!available} onClick={() => click.current()} style={{ position: "absolute", inset: 0, padding: 0, border: 0, borderRadius: 0, boxShadow: "none", background: "transparent", cursor: available ? "pointer" : "default" }} />
+    <button data-input-only="" aria-label="点击开始" disabled={!available || menuWindow !== null} onClick={() => click.current()} style={{ position: "absolute", inset: 0, padding: 0, border: 0, borderRadius: 0, boxShadow: "none", background: "transparent", cursor: available ? "pointer" : "default" }} />
     <TitleBottomRightCorner ref={bottomRight} scale={viewport.scale} inset={viewport.safeInsets} onMenu={openMenu} />
-    <TitleMenuDialogs window={menuWindow} onWindow={setMenuWindow} />
+    <TitleMenuDialogs window={menuWindow} onWindow={changeWindow} />
     {error && <div role="alert" style={{ position: "absolute", bottom: 20, left: 20, right: 20, background: "white", color: "#505050" }}>标题画面加载失败，请重试。<button onClick={() => setAttempt(value => value + 1)}><span className="btn-content">重试</span></button></div>}
   </main>;
 }

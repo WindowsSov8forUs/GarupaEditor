@@ -1,5 +1,5 @@
 import { loggedInvoke as invoke } from "../../logging/applicationLogger";
-import { DownloadFailure, downloadFailureKind, type DownloadFailureKind } from "../downloadError";
+import { downloadFailure, downloadFailureKind, type DownloadFailureKind } from "../downloadError";
 import { UserFacingError } from "../userFacingError";
 
 export function isTauriRuntimeEnvironment(): boolean {
@@ -58,18 +58,13 @@ export async function invokeTauriCommand<T>(command: string, args?: Record<strin
       || command === "bestdori_fetch_to_resource_stage" || command === "official_music_request"
       || PLAIN_TEXT_FAILURES.has(command) || USER_MESSAGE_FAILURES.has(command))
       && error !== null && typeof error === "object" && "message" in error && typeof error.message === "string") {
-      if (PLAIN_TEXT_FAILURES.has(command)) {
+      if (USER_MESSAGE_FAILURES.has(command) && "userMessage" in error && typeof error.userMessage === "string") {
+        throw new UserFacingError(error.userMessage, new Error(error.message));
+      }
+      if (PLAIN_TEXT_FAILURES.has(command) || USER_MESSAGE_FAILURES.has(command)) {
         throw new PlainCommandFailure(error.message, downloadFailureKind("kind" in error ? error.kind : null));
       }
-      if ("userMessage" in error && typeof error.userMessage === "string") {
-        if (USER_MESSAGE_FAILURES.has(command)) throw new UserFacingError(error.userMessage, new Error(error.message));
-        throw new DownloadFailure(error.message, error.userMessage, downloadFailureKind("kind" in error ? error.kind : null));
-      }
-      // No reason for the user, but what failed in the request is kept (networkFailureKind).
-      if (USER_MESSAGE_FAILURES.has(command)) {
-        throw new PlainCommandFailure(error.message, downloadFailureKind("kind" in error ? error.kind : null));
-      }
-      throw new Error(error.message);
+      throw downloadFailure(error) ?? new Error(error.message);
     }
     throw error;
   }

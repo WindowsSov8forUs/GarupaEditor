@@ -18,6 +18,13 @@ export function downloadFailureKind(value: unknown): DownloadFailureKind | null 
   return typeof value === "string" && DOWNLOAD_FAILURE_KINDS.includes(value) ? value as DownloadFailureKind : null;
 }
 
+/** Convert a native command error only when it carries a reason written for the user. */
+export function downloadFailure(value: unknown): DownloadFailure | null {
+  if (!value || typeof value !== "object" || !("message" in value) || typeof value.message !== "string"
+    || !("userMessage" in value) || typeof value.userMessage !== "string") return null;
+  return new DownloadFailure(value.message, value.userMessage, downloadFailureKind("kind" in value ? value.kind : null));
+}
+
 /** The kinds that mean the network or the server could not be reached, as opposed to a bad answer or broken data. */
 function isUnreachableKind(kind: DownloadFailureKind | null | undefined): boolean {
   return kind === "timeout" || kind === "connection" || kind === "request";
@@ -49,7 +56,7 @@ export function isNetworkUnreachable(error: unknown): boolean {
 /**
  * `error`, naming `cause` as what it came from: a wrapper that rewords a failure keeps what kind of failure it was.
  */
-function withCause<E extends Error>(error: E, cause: unknown): E {
+export function withCause<E extends Error>(error: E, cause: unknown): E {
   return Object.assign(error, { cause });
 }
 
