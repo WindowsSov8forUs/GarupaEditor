@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && npm run resources:verify-production-assets",
+    "build": "tsc && vite build && node scripts/release.mjs frontend-files dist && npm run resources:verify-production-assets",
     "preview": "vite preview",
     "resources:verify-production-assets": "node scripts/verify-builtin-production-assets.mjs",
     "set-version": "node scripts/release.mjs set",

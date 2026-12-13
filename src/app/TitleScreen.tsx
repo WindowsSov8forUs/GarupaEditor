@@ -10,6 +10,7 @@ import { TitleLogoMotion } from "./TitleLogoMotion";
 import { TitleAudio } from "./TitleAudio";
 import { TitleBottomRightCorner, TitleTopLeftCorner } from "./TitleCorners";
 import { TitleMenuDialogs } from "./TitleMenuDialogs";
+import { updateFrontendAtTitle } from "./frontendUpdate";
 import logo from "../../assets/garupaeditor-logo.png?url";
 import { appLog } from "../logging/applicationLogger";
 
@@ -65,6 +66,13 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
   // The menu's windows; the scene keeps playing behind them, but a tap goes to them, not to the title.
   const [menuWindow, setMenuWindow] = useState<"menu" | "about" | "update" | null>(null);
   const openMenu = useCallback(() => setMenuWindow("menu"), []);
+  // Once a launch: a newer front end is installed here; a newer application opens the update window.
+  const atTitle = useRef(true);
+  useEffect(() => {
+    atTitle.current = true;
+    void updateFrontendAtTitle(() => { if (atTitle.current) setMenuWindow("update"); }, () => atTitle.current);
+    return () => { atTitle.current = false; };
+  }, []);
   const [available, setAvailable] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -163,7 +171,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
       };
       const tick = (now: number) => {
         if (cancelled) return;
-        if (render(now / 1000)) { click.current = () => {}; onEnter(); return; }
+        if (render(now / 1000)) { click.current = () => {}; atTitle.current = false; onEnter(); return; }
         frame = requestAnimationFrame(tick);
       };
       render(performance.now() / 1000); setAvailable(true);

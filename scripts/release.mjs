@@ -10,6 +10,9 @@
 //   node scripts/release.mjs updater-config <version> make the build's updater artifacts (signed installers) and
 //                                                    point its updater at the manifest of its channel
 //   node scripts/release.mjs manifest <release.json> <sig dir>   the updater manifest of a published release
+//   node scripts/release.mjs frontend-files <dist>    write <dist>/garupa-files.json: each built file's SHA-256 and
+//                                                    size (the embedded front end's list, see frontend_update.rs)
+//   node scripts/release.mjs frontend-manifest <dist> <version> <backend> <notes file>   the front-end update manifest
 //   node scripts/release.mjs newer <a> <b>            whether version <a> is newer than <b> (true / false)
 //   node scripts/release.mjs next-beta <planned>      the next X.Y.Z-beta.N from the repository's tags (empty
 //                                                    while <planned> is not past the last release)
@@ -23,7 +26,9 @@
 //   node scripts/release.mjs outdated <version>       the pre-releases a release of <version> makes outdated
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -247,6 +252,31 @@ export function updaterManifest(release, signatures) {
   return { version, notes: notesOf(release.body) || String(release.body ?? "").trim(), pub_date: release.published_at, platforms };
 }
 
+export const FRONTEND_FILE_LIST = "garupa-files.json";
+
+/** Each file under `directory` (but the list itself) by its served path ("/assets/x.js"): SHA-256 and size. */
+export function frontendFiles(directory) {
+  const files = {};
+  const walk = current => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) { walk(path); continue; }
+      const key = `/${relative(directory, path).split(sep).join("/")}`;
+      if (key === `/${FRONTEND_FILE_LIST}`) continue;
+      files[key] = { sha256: createHash("sha256").update(readFileSync(path)).digest("hex"), size: statSync(path).size };
+    }
+  };
+  walk(directory);
+  return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** The manifest of a front-end update: the version, the back end it needs (its fingerprint) and its files. */
+export function frontendManifest(files, version, backend, notes = "") {
+  requireVersion(version);
+  if (!/^[0-9a-f]{40,64}$/.test(backend)) throw new Error(`not a back-end fingerprint: ${backend}`);
+  return { version, backend, notes, files };
+}
+
 function readReleases() {
   const text = readFileSync(0, "utf8").trim();
   if (!text) return [];
@@ -272,6 +302,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       const signatures = Object.fromEntries(release.assets.filter(item => existsSync(`${directory}/${item.name}.sig`))
         .map(item => [`${item.name}.sig`, readFileSync(`${directory}/${item.name}.sig`, "utf8")]));
       out(JSON.stringify(updaterManifest(release, signatures), null, 2));
+      break;
+    }
+    case "frontend-files": writeFileSync(join(argument, FRONTEND_FILE_LIST), `${JSON.stringify(frontendFiles(argument))}\n`); break;
+    case "frontend-manifest": {
+      const [, , , dist, version, backend, notesFile] = process.argv;
+      const notes = notesFile && existsSync(notesFile) ? readFileSync(notesFile, "utf8").trim() : "";
+      out(JSON.stringify(frontendManifest(frontendFiles(dist), String(version).replace(/^v/, ""), backend, notes)));
       break;
     }
     case "newer": out(String(compareVersions(String(argument).replace(/^v/, ""), String(process.argv[4]).replace(/^v/, "")) > 0)); break;
