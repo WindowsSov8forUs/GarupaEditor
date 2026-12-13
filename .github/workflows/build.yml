@@ -230,7 +230,10 @@ jobs:
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
-        run: node scripts/release.mjs set "$TAG"
+        run: |
+          node scripts/release.mjs set "$TAG"
+          # The back end the build carries: a later version with the same one updates only the front end (热更新).
+          echo "GARUPA_BACKEND_FINGERPRINT=$(git rev-parse HEAD:src-tauri)" >> "$GITHUB_ENV"
 
       # Windows and macOS install updates from the app: their installers are signed for it (Linux packages update
       # through the system, Android has no updater).
@@ -430,10 +433,12 @@ jobs:
             echo "::notice::$TAG 没有签名的安装包，不写入更新清单"
             exit 0
           fi
-          if ! gh release view updater --repo "$repo" >/dev/null 2>&1; then
+          ensure_updater_release() {
+            gh release view updater --repo "$repo" >/dev/null 2>&1 && return 0
             gh release create updater --repo "$repo" --target main --prerelease --title "自动更新清单" \
-              --notes "GarupaEditor 应用内更新读取的清单（beta.json：测试版，stable.json：正式版），由发布流程自动维护，请勿删除。"
-          fi
+              --notes "GarupaEditor 应用内更新读取的清单与前端文件（beta.json / stable.json：安装包；frontend-*.json 与 f-*：前端热更新），由发布流程自动维护，请勿删除。"
+          }
+          ensure_updater_release
           version="$(node -p "require('$work/manifest.json').version")"
           for channel in $(node --input-type=module -e "import { manifestChannels } from './scripts/release.mjs'; console.log(manifestChannels(process.argv[1]).join(' '))" "$version"); do
             if gh release download updater --repo "$repo" --pattern "$channel.json" --output "$work/old-$channel.json" 2>/dev/null; then
@@ -446,4 +451,86 @@ jobs:
             cp "$work/manifest.json" "$work/$channel.json"
             gh release upload updater "$work/$channel.json" --repo "$repo" --clobber
             echo "$channel.json -> $version"
+          done
+
+      - name: Setup Node.js
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      # The front end of this version, served in place of the embedded one by builds with the same back end
+      # (src-tauri/src/frontend_update.rs): its files by SHA-256 (f-<sha256>) and a signed manifest per channel.
+      - name: Publish front-end update
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          work="$RUNNER_TEMP/frontend"
+          mkdir -p "$work/blobs"
+          npm ci
+          node scripts/release.mjs set "$TAG"
+          npm run build
+          version="${TAG#v}"
+          backend="$(git rev-parse HEAD:src-tauri)"
+          gh api "repos/$repo/releases/tags/$TAG" --jq .body > "$work/body.md"
+          node --input-type=module -e "import { notesOf } from './scripts/release.mjs'; import fs from 'node:fs'; const body = fs.readFileSync(process.argv[1], 'utf8'); fs.writeFileSync(process.argv[2], notesOf(body) || body.trim());" "$work/body.md" "$work/notes.md"
+          node scripts/release.mjs frontend-manifest dist "$version" "$backend" "$work/notes.md" > "$work/frontend.json"
+          npx tauri signer sign "$work/frontend.json"
+          test -s "$work/frontend.json.sig"
+
+          if ! gh release view updater --repo "$repo" >/dev/null 2>&1; then
+            gh release create updater --repo "$repo" --target main --prerelease --title "自动更新清单" \
+              --notes "GarupaEditor 应用内更新读取的清单与前端文件（beta.json / stable.json：安装包；frontend-*.json 与 f-*：前端热更新），由发布流程自动维护，请勿删除。"
+          fi
+          # All the release's assets: the release object lists only some of a long list.
+          updater_id="$(gh api "repos/$repo/releases/tags/updater" --jq .id)"
+          assets() { gh api --paginate "repos/$repo/releases/$updater_id/assets?per_page=100" --jq "$1"; }
+          assets '.[].name' > "$work/existing.txt"
+          node -e "
+            const fs = require('fs'), path = require('path');
+            const manifest = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+            const existing = new Set(fs.readFileSync(process.argv[2], 'utf8').split('\n'));
+            for (const [file, entry] of Object.entries(manifest.files)) {
+              const name = 'f-' + entry.sha256;
+              if (existing.has(name) || fs.existsSync(path.join(process.argv[3], name))) continue;
+              fs.copyFileSync(path.join('dist', file), path.join(process.argv[3], name));
+            }" "$work/frontend.json" "$work/existing.txt" "$work/blobs"
+          count="$(find "$work/blobs" -type f | wc -l)"
+          echo "Uploading $count front-end files"
+          if [ "$count" -gt 0 ]; then
+            find "$work/blobs" -type f -print0 | xargs -0 -n 50 gh release upload updater --repo "$repo" --clobber
+          fi
+
+          for channel in $(node --input-type=module -e "import { manifestChannels } from './scripts/release.mjs'; console.log(manifestChannels(process.argv[1]).join(' '))" "$version"); do
+            if gh release download updater --repo "$repo" --pattern "frontend-$channel.json" --output "$work/old-$channel.json" --clobber 2>/dev/null; then
+              old="$(node -p "require('$work/old-$channel.json').version")"
+              if [ "$(node scripts/release.mjs newer "$old" "$version")" = true ]; then
+                echo "frontend-$channel.json keeps $old (newer than $version)"
+                continue
+              fi
+            fi
+            cp "$work/frontend.json" "$work/frontend-$channel.json"
+            cp "$work/frontend.json.sig" "$work/frontend-$channel.json.sig"
+            gh release upload updater "$work/frontend-$channel.json" "$work/frontend-$channel.json.sig" --repo "$repo" --clobber
+            echo "frontend-$channel.json -> $version"
+          done
+
+          # Files no channel's manifest names any more go (a release holds at most 1000 assets).
+          referenced="$work/referenced.txt"
+          : > "$referenced"
+          for channel in beta stable; do
+            if gh release download updater --repo "$repo" --pattern "frontend-$channel.json" --output "$work/now-$channel.json" --clobber 2>/dev/null; then
+              node -e "for (const entry of Object.values(require(process.argv[1]).files)) console.log('f-' + entry.sha256)" "$work/now-$channel.json" >> "$referenced"
+            fi
+          done
+          assets '.[] | [.name, (.id | tostring)] | join(" ")' | while read -r name id; do
+            case "$name" in f-*) ;; *) continue ;; esac
+            if ! grep -qxF "$name" "$referenced"; then
+              gh api -X DELETE "repos/$repo/releases/assets/$id"
+              echo "Removed $name"
+            fi
           done

@@ -1,8 +1,11 @@
 // node --test scripts/release.test.mjs
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
-  batch, compareVersions, manifestChannels, updaterManifest, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
+  batch, compareVersions, frontendFiles, frontendManifest, manifestChannels, updaterManifest, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
   wixVersion, wrapNotes,
 } from "./release.mjs";
 
@@ -100,4 +103,22 @@ test("the updater manifest lists the signed installers by platform", () => {
   assert.equal(manifest.platforms["darwin-aarch64"].url, "https://example/GarupaEditor_0.4.1-beta.3_darwin_aarch64.app.tar.gz");
   assert.deepEqual(manifestChannels("0.4.1"), ["stable", "beta"]);
   assert.deepEqual(manifestChannels("0.4.1-beta.3"), ["beta"]);
+});
+
+test("the front-end files are listed by served path with their hashes", () => {
+  const dist = mkdtempSync(join(tmpdir(), "garupa-dist-"));
+  try {
+    mkdirSync(join(dist, "assets"));
+    writeFileSync(join(dist, "index.html"), "<html></html>");
+    writeFileSync(join(dist, "assets", "a.js"), "abc");
+    writeFileSync(join(dist, "garupa-files.json"), "{}");
+    const files = frontendFiles(dist);
+    assert.deepEqual(Object.keys(files), ["/assets/a.js", "/index.html"]);
+    assert.deepEqual(files["/assets/a.js"], { sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", size: 3 });
+    const backend = "0123456789abcdef0123456789abcdef01234567";
+    assert.deepEqual(frontendManifest(files, "0.4.1-beta.4", backend).files, files);
+    assert.throws(() => frontendManifest(files, "0.4.1-beta.4", "HEAD"));
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
 });

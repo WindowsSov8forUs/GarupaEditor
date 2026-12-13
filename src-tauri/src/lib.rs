@@ -11,6 +11,7 @@ use tauri::Manager;
 
 mod application_log;
 mod download;
+mod frontend_update;
 mod notgarupa_upload;
 mod official_music;
 mod resource_manager;
@@ -1597,6 +1598,9 @@ fn share_file(app: tauri::AppHandle, params: ShareFileParams) -> Result<Prepared
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // A downloaded front end, when there is one for this build, is served in place of the embedded one.
+    frontend_update::install(&mut context);
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
@@ -1686,9 +1690,13 @@ pub fn run() {
             resource_release_snapshot,
             resource_verify,
             resource_remove,
-            resource_collect_garbage
+            resource_collect_garbage,
+            frontend_update::frontend_update_status,
+            frontend_update::frontend_update_check,
+            frontend_update::frontend_update_download,
+            frontend_update::frontend_update_confirm
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
