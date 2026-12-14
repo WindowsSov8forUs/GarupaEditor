@@ -364,8 +364,8 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
               const created = await createPixiStartupDirectionScene(
                 effectivePresentation.value, common.value, new BrowserPixiTextureDecoder(),
                 recipe.request.chartData.isFullLength, scene.surfaceLayout, includeStandardStage,
-                // LightBackgroundModule.removeStageEffects is the only removal (lightMode below).
-                true,
+                // StandardBackgroundModule.LoadResources also removes stage effects in practice.
+                !score.value.mode.isEnablePractice,
                 lightMode ? Object.freeze({ brightness: originalLiveSettings.core.lightModeBrightness }) : null,
               );
               if (created.status !== "ok") return fromIntegrity(created);
