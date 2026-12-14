@@ -503,7 +503,7 @@ class PortableReplaySimulatorEngineHost implements PortableReplaySimulatorEngine
     // Both group indexes are recorded as 0 before one second.
     this.moveTimeSnapshots.set(slot, Object.freeze({
       inGameSeconds,
-      engine: inGameSeconds >= 1 ? captured : Object.freeze({ ...captured, noteGroupIndex: 0 }),
+      engine: inGameSeconds >= 1 ? captured : Object.freeze({ ...captured, noteGroupIndex: 0, stageCommandIndex: 0 }),
     }));
   }
 

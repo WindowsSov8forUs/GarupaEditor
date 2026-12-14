@@ -100,7 +100,7 @@ export class StartupDirectionController {
     private readonly firstViewPresented = false,
     stageCommands?: readonly StageCommandNote[],
   ) {
-    if (mode.sessionMode === "live" && mvBackground === null) this.stageCommands = stageCommands;
+    if (mvBackground === null) this.stageCommands = stageCommands;
     this.startupAudio = audio === null
       ? null
       : new StartupAudioOwner(
@@ -364,6 +364,13 @@ export class StartupDirectionController {
       this.scene?.reflectStageCommand(null, speed);
     }
     this.previousStageBeatProgress = current;
+  }
+
+  /** Flat index of the next group’s first entry. MoveTime restores it without seeking by beat. */
+  get stageCommandIndex(): number { return this.nextStageCommand; }
+
+  restoreStageCommandIndex(index: number): void {
+    this.nextStageCommand = index;
   }
 
   reflectStageCommands(musicPosition: number, bpm: number): void {
