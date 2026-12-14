@@ -16,6 +16,9 @@ import type {
   GarupaChartJsonSimpleNoteType,
 } from "./garupa";
 import { GARUPA_HEADER_HABAHIRO, GARUPA_SYSTEM_LANE_CHANGE } from "./garupa";
+import { createId } from "../chartCore";
+import type { ProjectStageCommand } from "../project/chartProject";
+import { characterMotions, characterTracks, isStageAction } from "../simulator/engine/data/stageCommand";
 import { originalIntroSort } from "./originalIntroSort";
 import { appLog } from "../logging/applicationLogger";
 import { UserFacingError } from "../services/userFacingError";
@@ -431,6 +434,59 @@ function bezierConvert(lines: readonly string[], h: Header): ConvLine[] | null {
 
 interface Parsed { header: Header; notes: Note[]; bpm: { pos: number; value: number }[] }
 
+function* scoreCells(line: ScoreLine) {
+  const count = Math.floor(line.value.length / 2);
+  for (let i = 0; i < count; i++) {
+    const key = line.value.slice(2 * i, 2 * i + 2);
+    if (key !== "00") yield { key, pos: cellPos(i, count, line.bar) };
+  }
+}
+
+// CommandNoteInformation maps CC16 to the leftmost member. Gameplay buttons use another table.
+const characterByChannel = new Map([16, 11, 12, 13, 14].map((cc, index) => [cc, characterTracks[index]!]));
+type DiscardReason = "invalidCharacterChannel" | "numericMusic" | "unknownName" | "missingKey";
+type DiscardSummary = Partial<Record<DiscardReason, Record<string, number>>>;
+
+/** Independent command BMS. Never pass its cells through gameplay note conversion. */
+export function parseStageCommandBms(text: string, onDiscarded: (summary: DiscardSummary) => void): ProjectStageCommand[] {
+  const lines = bmsLines(text);
+  const { wav } = parseHeader(lines);
+  const scores = scoreLines(lines);
+  if (!wav.size || !scores.length) throw new Error("Missing stage command BMS header or score.");
+
+  const commands: ProjectStageCommand[] = [];
+  const discarded: DiscardSummary = {};
+  const discard = (reason: DiscardReason, name: string) => {
+    const counts = discarded[reason] ??= Object.create(null);
+    counts[name] = (counts[name] ?? 0) + 1;
+  };
+  for (const line of scores) {
+    if (line.cc === 3 || line.cc === 8) continue;
+    for (const { key, pos } of scoreCells(line)) {
+      const name = wav.get(key);
+      if (!name) { discard("missingKey", key); continue; }
+      if (/^bgm\d+$/i.test(name)) continue;
+      const separator = name.indexOf("_");
+      const prefix = name.slice(0, separator);
+      const action = name.slice(separator + 1);
+      const track = prefix === "chara" ? characterByChannel.get(line.cc)
+        : prefix === "psy" ? "psyllium" : prefix === "music" ? "music" : undefined;
+      if (prefix === "chara" && !track && Object.prototype.hasOwnProperty.call(characterMotions, action)) {
+        discard("invalidCharacterChannel", `${name}@${line.cc}`);
+        continue;
+      }
+      const event = { track, action };
+      if (!isStageAction(event)) {
+        discard(/^music_\d/.test(name) ? "numericMusic" : "unknownName", name);
+        continue;
+      }
+      commands.push({ ...event, id: createId(), beat: beatOf(pos) });
+    }
+  }
+  if (Object.keys(discarded).length) onDiscarded(discarded);
+  return commands.sort((a, b) => a.beat - b.beat);
+}
+
 function parseBms(text: string): Parsed {
   const lines = bmsLines(text);
   const h = parseHeader(lines);
@@ -451,11 +507,7 @@ function parseBms(text: string): Parsed {
   const scores = scoreLines(lines);
   for (const line of scores) {
     if (line.cc !== 3 && line.cc !== 8) continue;
-    const count = Math.floor(line.value.length / 2);
-    for (let i = 0; i < count; i++) {
-      const key = line.value.slice(2 * i, 2 * i + 2);
-      if (key === "00") continue;
-      const pos = cellPos(i, count, line.bar);
+    for (const { key, pos } of scoreCells(line)) {
       let value: number;
       if (line.cc === 3) {
         if (!/^[+-]?[0-9a-f]+$/i.test(key)) continue;
@@ -468,15 +520,10 @@ function parseBms(text: string): Parsed {
       if (!bpmCommands.has(pos)) bpmCommands.set(pos, value);
     }
   }
-  const cells = bezierConvert(lines, h) ?? scores.map(line => {
-    const count = Math.floor(line.value.length / 2);
-    const out: ConvLine = { bar: line.bar, cc: line.cc, cells: [] };
-    for (let i = 0; i < count; i++) {
-      const key = line.value.slice(2 * i, 2 * i + 2);
-      if (key !== "00") out.cells.push({ pos: cellPos(i, count, line.bar), sound: h.wav.get(key) ?? "" });
-    }
-    return out;
-  });
+  const cells = bezierConvert(lines, h) ?? scores.map(line => ({
+    bar: line.bar, cc: line.cc,
+    cells: Array.from(scoreCells(line), ({ pos, key }) => ({ pos, sound: h.wav.get(key) ?? "" })),
+  }));
   for (const line of cells) {
     if (line.cc >= 1 && line.cc <= 9) continue;
     const button = bmsButton(line.cc, h.shift);
