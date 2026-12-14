@@ -1,3 +1,4 @@
+import { isStageAction, type StageAction } from "../simulator/engine/data/stageCommand";
 import { centreLegacyWideNoteLanes, type ChartMetadata, type ChartSettings, type ChartNote, type ChartBpmEvent,
   type ChartTimingGroupMap } from "../chartCore";
 import type { SlideChain } from "../app/editorHelpers";
@@ -16,6 +17,8 @@ export type ProjectMediaRole = typeof PROJECT_MEDIA_ROLES[number];
 export const PROJECT_EDITOR_MODES = ["basic", "special", "exgarupa"] as const;
 export type ProjectEditorMode = typeof PROJECT_EDITOR_MODES[number];
 
+export type ProjectStageCommand = StageAction & { readonly id: string; readonly beat: number };
+
 /** Persisted editing data, not a replay of import heuristics or a runtime scene. */
 export interface ProjectChart {
   settings: ChartSettings;
@@ -23,6 +26,8 @@ export interface ProjectChart {
   slideChains: SlideChain[];
   bpmEvents: ChartBpmEvent[];
   timingGroups: ChartTimingGroupMap;
+  /** Absent selects BPM sync. An authored, empty score still selects command sync. */
+  stageCommands?: readonly ProjectStageCommand[];
 }
 export interface ProjectMedia {
   ref: ResourceRef;
@@ -130,6 +135,17 @@ function validateProjectAt(value: unknown, semanticsVersion: number): asserts va
     }
     return ids;
   };
+  if (c.stageCommands !== undefined) {
+    const message = "工程文件中的舞台命令已损坏。";
+    requireValue(Array.isArray(c.stageCommands), message);
+    unique(c.stageCommands, "舞台命令");
+    let previousBeat = 0;
+    for (const command of c.stageCommands) {
+      const beat = command.beat;
+      requireValue(finite(beat) && beat >= previousBeat && isStageAction(command), message);
+      previousBeat = beat;
+    }
+  }
   const noteIds = unique(c.notes, "音符");
   unique(c.slideChains, "滑条"); unique(c.bpmEvents, " BPM ");
   for (const n of c.notes) {

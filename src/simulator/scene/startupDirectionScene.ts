@@ -1,6 +1,6 @@
 import type { InGameRecordSnapshot } from "../engine/managers/inGameRecord";
 import type { OneFrameJudgementBatch } from "../engine/data/oneFrameData";
-import type { StagePsylliumCommand } from "../engine/data/stageCommand";
+import type { CharacterAction, StagePsylliumCommand } from "../engine/data/stageCommand";
 
 export type StartupInformationPhase = "hidden" | "revealing" | "holding" | "fading" | "complete";
 export type StartupStagePhase = "dark" | "waiting" | "introducing" | "idle" | "leaving";
@@ -34,9 +34,10 @@ export interface StartupDirectionSceneState {
 export interface StartupDirectionSceneBackend {
   publish(state: StartupDirectionSceneState): void;
   advanceStageEffects(deltaSeconds: number): void;
-  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void;
+  advanceStageCharacters(deltaSeconds: number, bpm: number, pulseEnabled: boolean): void;
   resetStageCharacters(): void;
   reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void;
+  reflectStageCharacterCommand(index: number, action: CharacterAction): void;
   /** null is the original bar-wrap replay of the currently selected motion. */
   reflectStageCommand(command: StagePsylliumCommand | null, speed: number): void;
   dispose(): void;

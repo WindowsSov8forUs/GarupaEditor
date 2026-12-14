@@ -1,3 +1,4 @@
+import { characterMotions, type CharacterAction } from "../data/stageCommand";
 import data from "../../../data/simulator/stageCharacters.json";
 import { composeAnimationLayer, sampleOrdinaryVisibleClip } from "../../backends/ordinaryVisibleAnimation";
 import type { OrdinaryVisibleClip } from "../../backends/resources/currentOrdinaryVisibleProfile";
@@ -53,22 +54,33 @@ export class StageCharacterMotion {
   private play(motion: CharacterClip, time = 0) {
     this.motion = motion;
     this.time = time;
-    this.reacting = motion !== clips.chara_zun && motion !== clips.chara_idle;
+  }
+
+  command(action: CharacterAction): boolean {
+    if (this.reacting) return false;
+    this.play(clips[characterMotions[action]]);
+    return true;
+  }
+
+  private react(motion: CharacterClip) {
+    this.reacting = true;
+    this.play(motion);
   }
 
   judge(entry: OneFrameJudgementEntry) {
     if (entry.noteType === 1) { this.reacting = false; return; }
     if (entry.adjustedResult === 0) return;
     switch (entry.noteType) {
-      case 0: if (entry.isSync) this.play(clips.chara_noteSyncJump); break;
-      case 2: this.play(clips.chara_longnote_after); break;
-      case 4: this.play(clips.chara_longNoteStart); break;
-      case 8: this.play(clips.chara_note_spin); break;
-      case 3: case 5: case 6: case 7: case 9: case 10: this.play(clips.chara_flickNote); break;
+      case 0: if (entry.isSync) this.react(clips.chara_noteSyncJump); break;
+      case 2: this.react(clips.chara_longnote_after); break;
+      case 4: this.react(clips.chara_longNoteStart); break;
+      case 8: this.react(clips.chara_note_spin); break;
+      case 3: case 5: case 6: case 7: case 9: case 10: this.react(clips.chara_flickNote); break;
     }
   }
 
   reset() {
+    this.reacting = false;
     if (this.motion !== clips.chara_idle) this.play(clips.chara_idle);
   }
 
@@ -83,7 +95,7 @@ export class StageCharacterMotion {
       }
       if (event.functionName === "OnNoteEffectAnimEnd") this.reacting = false;
     }
-    if (pulse && !this.reacting) this.play(clips.chara_zun);
+    if (pulse) this.command("zun");
   }
 
   sample(condition: StageCharacterCondition) {
@@ -132,10 +144,10 @@ export class StageCharacterCondition {
     if (next !== this.motion) this.play(next);
   }
 
-  advance(delta: number, bpm: number, playing: boolean): boolean {
+  advance(delta: number, bpm: number, pulseEnabled: boolean): boolean {
     // The Animator uses Normal time. Only the two-beat countdown stops during manual pause.
-    if (playing) this.beatRemaining -= delta;
-    const pulse = playing && this.beatRemaining <= 0;
+    if (pulseEnabled) this.beatRemaining -= delta;
+    const pulse = pulseEnabled && this.beatRemaining <= 0;
     if (pulse) this.beatRemaining = 120 / bpm;
     if (this.motion === clips.noneAnim) return pulse;
     const previous = Math.fround(this.elapsed);

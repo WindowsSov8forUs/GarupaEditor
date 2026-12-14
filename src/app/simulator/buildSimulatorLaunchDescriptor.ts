@@ -1,3 +1,4 @@
+import { garupaBeatToAbsolutePosition } from "../../simulator/assembly/garupaChartConstruction";
 import { projectDraft, type ChartProject } from "../../project/chartProject";
 import { simulatorResourceRequirementsForSkin, withDefaultJudgeAtlas } from "../../simulator/public/settings";
 import type { SimulatorLaunchConfig } from "../../simulator/public/contracts";
@@ -71,6 +72,11 @@ export async function buildSimulatorLaunchDescriptor(
   const width = strictPositiveInteger(input.requestedWindowWidth, "窗口宽度");
   const height = strictPositiveInteger(input.requestedWindowHeight, "窗口高度");
   const chart = buildSimulatorGarupaChart(JSON.stringify(projectGarupaChart(input.project)), input.mirror);
+  const commandNotes = input.project.chart.stageCommands?.map(({ id: _id, beat, ...action }) => {
+    const position = garupaBeatToAbsolutePosition(beat);
+    if (position.status !== "ok") throw new UserFacingError("舞台命令的拍数超出了演出范围。");
+    return Object.freeze({ ...action, absolutePosition: position.value });
+  });
   let config: SimulatorLaunchConfig = buildSimulatorPreAdaptedConfig({
     sessionMode: input.sessionMode, inputMode: input.inputMode,
     judgementAdjustValue: input.judgementAdjustValue,
@@ -154,6 +160,7 @@ export async function buildSimulatorLaunchDescriptor(
     chartJson: JSON.stringify(chart),
     isFullLength: metadata.isFullLength === true,
     presentation: Object.freeze({
+      ...(commandNotes && { commandNotes: Object.freeze(commandNotes) }),
       song: Object.freeze({
         title,
         bandName,

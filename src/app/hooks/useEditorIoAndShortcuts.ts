@@ -1,3 +1,4 @@
+import type { ProjectStageCommand } from "../../project/chartProject";
 import { describeJsonItem } from "../../chart/conversion";
 import { isRecord } from "../../isRecord";
 import { availableOfficialMedia } from "../../services/officialMusicSources";
@@ -41,6 +42,7 @@ import {
 import {
   convertBestdoriV2ToGarupaChartJson,
   convertBmsToGarupaChartJson,
+  parseStageCommandBms,
   convertGarupaChartJsonToBestdoriV2,
   GARUPA_HEADER_HABAHIRO,
   GARUPA_SYSTEM_LANE_CHANGE,
@@ -697,7 +699,9 @@ export function useEditorIoAndShortcuts(params: any) {
     setImportJsonModalLevel("bestdori-v2");
   };
 
-  const applyParsedGarupaChartJson = (parsed: unknown, preserveForPlay = false): AppliedGarupaChartJsonSummary => {
+  const applyParsedGarupaChartJson = (
+    parsed: unknown, preserveForPlay = false, commands?: readonly ProjectStageCommand[],
+  ): AppliedGarupaChartJsonSummary => {
     if (!Array.isArray(parsed)) {
       throw new UserFacingError("谱面代码最外层必须是数组（以 [ 开头、] 结尾）。");
     }
@@ -983,7 +987,7 @@ export function useEditorIoAndShortcuts(params: any) {
     const importedNotes = sortNotes(demotedTails.size === 0 ? widthAdjustedNotes
       : widthAdjustedNotes.map((note: ChartNote) => demotedTails.get(note.id) ?? note));
 
-    onNewProject(preserveForPlay);
+    onNewProject(preserveForPlay, commands);
     setMetadata(nextMetadata);
     setSettings((current: ChartSettings) => ({
       laneCount: current.laneCount,
@@ -1217,7 +1221,18 @@ export function useEditorIoAndShortcuts(params: any) {
             url: payload.resources.mvUrl,
           });
       pushImportProgress(82);
-      const summary = applyParsedGarupaChartJson(converted, requested?.preserveForPlay ?? false);
+      let commands: ProjectStageCommand[] | undefined;
+      if (payload.commandBms !== undefined) {
+        const source = { chartId, server: payload.resources.server };
+        try {
+          commands = parseStageCommandBms(payload.commandBms, discarded =>
+            appLog("warn", "official.chart.commands-discarded", { ...source, discarded }))
+            .map(command => ({ ...command, beat: parseBeatNumber(command.beat, "beat") }));
+        } catch (error) {
+          appLog("warn", "official.chart.command-parse-failed", { ...source, error });
+        }
+      }
+      const summary = applyParsedGarupaChartJson(converted, requested?.preserveForPlay ?? false, commands);
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({
         ...current,
         bgm: bgmRef,

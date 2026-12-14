@@ -33,7 +33,7 @@ export {
   parseGarupaChartJson,
 } from "./conversion";
 export type { ChartFormatConversionOptions } from "./conversion";
-export { BmsConversionError, convertBmsToGarupaChartJson } from "./bms";
+export { BmsConversionError, convertBmsToGarupaChartJson, parseStageCommandBms } from "./bms";
 export type { BmsConversionResult } from "./bms";
 export {
   axisAtMs,

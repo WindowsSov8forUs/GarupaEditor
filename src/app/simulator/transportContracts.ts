@@ -1,5 +1,5 @@
 import type { ResourceSnapshotId } from "../../resources/contracts";
-import type { SimulatorLaunchConfig, SimulatorModuleCloseReason } from "../../simulator/public/contracts";
+import type { SimulatorLaunchConfig, SimulatorModuleCloseReason, StageCommandNote } from "../../simulator/public/contracts";
 
 export const SIMULATOR_WINDOW_READY_EVENT = "simulator:ready";
 export const SIMULATOR_WINDOW_PAYLOAD_EVENT = "simulator:payload";
@@ -39,6 +39,7 @@ export interface SimulatorLaunchTransportDescriptor {
   readonly chartJson: string;
   readonly isFullLength: boolean;
   readonly presentation: {
+    readonly commandNotes?: readonly StageCommandNote[];
     readonly song: {
       readonly title: string;
       readonly bandName: string;
