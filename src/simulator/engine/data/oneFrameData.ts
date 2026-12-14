@@ -10,6 +10,7 @@ export interface AutoLiveJudgementData {
   readonly noteIndex: number;
   /** OneFrameData.buttonTypes: what the original passes on (stage speakers). */
   readonly buttonTypes: readonly number[];
+  readonly isSync: boolean;
   /** Fixed lanes of the judged span, for GarupaEditor's particle routing. */
   readonly spanButtonTypes: readonly number[];
   readonly noteType: number;
@@ -28,6 +29,7 @@ export interface ManualJudgementData {
   readonly noteIndex: number;
   /** OneFrameData.buttonTypes: what the original passes on (stage speakers). */
   readonly buttonTypes: readonly number[];
+  readonly isSync: boolean;
   /** Fixed lanes of the judged span, for GarupaEditor's particle routing. */
   readonly spanButtonTypes: readonly number[];
   readonly noteType: number;

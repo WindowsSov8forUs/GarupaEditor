@@ -285,9 +285,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
     // RhythmGameStartData.BackgroundModuleType: after MV, the Light module
     // (InGameGraphicsMode.Light, the 動作モード setting) is used outside practice
     // on a #HABAHIRO chart or without a Collaboration skin
-    // (SeasonUtility.IsEnableCollaborationSkin). Practice may also select Light, which only
-    // removes SD characters and stage effects (neither is present in practice here) and keeps the
-    // practice room from BgManager.initPracticeMode instead of the card.
+    // (SeasonUtility.IsEnableCollaborationSkin). Practice keeps the practice room.
     const lightMode = originalLiveSettings.lightGraphicsMode && score.value.mode.sessionMode === "live" &&
       mvResource.value === null && (chart.value.isMultiRangeNotes || recipe.request.config.skin.selectedSpecial.kind !== "collabo");
     const skin = await this.deriveSkin(recipe, score.value.mode, chart.value);
@@ -357,7 +355,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
                 ? accepted(Object.freeze({ ...backdrop.value, stageEffect: Object.freeze([]) }))
                 : backdrop;
               if (effectivePresentation.status === "rejected") return effectivePresentation;
-              const common = renderer.getStartupDirectionCommonResources();
+              const common = renderer.getStartupDirectionCommonResources(effectivePresentation.value.sdCharacters);
               if (common.status !== "ok") return fromIntegrity(common);
               const created = await createPixiStartupDirectionScene(
                 effectivePresentation.value, common.value, new BrowserPixiTextureDecoder(),
@@ -682,9 +680,10 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
   ): Promise<SimulatorAssemblyResult<PreparedSessionPresentation>> {
     const existing = this.presentationByRecipe.get(recipe);
     if (existing !== undefined) return existing;
-    const pending = deriveSessionPresentation(
-      recipe.request.presentation,
-    );
+    const { presentation, config } = recipe.request;
+    const { lightGraphicsMode, core } = recipe.liveSettings;
+    const hidden = presentation.mv !== null || (config.sessionMode === "live" && lightGraphicsMode);
+    const pending = deriveSessionPresentation(presentation, hidden ? null : lightGraphicsMode ? core.lightModeBrightness / 100 : 1);
     this.presentationByRecipe.set(recipe, pending);
     return pending;
   }

@@ -255,6 +255,8 @@ export class NoteManager {
   private readonly activeOrdinarySyncLines: Array<ActiveOrdinarySyncLine | null> =
     Array.from({ length: SYNC_LINE_POOL_LENGTH }, () => null);
   private suppressedOrdinarySyncLinePairCountValue = 0;
+  // Both endpoints stay simultaneous even when drawing sync lines is disabled.
+  private readonly syncHeads = new WeakSet<NoteInformation>();
   private readonly pendingSyncTailNotes: NoteBase[] = [];
   private readonly pendingDirectionalSyncTailNotes: NoteBase[] = [];
   private syncConnectionSequence = 0;
@@ -882,6 +884,7 @@ export class NoteManager {
     const slideSource = this.manualSlideSources.get(noteInformation);
     const isLong = noteInformation.fireNoteType === FrontNoteType.Long;
     return Object.freeze({
+      isSync: this.syncHeads.has(noteInformation),
       multipleDirectionalFlickNoteCount:
         this.multipleDirectionalGroups.get(noteInformation)?.count ?? null,
       judgementLaneSpan: slideSource?.laneSpan ?? directionalGroupSpan(this.multipleDirectionalGroups.get(noteInformation)),
@@ -1753,6 +1756,8 @@ export class NoteManager {
     existing: ActiveOrdinarySyncLine | null = null,
   ): SimulatorResult<void> {
     if (authoredEndpointPosition(targetA.noteInformation!, afterA) !== authoredEndpointPosition(targetB.noteInformation!, afterB)) return ok(undefined);
+    if (!afterA) this.syncHeads.add(targetA.noteInformation!);
+    if (!afterB) this.syncHeads.add(targetB.noteInformation!);
     if (!this.inGameCalculatedData.isSyncLineEnabled) {
       this.suppressedOrdinarySyncLinePairCountValue += 1;
       return ok(undefined);

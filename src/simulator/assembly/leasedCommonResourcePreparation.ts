@@ -169,7 +169,7 @@ function commonLogicalResource(file: string): string | null {
     "result-allperfect.png", "result-allperfect-add.png", "result-fullcombo-add.png"].includes(file)) return "prefabs/bms/result";
   if (file === "rank-label-font.ttf") return "fonts/sgm";
   if (file === "startup-line-star.png" || file === "startup-title-base.png") return "prefabs/bms/information";
-  if (file === "stage-dark-cover.png" || file === "stage-game-over-cover.png" || file === "stage-light.png" || file === "stage-speaker.png" || file === "stage-speaker-glow.png" || file === "stage-psyllium.png") return "prefabs/bms/stage";
+  if (file.startsWith("stage-")) return "prefabs/bms/stage";
   if (file === "movie-background.png") return "prefabs/bms/movie";
   if (file === "rehearsal-advance-five.png" || file === "rehearsal-return-five.png") return "prefabs/bms/movetime";
   if (file.startsWith("countdown-")) return "prefabs/bms/pause";

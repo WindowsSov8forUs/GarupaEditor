@@ -254,6 +254,7 @@ export class InGameManager {
     }
     const adjustment = this.primaryJudgementAdjustment?.resetForMoveTime() ?? ok(undefined);
     if (adjustment.status !== "ok") return this.latchFault(adjustment);
+    this.startupDirection?.resetStageCharacters();
     this.currentGameStateValue = GameState.MoveTimeWaitForPlay;
     this.moveTimeResumeWrittenThisFrame = false;
     this.moveTimeMusicPending = false;
@@ -402,7 +403,7 @@ export class InGameManager {
     const stageTiming = this.musicScoreController.stageTiming;
     this.startupDirection?.reflectStageCommands(stageTiming.position, stageTiming.bpm);
     this.startupDirection?.reflectStageMusicProgress(
-      stageTiming.beatProgress, stageTiming.bpm,
+      stageTiming.beatProgress, stageTiming.bpm, deltaTimeSeconds,
     );
     const productUpdate = this.garupaProduct?.update(deltaTimeSeconds) ?? ok(undefined);
     if (productUpdate.status !== "ok") return this.latchFault(productUpdate);
@@ -531,7 +532,9 @@ export class InGameManager {
         const committedFrame = framePlan.value.commit();
         if (committedFrame.status !== "ok") return this.latchFault(committedFrame);
         // onJudgeNote skips the background's OnJudgeNote during MoveTime (get_isOnMoveTime).
-        if (!this.isMoveTime) this.startupDirection?.reflectStageJudgements(batch);
+        if (!this.isMoveTime) this.startupDirection?.reflectStageJudgements(
+          batch, businessPlan?.status === "ok" ? businessPlan.value.record : undefined,
+        );
         if (businessPlan?.status === "ok") this.startupDirection?.reflectLife(businessPlan.value.record.currentLife);
         particleAdvanced ||= particlePlan?.status === "ok";
         firstJudgementBatch = false;

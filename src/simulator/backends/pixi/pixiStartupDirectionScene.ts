@@ -20,6 +20,8 @@ import type { RenderResourceAssetProfile } from "../renderingContracts";
 import type { PixiTextureDecoder } from "./pixiRendererBackend";
 import type { OriginalSurfaceLayout } from "../../scene/originalSurfaceLayout";
 import { linearTintFromSrgbColor, srgbChannelToLinear } from "./hud/nguiMaterialPipeline";
+import { PixiStageCharacters, type StageMember } from "./pixiStageCharacters";
+import type { InGameRecordSnapshot } from "../../engine/managers/inGameRecord";
 import { PixiStageLights } from "./pixiStageLights";
 import { PixiStagePsyllium } from "./pixiStagePsyllium";
 import { PixiStageSpeakers } from "./pixiStageSpeakers";
@@ -40,6 +42,7 @@ export interface PixiStartupDirectionCommonResources {
   readonly titleBase: Texture;
   readonly difficultyBackground: PixiStartupSlicedImage;
   readonly lineStar: Texture;
+  readonly stageCharacters: readonly StageMember[];
   readonly stageLight: Texture;
   readonly stageSpeaker: Texture;
   readonly stageSpeakerGlow: Texture;
@@ -86,12 +89,6 @@ export async function createPixiStartupDirectionScene(
   includeStageEffects = true,
   lightMode: PixiStartupLightMode | null = null,
 ): Promise<SimulatorResult<PixiStartupDirectionScene>> {
-  if (presentation.sdCharacters.length !== 0) {
-    return integrityFailure(
-      "render.startup-direction.non-empty-sd-character-assets",
-      "The portable host maps literal-null SD-character input to one owned empty collection; character placeholders or caller overlays are forbidden.",
-    );
-  }
   const prepared = [] as Texture[];
   const images = includeStandardStage
     ? [presentation.stageBackdrop, ...presentation.stageEffect.map((widget) => widget.image), presentation.jacket]
@@ -154,7 +151,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
   private readonly stagePsyllium: PixiStagePsyllium | null;
   private readonly letterBox: readonly Graphics[];
   private stageProgress = 0;
-  private readonly characters: readonly Sprite[];
+  readonly characters: PixiStageCharacters | null;
   private disposed = false;
 
   constructor(
@@ -174,7 +171,6 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     if (includeStandardStage) {
       const stageTexture = dynamicTextures[0]!;
       const effectCount = presentation.stageEffect.length;
-      const characterTextures = dynamicTextures.slice(1 + effectCount, -1);
       // bgImage is at local y -170 under Stage/TRSRoot; BgManager.initLightMode
       // and adjustPositionForLightMode move it to -164 for the card.
       this.stageBackdrop = informationSprite(
@@ -194,12 +190,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
         sprite.alpha = widget.alpha;
         this.stageEffect!.addChild(sprite);
       });
-      this.characters = Object.freeze(characterTextures.map((texture, index) => fullFrameSprite(
-        texture,
-        `StartupSdCharacter${index}`,
-        surfaceLayout.surface.viewportWidth,
-        surfaceLayout.surface.viewportHeight,
-      )));
+      this.characters = common.stageCharacters.length === 0 ? null
+        : new PixiStageCharacters(common.stageCharacters, common.stageCover, presentation.difficulty.type);
       // Stage/TRSRoot/LetterBoxRoot: two enabled bg_rhythm_iPX_black widgets
       // (388x1440, x ±875…±1263, y -164, depth 22) that no stage code toggles.
       // Outside a 16:9 screen at the ordinary pose (scale 0.92); at the start
@@ -208,14 +200,13 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
         .rect(side < 0 ? -1263 : 875, -556, 388, 1440).fill({ color: 0x000000, alpha: 1 })));
       this.backgroundRoot.addChild(this.stageBackdrop);
       if (this.stageEffect !== null) this.backgroundRoot.addChild(this.stageEffect);
+      if (this.characters) this.backgroundRoot.addChild(this.characters.root);
       this.backgroundRoot.addChild(...this.letterBox);
-      // A spread of zero children reaches Container.addChild(undefined); charts without SD characters have none.
-      if (this.characters.length > 0) this.backgroundRoot.addChild(...this.characters);
     } else {
       this.stageBackdrop = null;
       this.stageEffect = null;
       this.letterBox = Object.freeze([]);
-      this.characters = Object.freeze([]);
+      this.characters = null;
     }
     const viewportWidth = surfaceLayout.surface.viewportWidth;
     const viewportHeight = surfaceLayout.surface.viewportHeight;
@@ -356,7 +347,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
       this.stageBackdrop.tint = [brightness, brightness, brightness];
       // Ordinary SetStageStatus is a no-op; the stage stays behind BgCover
       // throughout the information view, wait and intro.
-      for (const root of [this.stageEffect ?? undefined, ...this.letterBox, this.stageLights?.root, this.stageSpeakers?.root, this.stagePsyllium?.root]) {
+      for (const root of [this.stageEffect ?? undefined, this.characters?.root, ...this.letterBox, this.stageLights?.root, this.stageSpeakers?.root, this.stagePsyllium?.root]) {
         if (root === undefined) continue;
         root.position.set(layout.surface.viewportWidth / 2,
           layout.surface.viewportHeight / 2 -
@@ -366,7 +357,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     }
     if (state.stagePsylliumFading) this.stagePsyllium?.beginFade();
     this.stagePsyllium?.updateStage(state.stagePhase, state.stageProgress, this.surfaceLayout.surface.viewportWidth, this.surfaceLayout.surface.viewportHeight, state.stagePsylliumSpeed);
-    for (const character of this.characters) character.alpha = state.characterAlpha;
+    this.characters?.setBrightness(state.characterAlpha);
   }
 
   snapshot() {
@@ -377,7 +368,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
       informationAlpha: this.information.alpha,
       darkCoverAlpha: this.darkCover.alpha,
       stageProgress: this.stageProgress,
-      characterAlpha: this.characters[0]?.alpha ?? 0,
+      characterAlpha: this.characters?.root.alpha ?? 0,
       dynamicTextureCount: this.dynamicTextures.length,
     });
   }
@@ -389,9 +380,10 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.stagePsyllium?.advance(deltaSeconds);
   }
 
-  reflectStageJudgements(batch: OneFrameJudgementBatch): void {
+  reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void {
     if (this.disposed) throw new Error("startup scene disposed");
     this.stageSpeakers?.reflect(batch);
+    this.characters?.reflect(batch, record);
   }
 
   reflectStageCommand(command: import("../../engine/data/stageCommand").StagePsylliumCommand | null, speed: number): void {
@@ -410,19 +402,6 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.foregroundRoot.destroy({ children: true });
     for (const texture of this.dynamicTextures) texture.destroy(true);
   }
-}
-
-function fullFrameSprite(
-  texture: Texture,
-  label: string,
-  width: number,
-  height: number,
-): Sprite {
-  const sprite = new Sprite({ texture, label });
-  sprite.position.set(0, 0);
-  sprite.width = width;
-  sprite.height = height;
-  return sprite;
 }
 
 function informationSprite(

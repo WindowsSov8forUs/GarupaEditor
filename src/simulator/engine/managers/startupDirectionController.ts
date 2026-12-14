@@ -1,4 +1,5 @@
 import type { SimulatorModeIdentity } from "../data/inGameCalculatedData";
+import type { InGameRecordSnapshot } from "./inGameRecord";
 import type { OneFrameJudgementBatch } from "../data/oneFrameData";
 import type { StageCommandNote } from "../data/stageCommand";
 import { GameState, type GameStateValue } from "../data/inGameState";
@@ -153,6 +154,7 @@ export class StartupDirectionController {
       if (movie.status !== "ok") return movie;
     }
     this.scene?.advanceStageEffects(deltaTimeSeconds);
+    this.scene?.characters?.advance(deltaTimeSeconds);
     this.advanceStartupCovers(deltaTimeSeconds);
     this.advanceParallelOwners(deltaTimeSeconds);
     switch (this.phaseValue) {
@@ -341,11 +343,16 @@ export class StartupDirectionController {
     }
   }
 
-  reflectStageJudgements(batch: OneFrameJudgementBatch): void {
-    this.scene?.reflectStageJudgements(batch);
+  reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void {
+    this.scene?.reflectStageJudgements(batch, record);
   }
 
-  reflectStageMusicProgress(beatProgress: number, bpm: number): void {
+  resetStageCharacters(): void {
+    this.scene?.characters?.reset();
+  }
+
+  reflectStageMusicProgress(beatProgress: number, bpm: number, deltaSeconds: number): void {
+    this.scene?.characters?.advance(deltaSeconds, bpm);
     const current = Math.trunc(beatProgress);
     if (this.previousStageBeatProgress > current && current >= 0) {
       const speed = Math.fround(bpm / 240);

@@ -1,3 +1,4 @@
+import type { InGameRecordSnapshot } from "../engine/managers/inGameRecord";
 import type { OneFrameJudgementBatch } from "../engine/data/oneFrameData";
 import type { StagePsylliumCommand } from "../engine/data/stageCommand";
 
@@ -19,6 +20,7 @@ export interface StartupDirectionSceneState {
   readonly stageColorProgress: number;
   readonly stagePsylliumFading: boolean;
   readonly stagePsylliumSpeed: number;
+  /** Colour fade progress. Sprite opacity stays at one. */
   readonly characterAlpha: number;
   readonly linePhase: StartupLinePhase;
   readonly lineAlpha: number;
@@ -32,7 +34,8 @@ export interface StartupDirectionSceneState {
 export interface StartupDirectionSceneBackend {
   publish(state: StartupDirectionSceneState): void;
   advanceStageEffects(deltaSeconds: number): void;
-  reflectStageJudgements(batch: OneFrameJudgementBatch): void;
+  readonly characters: { advance(delta: number, bpm?: number): void; reset(): void } | null;
+  reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void;
   /** null is the original bar-wrap replay of the currently selected motion. */
   reflectStageCommand(command: StagePsylliumCommand | null, speed: number): void;
   dispose(): void;
