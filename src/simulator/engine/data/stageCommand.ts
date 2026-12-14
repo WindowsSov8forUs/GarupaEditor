@@ -2,10 +2,28 @@ import profile from "../../../data/simulator/stagePsyllium.json";
 
 export type StagePsylliumCommand = keyof typeof profile.commandMotions | keyof typeof profile.commandColors;
 
-/** Presentation input after chart construction; one beat is 48 original units. */
-export interface StageCommandNote {
-  readonly absolutePosition: number;
-  readonly soundValue: StagePsylliumCommand;
+export const characterTracks = ["chara1", "chara2", "chara3", "chara4", "chara5"] as const;
+export const characterMotions = { zun: "chara_zun", wave: "chara_wave" } as const;
+const musicSections = ["sabi", "default"] as const;
+
+export type CharacterTrack = typeof characterTracks[number];
+export type CharacterAction = keyof typeof characterMotions;
+type PsylliumAction = StagePsylliumCommand extends `psy_${infer Action}` ? Action : never;
+
+export type StageAction =
+  | { readonly track: CharacterTrack; readonly action: CharacterAction }
+  | { readonly track: "psyllium"; readonly action: PsylliumAction }
+  | { readonly track: "music"; readonly action: typeof musicSections[number] };
+
+/** Presentation input after chart construction, on the same position axis as notes. */
+export type StageCommandNote = StageAction & { readonly absolutePosition: number };
+
+export function isStageAction(value: { track?: unknown; action?: unknown }): value is StageAction {
+  const { track, action } = value;
+  if (typeof action !== "string") return false;
+  if (track === "psyllium") return isStagePsylliumCommand(`psy_${action}`);
+  if (track === "music") return musicSections.some(section => section === action);
+  return characterTracks.some(slot => slot === track) && Object.prototype.hasOwnProperty.call(characterMotions, action);
 }
 
 export function isStagePsylliumCommand(value: unknown): value is StagePsylliumCommand {

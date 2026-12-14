@@ -6,7 +6,7 @@ import {
   rejected,
   type SimulatorAssemblyResult,
 } from "./result";
-import { isStagePsylliumCommand, type StageCommandNote } from "../engine/data/stageCommand";
+import { isStageAction, type StageCommandNote } from "../engine/data/stageCommand";
 export const STARTUP_JACKET_SIZE = Object.freeze({ width: 360, height: 360 });
 
 export interface ValidatedPngStructure {
@@ -44,10 +44,10 @@ export function copyAndFreezeSimulatorPresentation(
   if (presentation.stage.commandNotes !== undefined) {
     if (!Array.isArray(presentation.stage.commandNotes)) return invalid("Stage commandNotes must be an ordered presentation score.");
     for (const note of presentation.stage.commandNotes) {
-      if (note === null || typeof note !== "object" || !Number.isFinite(note.absolutePosition) ||
-        note.absolutePosition < 0 || note.absolutePosition < (commandNotes[commandNotes.length - 1]?.absolutePosition ?? 0) ||
-        !isStagePsylliumCommand(note.soundValue)) return invalid("Stage commands require ordered non-negative original positions and supported Psyllium command names.");
-      commandNotes.push(Object.freeze({ absolutePosition: note.absolutePosition, soundValue: note.soundValue }));
+      const absolutePosition = note?.absolutePosition;
+      if (!Number.isFinite(absolutePosition) || absolutePosition < (commandNotes[commandNotes.length - 1]?.absolutePosition ?? 0) ||
+        !isStageAction(note)) return invalid("Stage commands require ordered non-negative positions and valid track actions.");
+      commandNotes.push(Object.freeze({ ...note, absolutePosition }));
     }
   }
   if (jacket.status === "rejected") return jacket;
@@ -78,7 +78,7 @@ export function copyAndFreezeSimulatorPresentation(
     stage: Object.freeze({
       backdropPng: backdrop.value,
       illustBackgroundPng: illustBackground?.value ?? null,
-      ...(commandNotes.length === 0 ? {} : { commandNotes: Object.freeze(commandNotes) }),
+      ...(presentation.stage.commandNotes === undefined ? {} : { commandNotes: Object.freeze(commandNotes) }),
     }),
     mv: mv.value,
   }));

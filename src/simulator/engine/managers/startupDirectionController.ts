@@ -1,7 +1,7 @@
 import type { SimulatorModeIdentity } from "../data/inGameCalculatedData";
 import type { InGameRecordSnapshot } from "./inGameRecord";
 import type { OneFrameJudgementBatch } from "../data/oneFrameData";
-import type { StageCommandNote } from "../data/stageCommand";
+import { isStagePsylliumCommand, type StageCommandNote } from "../data/stageCommand";
 import { GameState, type GameStateValue } from "../data/inGameState";
 import { integrityFailure, ok, type SimulatorResult } from "../result";
 import type { AudioCommandProducer } from "../audio/audioCommandProducer";
@@ -372,7 +372,11 @@ export class StartupDirectionController {
     if (speed !== this.sceneValue.stagePsylliumSpeed) this.publish({ stagePsylliumSpeed: speed });
     // CommandNoteManager executes one due group per update, preserving its order.
     do {
-      this.scene?.reflectStageCommand(this.stageCommands[this.nextStageCommand++]!.soundValue, speed);
+      const note = this.stageCommands[this.nextStageCommand++]!;
+      if (note.track === "psyllium") {
+        const command = `psy_${note.action}`;
+        if (isStagePsylliumCommand(command)) this.scene?.reflectStageCommand(command, speed);
+      }
     } while (this.stageCommands[this.nextStageCommand]?.absolutePosition === first.absolutePosition);
   }
 
