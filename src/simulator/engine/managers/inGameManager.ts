@@ -209,7 +209,15 @@ export class InGameManager {
     this.currentGameStateValue = finished ? GameState.GameClearAnimEnd : GameState.GameClearAnimStart;
   }
 
+  /** Normal-update clips run for the lifetime of the stage. Only the beat clock follows gameplay. */
+  advanceStageCharacters(deltaTimeSeconds: number): void {
+    this.startupDirection?.advanceStageCharacters(
+      deltaTimeSeconds, this.musicScoreController.currentBpm, this.currentGameStateValue === GameState.PlayingSound,
+    );
+  }
+
   advanceGameClearPresentation(deltaTimeSeconds: number): void {
+    this.advanceStageCharacters(deltaTimeSeconds);
     this.startupDirection?.advanceGameClearPresentation(deltaTimeSeconds);
   }
 
@@ -335,7 +343,6 @@ export class InGameManager {
     // A manual Pause keeps Unity time running (timeScale 1), so the cover's
     // Normal-update DOScale also finishes while paused.
     this.startupDirection?.advanceGameOverCover(deltaTimeSeconds);
-    if (this.currentGameStateValue === GameState.GameOverMotionFirstStart) return ok(undefined);
     let enteredPlayingSound = false;
     if (this.startupDirection !== null) {
       const opening = !this.startupDirection.getPlaybackState().playable;
@@ -345,13 +352,10 @@ export class InGameManager {
         this.currentGameStateValue = this.startupDirection.snapshot().currentGameState;
         enteredPlayingSound = this.currentGameStateValue === GameState.PlayingSound;
       }
-      // One tick even on the frame that crosses from the opening into gameplay.
-      const playing = this.currentGameStateValue === GameState.PlayingSound;
-      if (opening || playing || this.isPaused()) {
-        this.startupDirection.advanceStageCharacters(deltaTimeSeconds, this.musicScoreController.currentBpm, playing);
-      }
+      this.advanceStageCharacters(deltaTimeSeconds);
       if (opening && !enteredPlayingSound) return ok(undefined);
     }
+    if (this.currentGameStateValue === GameState.GameOverMotionFirstStart) return ok(undefined);
     if (!enteredPlayingSound) this.startupDirection?.advancePlayablePresentation(deltaTimeSeconds);
     // ExecUpdate bypasses updatePlayState in 15 and only writes 4 in 16.
     if (this.currentGameStateValue === GameState.MoveTimeWaitForPlay) {
@@ -842,7 +846,7 @@ export class InGameManager {
     return this.startupDirection === null || this.startupDirection.snapshot().playable;
   }
 
-  /** Outside updatePlayState only note animators and particle systems keep running. */
+  /** The stage has already advanced before the countdown reaches this path. */
   private advanceMoveTimeWaitPresentation(deltaTimeSeconds: number): SimulatorResult<void> {
     const animated = this.noteManager.advanceNoteAnimations(deltaTimeSeconds);
     if (animated.status !== "ok") return this.latchFault(animated);
