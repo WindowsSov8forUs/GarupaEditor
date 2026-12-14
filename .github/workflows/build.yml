@@ -192,12 +192,42 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keep Gradle's downloads between runs, so a build does not fetch every dependency from Maven Central
+          # again (it answers shared runners with 429 Too Many Requests at times).
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Setup Android SDK
         if: matrix.platform == 'android'
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+
+      # Maven Central answers shared runners with 429 Too Many Requests at times, so Gradle fetches its packages
+      # through Google's mirror of it first. The project's own repositories stay after it as fallbacks.
+      - name: Use Maven Central mirror
+        if: matrix.platform == 'android'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def preferMirror = { RepositoryHandler repos ->
+              def repo = repos.maven { name = 'MavenCentralMirror'; url = mirror }
+              repos.remove(repo)
+              repos.addFirst(repo)
+          }
+          beforeSettings { settings ->
+              // The plugin portal is only the default while nothing is declared, so keep it after the mirror.
+              settings.pluginManagement.repositories.gradlePluginPortal()
+              preferMirror(settings.pluginManagement.repositories)
+          }
+          allprojects {
+              preferMirror(buildscript.repositories)
+              preferMirror(repositories)
+          }
+          EOF
 
       - name: Install Android SDK packages
         if: matrix.platform == 'android'
