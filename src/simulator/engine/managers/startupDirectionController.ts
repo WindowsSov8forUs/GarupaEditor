@@ -346,8 +346,8 @@ export class StartupDirectionController {
     this.scene?.reflectStageJudgements(batch, record);
   }
 
-  advanceStageCharacters(deltaSeconds: number, bpm: number): void {
-    this.scene?.advanceStageCharacters(deltaSeconds, this.phaseValue === "playing-sound" ? bpm : null);
+  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
+    this.scene?.advanceStageCharacters(deltaSeconds, bpm, playing);
   }
 
   resetStageCharacters(): void {

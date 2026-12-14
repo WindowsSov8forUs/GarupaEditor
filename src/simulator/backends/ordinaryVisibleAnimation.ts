@@ -27,12 +27,13 @@ export function sampleOrdinaryVisibleClip(
  * An additive layer carries its own reference sample. Unbound channels are neutral in both samples.
  */
 export function composeAnimationLayer(
-  pose: Float64Array, sample: readonly number[], weight: number, reference?: readonly number[],
+  pose: Float64Array, sample: ArrayLike<number>, weight: number, reference?: ArrayLike<number>,
 ): void {
   if (weight === 0) return;
   const q = pose.length - 4;
   for (let i = 0; i < q; i++) {
-    pose[i] += weight * (sample[i]! - (reference ?? pose)[i]!);
+    if (!reference && weight === 1) pose[i] = sample[i]!;
+    else pose[i] += weight * (sample[i]! - (reference ?? pose)[i]!);
   }
   const x = pose[q]!, y = pose[q + 1]!, z = pose[q + 2]!, w = pose[q + 3]!;
   let a = sample[q]!, b = sample[q + 1]!, c = sample[q + 2]!, d = sample[q + 3]!;

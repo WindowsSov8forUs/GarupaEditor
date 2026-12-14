@@ -34,7 +34,7 @@ export interface StartupDirectionSceneState {
 export interface StartupDirectionSceneBackend {
   publish(state: StartupDirectionSceneState): void;
   advanceStageEffects(deltaSeconds: number): void;
-  advanceStageCharacters(deltaSeconds: number, bpm: number | null): void;
+  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void;
   resetStageCharacters(): void;
   reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void;
   /** null is the original bar-wrap replay of the currently selected motion. */

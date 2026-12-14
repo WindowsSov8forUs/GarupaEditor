@@ -382,8 +382,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.stagePsyllium?.advance(deltaSeconds);
   }
 
-  advanceStageCharacters(deltaSeconds: number, bpm: number | null): void {
-    this.characters?.advance(deltaSeconds, bpm);
+  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
+    this.characters?.advance(deltaSeconds, bpm, playing);
   }
 
   resetStageCharacters(): void {

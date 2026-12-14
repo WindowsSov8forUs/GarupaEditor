@@ -2,7 +2,7 @@ import { Container, Matrix, Sprite, type Texture } from "pixi.js";
 import type { PreparedSessionPresentation } from "../../assembly/sessionPresentationDerivation";
 import type { OneFrameJudgementBatch } from "../../engine/data/oneFrameData";
 import type { InGameRecordSnapshot } from "../../engine/managers/inGameRecord";
-import { StageCharacterCondition, StageCharacterMotion } from "../../engine/rendering/stageCharacterAnimation";
+import { bodySpriteTransform, StageCharacterCondition, StageCharacterMotion } from "../../engine/rendering/stageCharacterAnimation";
 import { linearTintFromSrgbChannels } from "./hud/nguiMaterialPipeline";
 
 export type StageMember = PreparedSessionPresentation["sdCharacters"][number] & {
@@ -24,11 +24,10 @@ export class PixiStageCharacters {
     this.condition = new StageCharacterCondition(targetCombo[difficulty]);
     this.members = members.map((member, index) => {
       const shadow = new Sprite({ label: `StageShadow${index}`, texture: shadowTexture, anchor: 0.5 });
-      shadow.position.set(member.x, -member.y - 4 * member.scale);
       shadow.zIndex = 4;
       const body = new Sprite({ label: `StartupSdCharacter${index}`, texture: member.normal });
-      // Bottom-centre pivot, local y = -16 on the half-size 400 × 460 sprite.
-      body.anchor.set(0.5, 1 - 16 / 230);
+      // Fold the static body/bodySprite child into the bottom-centred sprite's anchor.
+      body.anchor.set(0.5, 1 + bodySpriteTransform[1]! / (member.normal.height * bodySpriteTransform[4]!));
       body.zIndex = index % 2 === 0 ? 6 : 5;
       this.root.addChild(shadow, body);
       return { member, body, shadow, motion: new StageCharacterMotion() };
@@ -43,8 +42,8 @@ export class PixiStageCharacters {
     }
   }
 
-  advance(delta: number, bpm: number | null) {
-    const pulse = bpm !== null && this.condition.advance(delta, bpm);
+  advance(delta: number, bpm: number, playing: boolean) {
+    const pulse = this.condition.advance(delta, bpm, playing);
     for (const { motion } of this.members) motion.advance(delta, pulse);
     this.publish();
   }
@@ -69,15 +68,18 @@ export class PixiStageCharacters {
     for (const { member, motion, body, shadow } of this.members) {
       const pose = motion.sample(this.condition);
       body.texture = member[this.condition.face];
-      const sx = pose[1]! * member.scale * 0.5, sy = pose[2]! * member.scale * 0.5;
-      const x = pose[4]!, y = pose[5]!, z = pose[6]!, w = pose[7]!;
-      // Orthographic XY projection of the local quaternion with the stage Y axis flipped.
-      this.matrix.set((1 - 2 * (y * y + z * z)) * sx, -2 * (x * y + w * z) * sx,
-        -2 * (x * y - w * z) * sy, (1 - 2 * (x * x + z * z)) * sy,
-        member.x, -member.y - member.scale * pose[0]!);
-      body.setFromMatrix(this.matrix);
-      const size = member.scale * pose[3]!;
-      shadow.scale.set(212 * size / shadow.texture.width, 50 * size / shadow.texture.height);
+      this.applyTransform(body, member, pose.body, bodySpriteTransform[3]!, bodySpriteTransform[4]!);
+      this.applyTransform(shadow, member, pose.shadow, 212 / shadow.texture.width, 50 / shadow.texture.height);
     }
+  }
+
+  private applyTransform(sprite: Sprite, member: StageMember, trs: Float64Array, scaleX: number, scaleY: number) {
+    const sx = trs[3]! * member.scale * scaleX, sy = trs[4]! * member.scale * scaleY;
+    const x = trs[6]!, y = trs[7]!, z = trs[8]!, w = trs[9]!;
+    // Orthographic XY projection of the local quaternion with the stage Y axis flipped.
+    this.matrix.set((1 - 2 * (y * y + z * z)) * sx, -2 * (x * y + w * z) * sx,
+      -2 * (x * y - w * z) * sy, (1 - 2 * (x * x + z * z)) * sy,
+      member.x + member.scale * trs[0]!, -member.y - member.scale * trs[1]!);
+    sprite.setFromMatrix(this.matrix);
   }
 }

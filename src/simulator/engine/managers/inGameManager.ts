@@ -346,8 +346,9 @@ export class InGameManager {
         enteredPlayingSound = this.currentGameStateValue === GameState.PlayingSound;
       }
       // One tick even on the frame that crosses from the opening into gameplay.
-      if (opening || this.currentGameStateValue === GameState.PlayingSound) {
-        this.startupDirection.advanceStageCharacters(deltaTimeSeconds, this.musicScoreController.currentBpm);
+      const playing = this.currentGameStateValue === GameState.PlayingSound;
+      if (opening || playing || this.isPaused()) {
+        this.startupDirection.advanceStageCharacters(deltaTimeSeconds, this.musicScoreController.currentBpm, playing);
       }
       if (opening && !enteredPlayingSound) return ok(undefined);
     }

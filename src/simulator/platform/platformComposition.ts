@@ -283,11 +283,11 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
     // on a #HABAHIRO chart or without a Collaboration skin
     // (SeasonUtility.IsEnableCollaborationSkin). Practice keeps the practice room.
     const includeStandardStage = mvResource.value === null;
-    const lightGraphics = originalLiveSettings.lightGraphicsMode &&
+    const lightMode = includeStandardStage && originalLiveSettings.lightGraphicsMode && score.value.mode.sessionMode === "live" &&
       (chart.value.isMultiRangeNotes || recipe.request.config.skin.selectedSpecial.kind !== "collabo");
-    const lightMode = includeStandardStage && lightGraphics && score.value.mode.sessionMode === "live";
     // The practice room retains its stage and uses the selected brightness on the characters.
-    const characterBrightness = lightGraphics ? originalLiveSettings.core.lightModeBrightness / 100 : 1;
+    const characterBrightness = score.value.mode.isEnablePractice && originalLiveSettings.lightGraphicsMode
+      ? originalLiveSettings.core.lightModeBrightness / 100 : 1;
     const presentation = await this.derivePresentation(recipe, includeStandardStage && !lightMode ? characterBrightness : null);
     if (presentation.status === "rejected") {
       return rejectedWithCleanup(presentation, releasePendingMovie());
