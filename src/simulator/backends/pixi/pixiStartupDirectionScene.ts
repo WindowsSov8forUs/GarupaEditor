@@ -1,3 +1,4 @@
+import type { CharacterAction, StagePsylliumCommand } from "../../engine/data/stageCommand";
 import { localizeSimulatorText, simulatorTextFonts } from "../../scene/presentationLocalization";
 import { PIXI_STAGE_DARK_COVER_BLEND } from "./pixiFlashBlend";
 import { layoutNguiText } from "./hud/nguiTextLayout";
@@ -382,8 +383,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.stagePsyllium?.advance(deltaSeconds);
   }
 
-  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
-    this.characters?.advance(deltaSeconds, bpm, playing);
+  advanceStageCharacters(deltaSeconds: number, bpm: number, pulseEnabled: boolean): void {
+    this.characters?.advance(deltaSeconds, bpm, pulseEnabled);
   }
 
   resetStageCharacters(): void {
@@ -396,7 +397,11 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.characters?.reflect(batch, record);
   }
 
-  reflectStageCommand(command: import("../../engine/data/stageCommand").StagePsylliumCommand | null, speed: number): void {
+  reflectStageCharacterCommand(index: number, action: CharacterAction): void {
+    this.characters?.command(index, action);
+  }
+
+  reflectStageCommand(command: StagePsylliumCommand | null, speed: number): void {
     if (this.disposed) throw new Error("startup scene disposed");
     this.stagePsyllium?.executeCommand(command, speed);
   }

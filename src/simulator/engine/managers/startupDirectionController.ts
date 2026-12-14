@@ -1,7 +1,7 @@
 import type { SimulatorModeIdentity } from "../data/inGameCalculatedData";
 import type { InGameRecordSnapshot } from "./inGameRecord";
 import type { OneFrameJudgementBatch } from "../data/oneFrameData";
-import { isStagePsylliumCommand, type StageCommandNote } from "../data/stageCommand";
+import { characterTracks, isStagePsylliumCommand, type StageCommandNote } from "../data/stageCommand";
 import { GameState, type GameStateValue } from "../data/inGameState";
 import { integrityFailure, ok, type SimulatorResult } from "../result";
 import type { AudioCommandProducer } from "../audio/audioCommandProducer";
@@ -81,6 +81,7 @@ export class StartupDirectionController {
   private sceneValue = INITIAL_STARTUP_DIRECTION_SCENE_STATE;
   private initialized = false;
   private previousStageBeatProgress = 0;
+  private readonly stageCommands?: readonly StageCommandNote[];
   private nextStageCommand = 0;
   private disposed = false;
   private stageOutro: { elapsed: number; from: number } | null = null;
@@ -97,8 +98,9 @@ export class StartupDirectionController {
     private readonly mvBackground: MvBackgroundModule | null = null,
     private readonly primaryJudgementAdjustment: PrimaryJudgementAdjustmentOwner | null = null,
     private readonly firstViewPresented = false,
-    private readonly stageCommands: readonly StageCommandNote[] = [],
+    stageCommands?: readonly StageCommandNote[],
   ) {
+    if (mode.sessionMode === "live" && mvBackground === null) this.stageCommands = stageCommands;
     this.startupAudio = audio === null
       ? null
       : new StartupAudioOwner(
@@ -347,7 +349,7 @@ export class StartupDirectionController {
   }
 
   advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
-    this.scene?.advanceStageCharacters(deltaSeconds, bpm, playing);
+    this.scene?.advanceStageCharacters(deltaSeconds, bpm, playing && this.stageCommands === undefined);
   }
 
   resetStageCharacters(): void {
@@ -365,19 +367,29 @@ export class StartupDirectionController {
   }
 
   reflectStageCommands(musicPosition: number, bpm: number): void {
-    if (this.mode.sessionMode !== "live" || this.mvBackground !== null) return;
-    const first = this.stageCommands[this.nextStageCommand];
-    if (first === undefined || first.absolutePosition > musicPosition) return;
-    const speed = Math.fround(bpm / 240);
-    if (speed !== this.sceneValue.stagePsylliumSpeed) this.publish({ stagePsylliumSpeed: speed });
+    const first = this.stageCommands?.[this.nextStageCommand];
+    if (!this.stageCommands || !first || first.absolutePosition > musicPosition) return;
     // CommandNoteManager executes one due group per update, preserving its order.
     do {
-      const note = this.stageCommands[this.nextStageCommand++]!;
-      if (note.track === "psyllium") {
-        const command = `psy_${note.action}`;
-        if (isStagePsylliumCommand(command)) this.scene?.reflectStageCommand(command, speed);
-      }
+      this.dispatchStageCommand(this.stageCommands[this.nextStageCommand++]!, bpm);
     } while (this.stageCommands[this.nextStageCommand]?.absolutePosition === first.absolutePosition);
+  }
+
+  private dispatchStageCommand(note: StageCommandNote, bpm: number): void {
+    switch (note.track) {
+      case "music": return; // Ordinary 2D stages have no section animation.
+      case "psyllium": {
+        const command = `psy_${note.action}`;
+        if (isStagePsylliumCommand(command)) {
+          const speed = Math.fround(bpm / 240);
+          if (speed !== this.sceneValue.stagePsylliumSpeed) this.publish({ stagePsylliumSpeed: speed });
+          this.scene?.reflectStageCommand(command, speed);
+        }
+        return;
+      }
+      default:
+        this.scene?.reflectStageCharacterCommand(characterTracks.indexOf(note.track), note.action);
+    }
   }
 
   /**

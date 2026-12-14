@@ -1,3 +1,4 @@
+import type { CharacterAction } from "../../engine/data/stageCommand";
 import { Container, Matrix, Sprite, type Texture } from "pixi.js";
 import type { PreparedSessionPresentation } from "../../assembly/sessionPresentationDerivation";
 import type { OneFrameJudgementBatch } from "../../engine/data/oneFrameData";
@@ -42,8 +43,13 @@ export class PixiStageCharacters {
     }
   }
 
-  advance(delta: number, bpm: number, playing: boolean) {
-    const pulse = this.condition.advance(delta, bpm, playing);
+  command(index: number, action: CharacterAction) {
+    const member = this.members[index];
+    if (member?.motion.command(action)) this.publishMember(member);
+  }
+
+  advance(delta: number, bpm: number, pulseEnabled: boolean) {
+    const pulse = this.condition.advance(delta, bpm, pulseEnabled);
     for (const { motion } of this.members) motion.advance(delta, pulse);
     this.publish();
   }
@@ -65,12 +71,14 @@ export class PixiStageCharacters {
   }
 
   private publish() {
-    for (const { member, motion, body, shadow } of this.members) {
-      const pose = motion.sample(this.condition);
-      body.texture = member[this.condition.face];
-      this.applyTransform(body, member, pose.body, bodySpriteTransform[3]!, bodySpriteTransform[4]!);
-      this.applyTransform(shadow, member, pose.shadow, 212 / shadow.texture.width, 50 / shadow.texture.height);
-    }
+    for (const member of this.members) this.publishMember(member);
+  }
+
+  private publishMember({ member, motion, body, shadow }: typeof this.members[number]) {
+    const pose = motion.sample(this.condition);
+    body.texture = member[this.condition.face];
+    this.applyTransform(body, member, pose.body, bodySpriteTransform[3]!, bodySpriteTransform[4]!);
+    this.applyTransform(shadow, member, pose.shadow, 212 / shadow.texture.width, 50 / shadow.texture.height);
   }
 
   private applyTransform(sprite: Sprite, member: StageMember, trs: Float64Array, scaleX: number, scaleY: number) {
