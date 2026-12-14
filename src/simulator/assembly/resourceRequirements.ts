@@ -59,7 +59,8 @@ const COMMON_REQUIREMENTS: readonly SimulatorResourceRequirement[] = Object.free
   requirement("render.startup-information", "prefabs/bms/information", ["startup-line-star.png", "startup-title-base.png"]),
   requirement("render.mv-background", "prefabs/bms/movie", ["movie-background.png"]),
   requirement("render.rehearsal-controls", "prefabs/bms/movetime", ["rehearsal-advance-five.png", "rehearsal-return-five.png"]),
-  requirement("render.stage", "prefabs/bms/stage", ["stage-light.png", "stage-speaker.png", "stage-speaker-glow.png", "stage-psyllium.png"]),
+  requirement("render.stage", "prefabs/bms/stage", ["stage-light.png", "stage-speaker.png", "stage-speaker-glow.png", "stage-psyllium.png",
+    "stage-sd001001.png", "stage-sd002001.png", "stage-sd003001.png", "stage-sd004001.png", "stage-sd005001.png"]),
   requirement("render.result", "prefabs/bms/result", ["result-menu.png", "rhythmBG.png", "result-banner.png", "LoginBonus.png", "Tex_parSet_1.png", "Tex_parSet_2.png",
     "result-allperfect.png", "result-allperfect-add.png", "result-fullcombo-add.png"]),
   requirement("render.pause", "prefabs/bms/pause", [

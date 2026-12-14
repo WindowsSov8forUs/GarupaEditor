@@ -1,4 +1,5 @@
 import type { SimulatorModeIdentity } from "../data/inGameCalculatedData";
+import type { InGameRecordSnapshot } from "./inGameRecord";
 import type { OneFrameJudgementBatch } from "../data/oneFrameData";
 import type { StageCommandNote } from "../data/stageCommand";
 import { GameState, type GameStateValue } from "../data/inGameState";
@@ -341,8 +342,16 @@ export class StartupDirectionController {
     }
   }
 
-  reflectStageJudgements(batch: OneFrameJudgementBatch): void {
-    this.scene?.reflectStageJudgements(batch);
+  reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void {
+    this.scene?.reflectStageJudgements(batch, record);
+  }
+
+  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
+    this.scene?.advanceStageCharacters(deltaSeconds, bpm, playing);
+  }
+
+  resetStageCharacters(): void {
+    this.scene?.resetStageCharacters();
   }
 
   reflectStageMusicProgress(beatProgress: number, bpm: number): void {

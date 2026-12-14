@@ -52,6 +52,12 @@ import defaultParticleDirectionalSet1Url from "../../assets/game/portable/profil
 import startupLineStarUrl from "../../assets/game/prefabs/bms/information/startup-line-star.png?url&no-inline";
 import startupTitleBaseUrl from "../../assets/game/prefabs/bms/information/startup-title-base.png?url&no-inline";
 import stageLightUrl from "../../assets/game/prefabs/bms/stage/stage-light.png?url&no-inline";
+// Poppin'Party default costumes and UIAtlas frames: bestdori.com/assets/jp/characters/livesd/<id>_rip/
+import sd001001Url from "../../assets/game/prefabs/bms/stage/stage-sd001001.png?url&no-inline";
+import sd002001Url from "../../assets/game/prefabs/bms/stage/stage-sd002001.png?url&no-inline";
+import sd003001Url from "../../assets/game/prefabs/bms/stage/stage-sd003001.png?url&no-inline";
+import sd004001Url from "../../assets/game/prefabs/bms/stage/stage-sd004001.png?url&no-inline";
+import sd005001Url from "../../assets/game/prefabs/bms/stage/stage-sd005001.png?url&no-inline";
 import stageSpeakerUrl from "../../assets/game/prefabs/bms/stage/stage-speaker.png?url&no-inline";
 import stagePsylliumUrl from "../../assets/game/prefabs/bms/stage/stage-psyllium.png?url&no-inline";
 import stageSpeakerGlowUrl from "../../assets/game/prefabs/bms/stage/stage-speaker-glow.png?url&no-inline";
@@ -226,6 +232,11 @@ const DEFINITIONS: readonly SimulatorBuiltinResourceDefinition[] = Object.freeze
     file("game/prefabs/bms/stage/stage-speaker.png", "stage-speaker.png", "image/png", stageSpeakerUrl),
     file("game/prefabs/bms/stage/stage-speaker-glow.png", "stage-speaker-glow.png", "image/png", stageSpeakerGlowUrl),
     file("game/prefabs/bms/stage/stage-psyllium.png", "stage-psyllium.png", "image/png", stagePsylliumUrl),
+    file("game/prefabs/bms/stage/stage-sd001001.png", "stage-sd001001.png", "image/png", sd001001Url),
+    file("game/prefabs/bms/stage/stage-sd002001.png", "stage-sd002001.png", "image/png", sd002001Url),
+    file("game/prefabs/bms/stage/stage-sd003001.png", "stage-sd003001.png", "image/png", sd003001Url),
+    file("game/prefabs/bms/stage/stage-sd004001.png", "stage-sd004001.png", "image/png", sd004001Url),
+    file("game/prefabs/bms/stage/stage-sd005001.png", "stage-sd005001.png", "image/png", sd005001Url),
   ]),
   resource("prefabs/bms/pause", "In-game Pause countdown resources", "package", [
     file("game/prefabs/bms/pause/countdown-1.png", "countdown-1.png", "image/png", countdown1Url),

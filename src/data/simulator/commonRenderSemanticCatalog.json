@@ -1320,6 +1320,266 @@
         }
       },
       {
+        "file": "stage-sd001001.png",
+        "profile": {
+          "logicalAssetId": "stage/sd001001",
+          "role": "startup-ui",
+          "mime": "image/png",
+          "width": 1024,
+          "height": 1024,
+          "textureSettings": {
+            "scaleMode": "linear",
+            "wrapModeU": "clamp",
+            "wrapModeV": "clamp",
+            "mipmap": "off",
+            "premultiplyAlpha": false,
+            "blendMode": "normal"
+          },
+          "atlasRows": [
+            {
+              "exactKey": "anim001",
+              "x": 0,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim003",
+              "x": 401,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim004",
+              "x": 401,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            }
+          ],
+          "materialRole": "hud",
+          "animationRole": "none"
+        }
+      },
+      {
+        "file": "stage-sd002001.png",
+        "profile": {
+          "logicalAssetId": "stage/sd002001",
+          "role": "startup-ui",
+          "mime": "image/png",
+          "width": 1024,
+          "height": 1024,
+          "textureSettings": {
+            "scaleMode": "linear",
+            "wrapModeU": "clamp",
+            "wrapModeV": "clamp",
+            "mipmap": "off",
+            "premultiplyAlpha": false,
+            "blendMode": "normal"
+          },
+          "atlasRows": [
+            {
+              "exactKey": "anim001",
+              "x": 0,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim003",
+              "x": 401,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim004",
+              "x": 401,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            }
+          ],
+          "materialRole": "hud",
+          "animationRole": "none"
+        }
+      },
+      {
+        "file": "stage-sd003001.png",
+        "profile": {
+          "logicalAssetId": "stage/sd003001",
+          "role": "startup-ui",
+          "mime": "image/png",
+          "width": 1024,
+          "height": 1024,
+          "textureSettings": {
+            "scaleMode": "linear",
+            "wrapModeU": "clamp",
+            "wrapModeV": "clamp",
+            "mipmap": "off",
+            "premultiplyAlpha": false,
+            "blendMode": "normal"
+          },
+          "atlasRows": [
+            {
+              "exactKey": "anim001",
+              "x": 0,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim003",
+              "x": 401,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim004",
+              "x": 0,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            }
+          ],
+          "materialRole": "hud",
+          "animationRole": "none"
+        }
+      },
+      {
+        "file": "stage-sd004001.png",
+        "profile": {
+          "logicalAssetId": "stage/sd004001",
+          "role": "startup-ui",
+          "mime": "image/png",
+          "width": 1024,
+          "height": 1024,
+          "textureSettings": {
+            "scaleMode": "linear",
+            "wrapModeU": "clamp",
+            "wrapModeV": "clamp",
+            "mipmap": "off",
+            "premultiplyAlpha": false,
+            "blendMode": "normal"
+          },
+          "atlasRows": [
+            {
+              "exactKey": "anim001",
+              "x": 0,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim003",
+              "x": 401,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim004",
+              "x": 0,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            }
+          ],
+          "materialRole": "hud",
+          "animationRole": "none"
+        }
+      },
+      {
+        "file": "stage-sd005001.png",
+        "profile": {
+          "logicalAssetId": "stage/sd005001",
+          "role": "startup-ui",
+          "mime": "image/png",
+          "width": 1024,
+          "height": 1024,
+          "textureSettings": {
+            "scaleMode": "linear",
+            "wrapModeU": "clamp",
+            "wrapModeV": "clamp",
+            "mipmap": "off",
+            "premultiplyAlpha": false,
+            "blendMode": "normal"
+          },
+          "atlasRows": [
+            {
+              "exactKey": "anim001",
+              "x": 401,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim003",
+              "x": 401,
+              "y": 103,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            },
+            {
+              "exactKey": "anim004",
+              "x": 0,
+              "y": 564,
+              "width": 400,
+              "height": 460,
+              "pivotX": 0.5,
+              "pivotY": 1,
+              "pixelsPerUnit": 1
+            }
+          ],
+          "materialRole": "hud",
+          "animationRole": "none"
+        }
+      },
+      {
         "file": "stage-speaker.png",
         "profile": {
           "logicalAssetId": "stage/speaker",

@@ -73,6 +73,7 @@ export interface ManualJudgementRequest {
 }
 
 export interface ManualJudgementOwnership {
+  readonly isSync: boolean;
   readonly judgementLaneSpan?: import("../chart/types").NoteLaneSpan;
   readonly multipleDirectionalFlickNoteCount: number | null;
   readonly multipleDirectionalMembers?: readonly import("../chart/types").NoteInformation[];

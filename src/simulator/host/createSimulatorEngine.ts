@@ -160,7 +160,10 @@ class SimulatorEngineHost implements SimulatorEngine {
       return advanced.status === "ok" ? ok(undefined) : advanced;
     }
     const beforeUpdate = this.inGameManager.getPlaybackState();
-    if (beforeUpdate.currentGameState === GameState.GameOverMotionFirstStart) return ok(undefined);
+    if (beforeUpdate.currentGameState === GameState.GameOverMotionFirstStart) {
+      this.inGameManager.advanceStageCharacters(deltaTimeSeconds);
+      return ok(undefined);
+    }
     if (!beforeUpdate.playable) {
       // Opening input does not enter the gameplay dispatcher or carry into the first playable frame.
       const updated = this.inGameDirector.update(deltaTimeSeconds);

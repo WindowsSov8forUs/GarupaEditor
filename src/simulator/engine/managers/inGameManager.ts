@@ -209,7 +209,15 @@ export class InGameManager {
     this.currentGameStateValue = finished ? GameState.GameClearAnimEnd : GameState.GameClearAnimStart;
   }
 
+  /** Normal-update clips run for the lifetime of the stage. Only the beat clock follows gameplay. */
+  advanceStageCharacters(deltaTimeSeconds: number): void {
+    this.startupDirection?.advanceStageCharacters(
+      deltaTimeSeconds, this.musicScoreController.currentBpm, this.currentGameStateValue === GameState.PlayingSound,
+    );
+  }
+
   advanceGameClearPresentation(deltaTimeSeconds: number): void {
+    this.advanceStageCharacters(deltaTimeSeconds);
     this.startupDirection?.advanceGameClearPresentation(deltaTimeSeconds);
   }
 
@@ -254,6 +262,7 @@ export class InGameManager {
     }
     const adjustment = this.primaryJudgementAdjustment?.resetForMoveTime() ?? ok(undefined);
     if (adjustment.status !== "ok") return this.latchFault(adjustment);
+    this.startupDirection?.resetStageCharacters();
     this.currentGameStateValue = GameState.MoveTimeWaitForPlay;
     this.moveTimeResumeWrittenThisFrame = false;
     this.moveTimeMusicPending = false;
@@ -334,15 +343,19 @@ export class InGameManager {
     // A manual Pause keeps Unity time running (timeScale 1), so the cover's
     // Normal-update DOScale also finishes while paused.
     this.startupDirection?.advanceGameOverCover(deltaTimeSeconds);
-    if (this.currentGameStateValue === GameState.GameOverMotionFirstStart) return ok(undefined);
     let enteredPlayingSound = false;
-    if (this.startupDirection !== null && !this.startupDirection.snapshot().playable) {
-      const startup = this.startupDirection.step(deltaTimeSeconds);
-      if (startup.status !== "ok") return this.latchFault(startup);
-      this.currentGameStateValue = this.startupDirection.snapshot().currentGameState;
-      if (!this.startupDirection.snapshot().playable) return ok(undefined);
-      enteredPlayingSound = true;
+    if (this.startupDirection !== null) {
+      const opening = !this.startupDirection.getPlaybackState().playable;
+      if (opening) {
+        const startup = this.startupDirection.step(deltaTimeSeconds);
+        if (startup.status !== "ok") return this.latchFault(startup);
+        this.currentGameStateValue = this.startupDirection.snapshot().currentGameState;
+        enteredPlayingSound = this.currentGameStateValue === GameState.PlayingSound;
+      }
+      this.advanceStageCharacters(deltaTimeSeconds);
+      if (opening && !enteredPlayingSound) return ok(undefined);
     }
+    if (this.currentGameStateValue === GameState.GameOverMotionFirstStart) return ok(undefined);
     if (!enteredPlayingSound) this.startupDirection?.advancePlayablePresentation(deltaTimeSeconds);
     // ExecUpdate bypasses updatePlayState in 15 and only writes 4 in 16.
     if (this.currentGameStateValue === GameState.MoveTimeWaitForPlay) {
@@ -401,9 +414,7 @@ export class InGameManager {
     }
     const stageTiming = this.musicScoreController.stageTiming;
     this.startupDirection?.reflectStageCommands(stageTiming.position, stageTiming.bpm);
-    this.startupDirection?.reflectStageMusicProgress(
-      stageTiming.beatProgress, stageTiming.bpm,
-    );
+    this.startupDirection?.reflectStageMusicProgress(stageTiming.beatProgress, stageTiming.bpm);
     const productUpdate = this.garupaProduct?.update(deltaTimeSeconds) ?? ok(undefined);
     if (productUpdate.status !== "ok") return this.latchFault(productUpdate);
     const noteAnimations = this.noteManager.advanceNoteAnimations(deltaTimeSeconds);
@@ -531,7 +542,9 @@ export class InGameManager {
         const committedFrame = framePlan.value.commit();
         if (committedFrame.status !== "ok") return this.latchFault(committedFrame);
         // onJudgeNote skips the background's OnJudgeNote during MoveTime (get_isOnMoveTime).
-        if (!this.isMoveTime) this.startupDirection?.reflectStageJudgements(batch);
+        if (!this.isMoveTime) this.startupDirection?.reflectStageJudgements(
+          batch, businessPlan?.status === "ok" ? businessPlan.value.record : undefined,
+        );
         if (businessPlan?.status === "ok") this.startupDirection?.reflectLife(businessPlan.value.record.currentLife);
         particleAdvanced ||= particlePlan?.status === "ok";
         firstJudgementBatch = false;
@@ -833,7 +846,7 @@ export class InGameManager {
     return this.startupDirection === null || this.startupDirection.snapshot().playable;
   }
 
-  /** Outside updatePlayState only note animators and particle systems keep running. */
+  /** The stage has already advanced before the countdown reaches this path. */
   private advanceMoveTimeWaitPresentation(deltaTimeSeconds: number): SimulatorResult<void> {
     const animated = this.noteManager.advanceNoteAnimations(deltaTimeSeconds);
     if (animated.status !== "ok") return this.latchFault(animated);

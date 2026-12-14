@@ -20,7 +20,7 @@ export function copyAndFreezeSimulatorPresentation(
   value: unknown,
 ): SimulatorAssemblyResult<SimulatorPresentationPackage> {
   if (!isSemanticObject(value, "difficulty,jacketPng,mv,song,stage")) {
-    return invalid("The presentation package requires exact song, difficulty, jacketPng, stage and nullable mv keys; startup characters and live-start voice are simulator-owned absent resources.");
+    return invalid("The presentation package requires exact song, difficulty, jacketPng, stage and nullable mv keys.");
   }
   const presentation = value as unknown as SimulatorPresentationPackage;
   if (!isSemanticObject(presentation.song, "arranger,bandName,composer,lyricist,title") ||
@@ -37,7 +37,7 @@ export function copyAndFreezeSimulatorPresentation(
     return invalid("Difficulty requires one confirmed uppercase type and one positive integer level.");
   }
   if (!isSemanticObject(presentation.stage, "backdropPng")) {
-    return invalid("The standard 2D stage requires one backdrop and accepts optional commandNotes; startup characters and live-start voice remain absent simulator-owned resources.");
+    return invalid("The standard 2D stage requires one backdrop and accepts optional commandNotes.");
   }
   const jacket = copyPng(presentation.jacketPng, STARTUP_JACKET_SIZE.width, STARTUP_JACKET_SIZE.height, "jacket");
   const commandNotes: StageCommandNote[] = [];

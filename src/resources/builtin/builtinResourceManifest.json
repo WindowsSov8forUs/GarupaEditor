@@ -1262,6 +1262,31 @@
       "sha256": "210805D32A663DEB517699D9A3C132C9736484D195DE53B0F94F18109F9101BD"
     },
     {
+      "path": "game/prefabs/bms/stage/stage-sd001001.png",
+      "byteLength": 109834,
+      "sha256": "01CE7B1EA13B62401C105D3FC472DE35C64D95652A596F409FB190443B0809DE"
+    },
+    {
+      "path": "game/prefabs/bms/stage/stage-sd002001.png",
+      "byteLength": 108661,
+      "sha256": "D704E592A400306440B8CEE015AD4FC1F96C31B1C416714B973E8BFDE6E530A0"
+    },
+    {
+      "path": "game/prefabs/bms/stage/stage-sd003001.png",
+      "byteLength": 88344,
+      "sha256": "712CC229267872013748219603CF99B3D55CAC8F0F904CFD88ACF207CC349495"
+    },
+    {
+      "path": "game/prefabs/bms/stage/stage-sd004001.png",
+      "byteLength": 160117,
+      "sha256": "F923A8F56724BE6E615ED209D748040D173DC474AEFF8DEFE8336BB0CC939C5D"
+    },
+    {
+      "path": "game/prefabs/bms/stage/stage-sd005001.png",
+      "byteLength": 123738,
+      "sha256": "D1910BAD1B1FEC86037407BC3A0ED3DAE0A83C724E6CB15F43E01BDB0EFA2250"
+    },
+    {
       "path": "game/prefabs/bms/stage/stage-speaker-glow.png",
       "byteLength": 19194,
       "sha256": "253BCC151DFCE9970E6FF489D323B54AF569E3C11BAE6FAF91C55509A6F9E07D"

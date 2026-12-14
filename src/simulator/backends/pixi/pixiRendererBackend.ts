@@ -364,7 +364,15 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
       : ok(texture);
   }
 
-  getStartupDirectionCommonResources(): SimulatorResult<PixiStartupDirectionCommonResources> {
+  getStartupDirectionCommonResources(members: PreparedSessionPresentation["sdCharacters"]): SimulatorResult<PixiStartupDirectionCommonResources> {
+    const stageCharacters = [];
+    for (const member of members) {
+      const normal = this.spriteTextures.get(spriteKey(member.atlas, "anim001"));
+      const happy = this.spriteTextures.get(spriteKey(member.atlas, "anim003"));
+      const pinch = this.spriteTextures.get(spriteKey(member.atlas, "anim004"));
+      if (!normal || !happy || !pinch) return reject("render.stage.character-atlas", "The stage character atlas is incomplete.");
+      stageCharacters.push({ ...member, normal, happy, pinch });
+    }
     const sliced = (key: string): PixiStartupSlicedImage | undefined => {
       const assetId = CURRENT_STARTUP_DIRECTION_BINDINGS.uiCommonLogicalAssetId;
       const texture = this.spriteTextures.get(spriteKey(assetId, key));
@@ -409,6 +417,7 @@ export class PixiRendererBackend implements SimulatorRendererBackend {
       stageLight,
       stageSpeaker,
       stageSpeakerGlow,
+      stageCharacters,
       stagePsyllium,
       stageCover,
       stageDarkCover,

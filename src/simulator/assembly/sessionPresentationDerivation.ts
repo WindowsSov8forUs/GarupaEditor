@@ -31,6 +31,15 @@ export interface PreparedStageEffectWidget {
 
 type SkinBackgroundImage = NonNullable<PreparedSkinRenderOverlay["backgroundImage"]>;
 
+/** Slot order follows the five positions on SDCharaUI, with the singer at centre. */
+const STAGE_MEMBERS = [
+  { atlas: "stage/sd003001", x: -280, y: -16, scale: 1.2 },
+  { atlas: "stage/sd005001", x: -120, y: 79, scale: 1.08 },
+  { atlas: "stage/sd001001", x: 0, y: -16, scale: 1.2 },
+  { atlas: "stage/sd004001", x: 120, y: 79, scale: 1.08 },
+  { atlas: "stage/sd002001", x: 280, y: -16, scale: 1.2 },
+] as const;
+
 export interface PreparedSessionPresentation {
   readonly song: SimulatorPresentationPackage["song"];
   readonly difficulty: SimulatorPresentationPackage["difficulty"];
@@ -41,11 +50,12 @@ export interface PreparedSessionPresentation {
   /** Visible stage-effect widgets of the selected special background. */
   readonly stageEffect: readonly PreparedStageEffectWidget[];
   readonly displayImage: PreparedPresentationImage | null;
-  readonly sdCharacters: readonly [];
+  readonly sdCharacters: readonly (typeof STAGE_MEMBERS[number] & { readonly brightness: number })[];
 }
 
 export async function deriveSessionPresentation(
   presentation: SimulatorPresentationPackage,
+  characterBrightness: number | null,
 ): Promise<SimulatorAssemblyResult<PreparedSessionPresentation>> {
   const jacket = await deriveImage("jacket", null, presentation.jacketPng, STARTUP_JACKET_SIZE.width, STARTUP_JACKET_SIZE.height);
   if (jacket.status === "rejected") return jacket;
@@ -57,7 +67,8 @@ export async function deriveSessionPresentation(
   const displayImage = presentation.displayImagePng == null ? null
     : await deriveImage("display-image", null, presentation.displayImagePng, null, null);
   if (displayImage?.status === "rejected") return displayImage;
-  const sdCharacters = Object.freeze([]) as readonly [];
+  const sdCharacters = Object.freeze(characterBrightness === null ? [] :
+    STAGE_MEMBERS.map(member => Object.freeze({ ...member, brightness: characterBrightness })));
   return accepted(Object.freeze({
     song: presentation.song,
     difficulty: presentation.difficulty,
