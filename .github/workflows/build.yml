@@ -192,6 +192,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keep Gradle's downloads between runs, so a build does not fetch every dependency from Maven Central
+          # again (it answers shared runners with 429 Too Many Requests at times).
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Setup Android SDK
         if: matrix.platform == 'android'
