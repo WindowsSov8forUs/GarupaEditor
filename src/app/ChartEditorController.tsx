@@ -375,6 +375,7 @@ function ChartEditorController() {
   const chartMediaLease = useChartMediaLease(resourceManager, chartMediaResources);
   const [settings, setSettingsState] = useState<ChartSettings>(DEFAULT_SETTINGS);
   const [appOptionSettings, setAppOptionSettings] = useState<EditorOptionSettings>(DEFAULT_EDITOR_OPTION_SETTINGS);
+  const [stageCommands, setStageCommands] = useState<ChartProjectDraft["chart"]["stageCommands"]>();
   const [notes, setNotesState] = useState<ChartNote[]>([]);
   const [slideChains, setSlideChainsState] = useState<SlideChain[]>([]);
   const [bpmEvents, setBpmEventsState] = useState<ChartBpmEvent[]>([]);
@@ -2214,7 +2215,7 @@ function ChartEditorController() {
     toolRhythmWidth,
   ]);
   /** Whether a chart project is in progress: anything in it differs from a new one. */
-  const hasProjectContent = notes.length > 0 || slideChains.length > 0 || bpmEvents.length > 0
+  const hasProjectContent = stageCommands !== undefined || notes.length > 0 || slideChains.length > 0 || bpmEvents.length > 0
     || Object.values(chartMediaResources).some(ref => ref !== null)
     || JSON.stringify(metadata) !== JSON.stringify(DEFAULT_METADATA);
   const canDeleteSelection = selectedNoteCount > 0 || selectedSegmentKeys.length > 0;
@@ -2410,9 +2411,9 @@ function ChartEditorController() {
   });
 
   const project = useMemo<ChartProjectDraft>(() => ({ projectId, metadata,
-    chart: { settings, notes, slideChains, bpmEvents, timingGroups }, mediaRefs: chartMediaResources,
+    chart: { settings, notes, slideChains, bpmEvents, timingGroups, stageCommands }, mediaRefs: chartMediaResources,
     audioFileName, audioDurationSec, editorMode,
-  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, chartMediaResources, audioFileName,
+  }), [projectId, metadata, settings, notes, slideChains, bpmEvents, timingGroups, stageCommands, chartMediaResources, audioFileName,
     audioDurationSec, editorMode]);
   const restoreProject = useCallback((loaded: ChartProject) => {
     const draft = projectDraft(loaded);
@@ -2423,6 +2424,7 @@ function ChartEditorController() {
     rememberProjectMedia(resourceManager, loaded);
     skipProjectWidthAdjustmentRef.current = true;
     setProjectId(next.projectId);
+    setStageCommands(next.chart.stageCommands);
     setMetadataState(next.metadata); setSettingsState(next.chart.settings);
     setNotesState(next.chart.notes); setSlideChainsState(next.chart.slideChains);
     setBpmEventsState(next.chart.bpmEvents); setTimingGroupsState(ensureTimingGroups(next.chart.timingGroups));
@@ -2510,7 +2512,8 @@ function ChartEditorController() {
     downloadProgress,
   } = useEditorIoAndShortcuts({
     project,
-    onNewProject: (preserveForPlay = false) => {
+    onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
+      setStageCommands(commands);
       if (preserveForPlay) skipProjectWidthAdjustmentRef.current = true;
       else restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
@@ -6119,6 +6122,7 @@ function ChartEditorController() {
       restartTimelineAtStart();
       setProjectId(crypto.randomUUID());
       setSettingsState(DEFAULT_SETTINGS);
+      setStageCommands(undefined);
       setNotesState([]); setSlideChainsState([]); setBpmEventsState([]); setTimingGroupsState(ensureTimingGroups(null));
       setChartMediaResources(Object.freeze({ bgm: null, cover: null, mv: null, illustBackground: null }));
       setAudioFileName(""); setAudioDurationSec(0);
