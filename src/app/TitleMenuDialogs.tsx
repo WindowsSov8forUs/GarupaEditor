@@ -1,6 +1,8 @@
 import { useLayoutEffect, useState } from "react";
 import { BestdoriLoginModal } from "../components/BestdoriLoginModal";
-import { OriginalFormButton, OriginalFormMessage, ORIGINAL_FORM_BUTTON_WIDTH, TRANSFER_PAGE_PADDING_X } from "../components/OriginalFormParts";
+import {
+  OriginalFormButton, OriginalFormMessage, OriginalFormSubtitle, ORIGINAL_FORM_BUTTON_WIDTH, TRANSFER_PAGE_PADDING_X,
+} from "../components/OriginalFormParts";
 import { OriginalSprite } from "../components/OriginalUi";
 import { OriginalTransferDialog } from "../components/OriginalTransferDialog";
 import { OriginalAuthoredDialog } from "../components/OriginalAuthoredDialog";
@@ -11,8 +13,8 @@ import { BuiltinResourcePresentationProvider } from "../resources/applicationRes
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
 import { useBestdoriAccount } from "./useBestdoriAccount";
 import { openExternalUrl, PROJECT_REPOSITORY_URL, releaseDate } from "./updateCheck";
-import { checkFromMenu, downloadUpdate, type UpdateOffer } from "./updateOffer";
-import { APP_VERSION_LABEL } from "./appVersion";
+import { checkFromMenu, downloadUpdate, reloadForUpdate, type UpdateOffer } from "./updateOffer";
+import { APP_VERSION, APP_VERSION_LABEL } from "./appVersion";
 import { describeFailure, userFacingReason } from "../services/userFacingError";
 import { appLog } from "../logging/applicationLogger";
 
@@ -132,12 +134,13 @@ export function TitleMenuDialogs({ window, onWindow }: { window: TitleWindow; on
 
 /** Keep the original update dialog’s vertical inset around single messages (design px). */
 const UPDATE_MESSAGE_PADDING = 14;
-/** Five lines at the transfer dialog's line height (.transfer-authored-content in OriginalFormParts.css). */
-const UPDATE_NOTES_MAX_HEIGHT = `${5 * 1.35}em`;
+/** Release notes use their own line height, independent of the 1.35 set on .transfer-authored-content. */
+const UPDATE_NOTES_LINE_HEIGHT = 1.5;
 
 type UpdateView =
   | { step: "checking" | "current" | "installing" }
   | { step: "offer" | "downloading"; offer: UpdateOffer }
+  | { step: "ready"; version: string }
   | { step: "failed"; offer: UpdateOffer | null; message: string };
 
 function updateDescription(offer: UpdateOffer) {
@@ -146,21 +149,25 @@ function updateDescription(offer: UpdateOffer) {
     : "此版本需要更新主程序，请前往发布页下载。";
   const mb = offer.downloadBytes / (1024 * 1024);
   const size = mb < 0.1 ? "不到 0.1 MB" : `约 ${mb.toFixed(1)} MB`;
-  return `将下载${size} 更新数据，完成后自动刷新画面。`;
+  return `需下载${size} 更新数据，下载完成后将重新载入。`;
 }
 
 function UpdateDetails({ offer }: { offer: UpdateOffer }) {
   const date = offer.kind === "frontend" ? "" : releaseDate(offer.publishedAt);
   const notes = offer.notes.replace(/^[-*] /gm, "・").replace(/`/g, "").trim();
+  const versions = `${APP_VERSION} → ${offer.version}${date ? `（${date}）` : ""}`;
   return <>
-    <OriginalFormMessage text={date ? `${offer.version}（${date}）` : offer.version} />
-    {notes && <div className="transfer-page transfer-page-static" style={{ position: "relative", overflow: "visible" }}>
-      <OriginalSprite sprite="bg_form_text" scale={1} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
-      <div className="transfer-page" aria-label="更新日志" tabIndex={0}
-        style={{ position: "relative", padding: 0, maxHeight: UPDATE_NOTES_MAX_HEIGHT, whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere", overscrollBehavior: "contain" }}>{notes}</div>
+    <OriginalFormMessage lines={2} text={`发现新版本 ${versions}\n${updateDescription(offer)}`} />
+    {notes && <div className="setting-block">
+      <OriginalFormSubtitle text="更新内容" />
+      <div style={{ position: "relative", padding: "12px 18px" }}>
+        <OriginalSprite sprite="bg_form_text" scale={1} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
+        <div className="transfer-page" aria-label="更新日志" tabIndex={0}
+          style={{ position: "relative", padding: 0, lineHeight: UPDATE_NOTES_LINE_HEIGHT,
+            maxHeight: `${5 * UPDATE_NOTES_LINE_HEIGHT}em`, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+            overscrollBehavior: "contain" }}>{notes}</div>
+      </div>
     </div>}
-    <OriginalFormMessage text={updateDescription(offer)} />
   </>;
 }
 
@@ -185,29 +192,35 @@ function TitleUpdateDialog({ source, onClose }: { source: "menu" | UpdateOffer |
   const start = (offer: UpdateOffer) => {
     if (offer.kind === "external") { void openExternalUrl(offer.url); return; }
     setView({ step: "downloading", offer });
-    void downloadUpdate(offer, () => setView({ step: "installing" })).catch(error => {
+    void downloadUpdate(offer, () => setView({ step: "installing" })).then(result => {
+      if (result === "ready") setView({ step: "ready", version: offer.version });
+    }).catch(error => {
       appLog("error", "update.install-failed", { error, version: offer.version });
       const reason = userFacingReason(error) ?? (offer.kind === "frontend"
         ? "无法下载更新数据，请稍后重试。" : "无法下载或安装更新，请稍后重试或前往下载。");
       setView({ step: "failed", offer, message: `更新失败：${reason}` });
     });
   };
+  const ready = view.step === "ready";
   const busy = view.step === "downloading" || view.step === "installing";
   const offer = view.step === "offer" || view.step === "downloading" ? view.offer : null;
-  const title = !offer ? "检查更新" : offer.kind === "frontend" ? "需要下载更新数据" : "发现新版本";
+  const title = ready ? "更新完成" : !offer ? "检查更新"
+    : offer.kind === "frontend" ? "需要下载更新数据" : "发现新版本";
   const text = view.step === "checking" ? "正在检查更新……"
     : view.step === "current" ? "当前已是最新版本"
     : view.step === "installing" ? "下载完成，正在安装并重新启动……"
+    : ready ? `更新数据下载完成（${view.version}）。\n点击确定后将重新载入画面以应用更新。`
     : view.step === "failed" ? view.message : "";
   const downloadUrl = view.step === "failed" && view.offer?.kind === "install" ? view.offer.url : null;
   // Give the notes and explanation the width of the three-button dialog. Short messages keep the two-button width.
   const columns = offer || downloadUrl ? 3 : 2;
   const minWidth = columns * ORIGINAL_FORM_BUTTON_WIDTH + 2 * TRANSFER_PAGE_PADDING_X;
-  return <OriginalTransferDialog open={source !== null} title={title} fitContent busy={busy} onClose={onClose}>
+  // Only reload can leave this dialog. Using busy would also disable the confirmation button.
+  return <OriginalTransferDialog open={source !== null} title={title} fitContent busy={busy} onClose={ready ? () => {} : onClose}>
     <div className="transfer-body" style={{ minWidth }}>
       <div className="transfer-page transfer-page-static transfer-page-follows-actions" style={{ overflow: "visible" }}>
         {offer ? <UpdateDetails offer={offer} />
-          : <div style={{ padding: `${UPDATE_MESSAGE_PADDING}px 0` }}><OriginalFormMessage text={text} /></div>}
+          : <div style={{ padding: `${UPDATE_MESSAGE_PADDING}px 0` }}><OriginalFormMessage lines={ready ? 2 : 1} text={text} /></div>}
       </div>
       {view.step !== "installing" && <div className="transfer-actions">
         {offer && <OriginalFormButton tone="pink" onClick={() => start(offer)}>
@@ -216,7 +229,8 @@ function TitleUpdateDialog({ source, onClose }: { source: "menu" | UpdateOffer |
         {view.step === "failed" && <OriginalFormButton tone="pink"
           onClick={() => view.offer ? start(view.offer) : setAttempt(value => value + 1)}>重试</OriginalFormButton>}
         {downloadUrl && <OriginalFormButton onClick={() => void openExternalUrl(downloadUrl)}>前往下载</OriginalFormButton>}
-        <OriginalFormButton onClick={onClose}>{offer ? "稍后再说" : "关闭"}</OriginalFormButton>
+        {ready ? <OriginalFormButton tone="pink" onClick={reloadForUpdate}>确定</OriginalFormButton>
+          : <OriginalFormButton onClick={onClose}>{offer ? "稍后再说" : "关闭"}</OriginalFormButton>}
       </div>}
     </div>
   </OriginalTransferDialog>;
