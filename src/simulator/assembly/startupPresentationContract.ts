@@ -44,10 +44,11 @@ export function copyAndFreezeSimulatorPresentation(
   if (presentation.stage.commandNotes !== undefined) {
     if (!Array.isArray(presentation.stage.commandNotes)) return invalid("Stage commandNotes must be an ordered presentation score.");
     for (const note of presentation.stage.commandNotes) {
-      const absolutePosition = note?.absolutePosition;
-      if (!Number.isFinite(absolutePosition) || absolutePosition < (commandNotes[commandNotes.length - 1]?.absolutePosition ?? 0) ||
-        !isStageAction(note)) return invalid("Stage commands require ordered non-negative positions and valid track actions.");
-      commandNotes.push(Object.freeze({ ...note, absolutePosition }));
+      const command = { track: note?.track, action: note?.action, absolutePosition: note?.absolutePosition };
+      if (!Number.isFinite(command.absolutePosition) ||
+        command.absolutePosition < (commandNotes[commandNotes.length - 1]?.absolutePosition ?? 0) ||
+        !isStageAction(command)) return invalid("Stage commands require ordered non-negative positions and valid track actions.");
+      commandNotes.push(Object.freeze(command));
     }
   }
   if (jacket.status === "rejected") return jacket;
