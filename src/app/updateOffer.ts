@@ -91,7 +91,7 @@ export function reloadForUpdate(): void {
   window.location.reload();
 }
 
-export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: () => void): Promise<"ready" | void> {
+export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: () => void): Promise<"ready" | "installed"> {
   const release = downloadActivity.holdScreen();
   if (offer.kind === "frontend") {
     try {
@@ -111,6 +111,7 @@ export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: ()
   try {
     const installed = await installUpdate(transfer.progress, () => { finish(); onInstalling(); });
     if (!installed) throw new UserFacingError("这个版本暂时不能在应用内更新，请前往下载");
+    return "installed";
   } finally {
     finish();
   }

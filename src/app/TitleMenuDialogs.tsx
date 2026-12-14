@@ -132,7 +132,9 @@ export function TitleMenuDialogs({ window, onWindow }: { window: TitleWindow; on
   </BuiltinResourcePresentationProvider>;
 }
 
+/** Keep the original update dialog’s vertical inset around single messages (design px). */
 const UPDATE_MESSAGE_PADDING = 14;
+/** Release notes use their own line height, independent of the 1.35 set on .transfer-authored-content. */
 const UPDATE_NOTES_LINE_HEIGHT = 1.5;
 
 type UpdateView =
