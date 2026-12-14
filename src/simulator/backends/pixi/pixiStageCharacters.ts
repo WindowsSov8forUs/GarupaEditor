@@ -43,8 +43,8 @@ export class PixiStageCharacters {
     }
   }
 
-  advance(delta: number, bpm?: number) {
-    const pulse = bpm !== undefined && this.condition.advance(delta, bpm);
+  advance(delta: number, bpm: number | null) {
+    const pulse = bpm !== null && this.condition.advance(delta, bpm);
     for (const { motion } of this.members) motion.advance(delta, pulse);
     this.publish();
   }

@@ -272,10 +272,6 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
     if (bgm.status === "rejected") {
       return rejectedWithCleanup(bgm, releasePendingMovie());
     }
-    const presentation = await this.derivePresentation(recipe);
-    if (presentation.status === "rejected") {
-      return rejectedWithCleanup(presentation, releasePendingMovie());
-    }
     const score = mapScoreLifeProfile(recipe.request, sessionId);
     if (score.status === "rejected") {
       return rejectedWithCleanup(score, releasePendingMovie());
@@ -286,8 +282,16 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
     // (InGameGraphicsMode.Light, the 動作モード setting) is used outside practice
     // on a #HABAHIRO chart or without a Collaboration skin
     // (SeasonUtility.IsEnableCollaborationSkin). Practice keeps the practice room.
-    const lightMode = originalLiveSettings.lightGraphicsMode && score.value.mode.sessionMode === "live" &&
-      mvResource.value === null && (chart.value.isMultiRangeNotes || recipe.request.config.skin.selectedSpecial.kind !== "collabo");
+    const includeStandardStage = mvResource.value === null;
+    const lightGraphics = originalLiveSettings.lightGraphicsMode &&
+      (chart.value.isMultiRangeNotes || recipe.request.config.skin.selectedSpecial.kind !== "collabo");
+    const lightMode = includeStandardStage && lightGraphics && score.value.mode.sessionMode === "live";
+    // The practice room retains its stage and uses the selected brightness on the characters.
+    const characterBrightness = lightGraphics ? originalLiveSettings.core.lightModeBrightness / 100 : 1;
+    const presentation = await this.derivePresentation(recipe, includeStandardStage && !lightMode ? characterBrightness : null);
+    if (presentation.status === "rejected") {
+      return rejectedWithCleanup(presentation, releasePendingMovie());
+    }
     const skin = await this.deriveSkin(recipe, score.value.mode, chart.value);
     if (skin.status === "rejected") {
       return rejectedWithCleanup(skin, releasePendingMovie());
@@ -359,7 +363,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
               if (common.status !== "ok") return fromIntegrity(common);
               const created = await createPixiStartupDirectionScene(
                 effectivePresentation.value, common.value, new BrowserPixiTextureDecoder(),
-                recipe.request.chartData.isFullLength, scene.surfaceLayout, mvResource.value === null,
+                recipe.request.chartData.isFullLength, scene.surfaceLayout, includeStandardStage,
                 // LightBackgroundModule.removeStageEffects is the only removal (lightMode below).
                 true,
                 lightMode ? Object.freeze({ brightness: originalLiveSettings.core.lightModeBrightness }) : null,
@@ -677,13 +681,11 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
 
   private derivePresentation(
     recipe: SimulatorSessionRecipe,
+    characterBrightness: number | null,
   ): Promise<SimulatorAssemblyResult<PreparedSessionPresentation>> {
     const existing = this.presentationByRecipe.get(recipe);
     if (existing !== undefined) return existing;
-    const { presentation, config } = recipe.request;
-    const { lightGraphicsMode, core } = recipe.liveSettings;
-    const hidden = presentation.mv !== null || (config.sessionMode === "live" && lightGraphicsMode);
-    const pending = deriveSessionPresentation(presentation, hidden ? null : lightGraphicsMode ? core.lightModeBrightness / 100 : 1);
+    const pending = deriveSessionPresentation(recipe.request.presentation, characterBrightness);
     this.presentationByRecipe.set(recipe, pending);
     return pending;
   }

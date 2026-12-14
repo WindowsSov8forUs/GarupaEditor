@@ -143,7 +143,7 @@ export class StageCharacterCondition {
     const reached = record.currentCombo >= this.targetCombo;
     if (reached && !this.good && Math.trunc(life * 100) >= 1) this.play(appealJump);
     this.good = reached;
-    if (reached && (this.motion === appealJump || this.motion === wave)) return;
+    if (reached) return;
     const next = life <= 0.25 ? pinch : null;
     if (next !== this.motion) this.play(next);
   }
@@ -165,7 +165,7 @@ export class StageCharacterCondition {
   }
 
   reset() {
-    this.good = false;
+    // MoveTime clears the visible layer, not the previous combo threshold.
     this.play(null);
   }
 }

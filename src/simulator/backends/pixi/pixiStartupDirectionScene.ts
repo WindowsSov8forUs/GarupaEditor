@@ -151,7 +151,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
   private readonly stagePsyllium: PixiStagePsyllium | null;
   private readonly letterBox: readonly Graphics[];
   private stageProgress = 0;
-  readonly characters: PixiStageCharacters | null;
+  private readonly characters: PixiStageCharacters | null;
+  private characterFadeProgress = 0;
   private disposed = false;
 
   constructor(
@@ -357,7 +358,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     }
     if (state.stagePsylliumFading) this.stagePsyllium?.beginFade();
     this.stagePsyllium?.updateStage(state.stagePhase, state.stageProgress, this.surfaceLayout.surface.viewportWidth, this.surfaceLayout.surface.viewportHeight, state.stagePsylliumSpeed);
-    this.characters?.setBrightness(state.characterAlpha);
+    this.characterFadeProgress = state.characterAlpha;
+    this.characters?.setBrightness(this.characterFadeProgress);
   }
 
   snapshot() {
@@ -368,7 +370,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
       informationAlpha: this.information.alpha,
       darkCoverAlpha: this.darkCover.alpha,
       stageProgress: this.stageProgress,
-      characterAlpha: this.characters?.root.alpha ?? 0,
+      characterAlpha: this.characterFadeProgress,
       dynamicTextureCount: this.dynamicTextures.length,
     });
   }
@@ -378,6 +380,14 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.stageLights?.advance(deltaSeconds);
     this.stageSpeakers?.advance(deltaSeconds);
     this.stagePsyllium?.advance(deltaSeconds);
+  }
+
+  advanceStageCharacters(deltaSeconds: number, bpm: number | null): void {
+    this.characters?.advance(deltaSeconds, bpm);
+  }
+
+  resetStageCharacters(): void {
+    this.characters?.reset();
   }
 
   reflectStageJudgements(batch: OneFrameJudgementBatch, record?: InGameRecordSnapshot): void {

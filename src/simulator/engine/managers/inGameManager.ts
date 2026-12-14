@@ -337,12 +337,19 @@ export class InGameManager {
     this.startupDirection?.advanceGameOverCover(deltaTimeSeconds);
     if (this.currentGameStateValue === GameState.GameOverMotionFirstStart) return ok(undefined);
     let enteredPlayingSound = false;
-    if (this.startupDirection !== null && !this.startupDirection.snapshot().playable) {
-      const startup = this.startupDirection.step(deltaTimeSeconds);
-      if (startup.status !== "ok") return this.latchFault(startup);
-      this.currentGameStateValue = this.startupDirection.snapshot().currentGameState;
-      if (!this.startupDirection.snapshot().playable) return ok(undefined);
-      enteredPlayingSound = true;
+    if (this.startupDirection !== null) {
+      const opening = !this.startupDirection.getPlaybackState().playable;
+      if (opening) {
+        const startup = this.startupDirection.step(deltaTimeSeconds);
+        if (startup.status !== "ok") return this.latchFault(startup);
+        this.currentGameStateValue = this.startupDirection.snapshot().currentGameState;
+        enteredPlayingSound = this.currentGameStateValue === GameState.PlayingSound;
+      }
+      // One tick even on the frame that crosses from the opening into gameplay.
+      if (opening || this.currentGameStateValue === GameState.PlayingSound) {
+        this.startupDirection.advanceStageCharacters(deltaTimeSeconds, this.musicScoreController.currentBpm);
+      }
+      if (opening && !enteredPlayingSound) return ok(undefined);
     }
     if (!enteredPlayingSound) this.startupDirection?.advancePlayablePresentation(deltaTimeSeconds);
     // ExecUpdate bypasses updatePlayState in 15 and only writes 4 in 16.
@@ -402,9 +409,7 @@ export class InGameManager {
     }
     const stageTiming = this.musicScoreController.stageTiming;
     this.startupDirection?.reflectStageCommands(stageTiming.position, stageTiming.bpm);
-    this.startupDirection?.reflectStageMusicProgress(
-      stageTiming.beatProgress, stageTiming.bpm, deltaTimeSeconds,
-    );
+    this.startupDirection?.reflectStageMusicProgress(stageTiming.beatProgress, stageTiming.bpm);
     const productUpdate = this.garupaProduct?.update(deltaTimeSeconds) ?? ok(undefined);
     if (productUpdate.status !== "ok") return this.latchFault(productUpdate);
     const noteAnimations = this.noteManager.advanceNoteAnimations(deltaTimeSeconds);

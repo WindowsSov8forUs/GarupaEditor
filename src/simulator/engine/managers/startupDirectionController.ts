@@ -154,7 +154,6 @@ export class StartupDirectionController {
       if (movie.status !== "ok") return movie;
     }
     this.scene?.advanceStageEffects(deltaTimeSeconds);
-    this.scene?.characters?.advance(deltaTimeSeconds);
     this.advanceStartupCovers(deltaTimeSeconds);
     this.advanceParallelOwners(deltaTimeSeconds);
     switch (this.phaseValue) {
@@ -347,12 +346,15 @@ export class StartupDirectionController {
     this.scene?.reflectStageJudgements(batch, record);
   }
 
-  resetStageCharacters(): void {
-    this.scene?.characters?.reset();
+  advanceStageCharacters(deltaSeconds: number, bpm: number): void {
+    this.scene?.advanceStageCharacters(deltaSeconds, this.phaseValue === "playing-sound" ? bpm : null);
   }
 
-  reflectStageMusicProgress(beatProgress: number, bpm: number, deltaSeconds: number): void {
-    this.scene?.characters?.advance(deltaSeconds, bpm);
+  resetStageCharacters(): void {
+    this.scene?.resetStageCharacters();
+  }
+
+  reflectStageMusicProgress(beatProgress: number, bpm: number): void {
     const current = Math.trunc(beatProgress);
     if (this.previousStageBeatProgress > current && current >= 0) {
       const speed = Math.fround(bpm / 240);
