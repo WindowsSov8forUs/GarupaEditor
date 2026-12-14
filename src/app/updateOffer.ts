@@ -86,20 +86,24 @@ export function checkFromMenu(signal: AbortSignal) {
   return checkOffer(signal);
 }
 
-export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: () => void) {
+export function reloadForUpdate(): void {
+  downloadActivity.holdScreen();
+  window.location.reload();
+}
+
+export async function downloadUpdate(offer: DownloadableUpdate, onInstalling: () => void): Promise<"ready" | void> {
   const release = downloadActivity.holdScreen();
   if (offer.kind === "frontend") {
     try {
       appLog("info", "frontend-update.downloading", { version: offer.version, bytes: offer.downloadBytes });
       await connectNativeDownloads();
       await invoke("frontend_update_download");
-      // Keep the screen up until the new page takes over.
-      window.location.reload();
     } catch (cause) {
-      release();
       throw downloadFailure(cause) ?? cause;
+    } finally {
+      release();
     }
-    return;
+    return "ready";
   }
 
   const transfer = downloadActivity.begin();
