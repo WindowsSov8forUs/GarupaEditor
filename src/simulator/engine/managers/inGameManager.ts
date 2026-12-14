@@ -209,10 +209,11 @@ export class InGameManager {
     this.currentGameStateValue = finished ? GameState.GameClearAnimEnd : GameState.GameClearAnimStart;
   }
 
-  /** Normal-update clips run for the lifetime of the stage. Only the beat clock follows gameplay. */
+  /** MoveTime advances the beat clock with the score. The countdown and manual pause do not. */
   advanceStageCharacters(deltaTimeSeconds: number): void {
     this.startupDirection?.advanceStageCharacters(
-      deltaTimeSeconds, this.musicScoreController.currentBpm, this.currentGameStateValue === GameState.PlayingSound,
+      deltaTimeSeconds, this.musicScoreController.currentBpm,
+      this.currentGameStateValue === GameState.PlayingSound || this.isMoveTime,
     );
   }
 

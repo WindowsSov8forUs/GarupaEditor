@@ -348,8 +348,8 @@ export class StartupDirectionController {
     this.scene?.reflectStageJudgements(batch, record);
   }
 
-  advanceStageCharacters(deltaSeconds: number, bpm: number, playing: boolean): void {
-    this.scene?.advanceStageCharacters(deltaSeconds, bpm, playing && this.stageCommands === undefined);
+  advanceStageCharacters(deltaSeconds: number, bpm: number, advanceBeat: boolean): void {
+    this.scene?.advanceStageCharacters(deltaSeconds, bpm, advanceBeat && this.stageCommands === undefined);
   }
 
   resetStageCharacters(): void {
