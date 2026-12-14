@@ -42,6 +42,7 @@ import {
 import {
   convertBestdoriV2ToGarupaChartJson,
   convertBmsToGarupaChartJson,
+  parseStageCommandBms,
   convertGarupaChartJsonToBestdoriV2,
   GARUPA_HEADER_HABAHIRO,
   GARUPA_SYSTEM_LANE_CHANGE,
@@ -1220,7 +1221,18 @@ export function useEditorIoAndShortcuts(params: any) {
             url: payload.resources.mvUrl,
           });
       pushImportProgress(82);
-      const summary = applyParsedGarupaChartJson(converted, requested?.preserveForPlay ?? false);
+      let commands: ProjectStageCommand[] | undefined;
+      if (payload.commandBms !== undefined) {
+        const source = { chartId, server: payload.resources.server };
+        try {
+          commands = parseStageCommandBms(payload.commandBms, discarded =>
+            appLog("warn", "official.chart.commands-discarded", { ...source, discarded }))
+            .map(command => ({ ...command, beat: parseBeatNumber(command.beat, "beat") }));
+        } catch (error) {
+          appLog("warn", "official.chart.command-parse-failed", { ...source, error });
+        }
+      }
+      const summary = applyParsedGarupaChartJson(converted, requested?.preserveForPlay ?? false, commands);
       setChartMediaResources((current: typeof chartMediaResources) => Object.freeze({
         ...current,
         bgm: bgmRef,

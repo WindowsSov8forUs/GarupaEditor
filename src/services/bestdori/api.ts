@@ -88,6 +88,7 @@ export interface BestdoriOfficialChartImportPayload {
   difficulty: BestdoriOfficialChartDifficulty;
   /** The original BMS text. */
   bms: string;
+  commandBms?: string;
   songInfo: SongResourceInfo;
   bands: BestdoriBandsAll1;
   resources: BestdoriSongResourceUrls;
@@ -1118,12 +1119,11 @@ function describeNotGarupaUploadFailure(status: number, body: NotGarupaUploadFai
   }
 }
 
-function scoreFileName(files: readonly string[], name: string): string {
+function scoreFileName(files: readonly string[], name: string): string | undefined {
   if (files.includes(name)) return name;
   const lower = name.toLowerCase();
   const matches = files.filter(file => file.toLowerCase() === lower);
-  if (matches.length !== 1) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
-  return matches[0]!;
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /**
@@ -1136,7 +1136,7 @@ export async function fetchBestdoriOfficialBms(
   difficulty: BestdoriOfficialChartDifficulty,
   songInfo: SongResourceInfo,
   server: BestdoriSongServerName,
-): Promise<string> {
+): Promise<Pick<BestdoriOfficialChartImportPayload, "bms" | "commandBms">> {
   const normalizedChartId = normalizeBestdoriSongId(chartId);
   const normalizedDifficulty = normalizeBestdoriOfficialChartDifficulty(difficulty);
   const bgmFile = normalizeBestdoriAssetSegment(songInfo.bgmFile, "song bgmFile", true);
@@ -1150,10 +1150,23 @@ export async function fetchBestdoriOfficialBms(
     });
   const name = `${bgmFile}_${normalizedDifficulty}.txt`;
   const file = list ? scoreFileName(list, name) : name;
-  const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/${folder}_rip/${encodeURIComponent(file)}`;
-  const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
-  if (text.trimStart().startsWith("<")) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
-  return text;
+  if (!file) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
+  const read = async (fileName: string) => {
+    const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/${folder}_rip/${encodeURIComponent(fileName)}`;
+    const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
+    if (text.trimStart().startsWith("<")) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
+    return text;
+  };
+  const bms = await read(file);
+  if (!list) return { bms };
+  try {
+    const command = scoreFileName(list, `${bgmFile}_command.txt`);
+    if (!command) throw new Error("Missing or ambiguous command BMS filename");
+    return { bms, commandBms: await read(command) };
+  } catch (error) {
+    appLog("warn", "bestdori.official-chart.command-download-failed", { chartId, server, error });
+    return { bms };
+  }
 }
 
 // A community chart's cover and audio resolve its song apart, at once: they share the one request in flight.
@@ -1485,9 +1498,9 @@ export async function fetchBestdoriOfficialChartImportPayload(
   }
 
   const server = snapshot?.server ?? resolveBestdoriSongServerName(songInfo);
-  let bms: string;
+  let scores: Awaited<ReturnType<typeof fetchBestdoriOfficialBms>>;
   try {
-    bms = await fetchBestdoriOfficialBms(normalizedChartId, normalizedDifficulty, songInfo, server);
+    scores = await fetchBestdoriOfficialBms(normalizedChartId, normalizedDifficulty, songInfo, server);
   } catch (error) {
     throw wrappedFailure("获取官方谱面失败", error, "bestdori.official-chart.bms-failed");
   }
@@ -1504,7 +1517,7 @@ export async function fetchBestdoriOfficialChartImportPayload(
   return {
     chartId: normalizedChartId,
     difficulty: normalizedDifficulty,
-    bms,
+    ...scores,
     songInfo,
     bands,
     resources,

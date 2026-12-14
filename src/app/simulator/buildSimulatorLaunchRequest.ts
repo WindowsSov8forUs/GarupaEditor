@@ -43,7 +43,7 @@ export async function buildSimulatorLaunchRequest(
       jacketPng,
       displayImagePng: mediaLease.slots[SIMULATOR_MEDIA_SLOTS.displayImage]
         ? await normalizeSourcePng(await readSingle(mediaLease, SIMULATOR_MEDIA_SLOTS.displayImage), "display image", null) : null,
-      stage: Object.freeze({ backdropPng: stagePng, illustBackgroundPng }),
+      stage: Object.freeze({ backdropPng: stagePng, illustBackgroundPng, commandNotes: descriptor.presentation.commandNotes }),
       mv,
     }),
     config: decodeSimulatorLaunchTransportConfig(descriptor.config),
