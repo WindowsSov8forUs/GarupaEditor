@@ -1,3 +1,4 @@
+import { parseBestdoriFileList } from "./explorerParsing";
 import { sentBytes } from "../../nativeByteChannel";
 import { isPlainRecord as isRecord } from "../../isRecord";
 import { bytesFromIpc, encodeBase64 } from "../../base64";
@@ -1117,6 +1118,14 @@ function describeNotGarupaUploadFailure(status: number, body: NotGarupaUploadFai
   }
 }
 
+function scoreFileName(files: readonly string[], name: string): string {
+  if (files.includes(name)) return name;
+  const lower = name.toLowerCase();
+  const matches = files.filter(file => file.toLowerCase() === lower);
+  if (matches.length !== 1) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
+  return matches[0]!;
+}
+
 /**
  * An official chart's original BMS on Bestdori's asset mirror:
  * musicscore{⌈id / 10⌉ · 10}_rip/{bgmFile}_{difficulty}.txt. Bestdori answers a missing asset
@@ -1132,7 +1141,16 @@ export async function fetchBestdoriOfficialBms(
   const normalizedDifficulty = normalizeBestdoriOfficialChartDifficulty(difficulty);
   const bgmFile = normalizeBestdoriAssetSegment(songInfo.bgmFile, "song bgmFile", true);
   const bucket = Math.ceil(normalizedChartId / 10) * 10;
-  const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/musicscore/musicscore${bucket}_rip/${encodeURIComponent(bgmFile)}_${normalizedDifficulty}.txt`;
+  const folder = `musicscore/musicscore${bucket}`;
+  const list = await fetchBestdoriJson<unknown>(`/api/explorer/${server}/assets/${folder}.json`)
+    .then(value => parseBestdoriFileList(value))
+    .catch(error => {
+      appLog("warn", "bestdori.official-chart.manifest-failed", { chartId, server, error });
+      return undefined;
+    });
+  const name = `${bgmFile}_${normalizedDifficulty}.txt`;
+  const file = list ? scoreFileName(list, name) : name;
+  const endpoint = `${BESTDORI_ASSETS_ROOT}/${server}/${folder}_rip/${encodeURIComponent(file)}`;
   const text = new TextDecoder().decode(await requestBestdoriBinary(endpoint, "bestdori official bms"));
   if (text.trimStart().startsWith("<")) throw new UserFacingError("该服务器暂无此难度的官方谱面。");
   return text;
