@@ -155,7 +155,7 @@ function formatChartCode(jsonText: string): string {
 export function useEditorIoAndShortcuts(params: any) {
   const {
     project,
-    onNewProject, editStageCommands,
+    onNewProject, editStageCommands, stageEditor,
     metadata,
     settings,
     appOptionSettings,
@@ -495,7 +495,7 @@ export function useEditorIoAndShortcuts(params: any) {
         target instanceof HTMLSelectElement ||
         target?.isContentEditable === true;
 
-      if (isTypingTarget) {
+      if (isTypingTarget || document.querySelector(".modal-transition-mask")) {
         return;
       }
 
@@ -524,6 +524,10 @@ export function useEditorIoAndShortcuts(params: any) {
         return;
       }
 
+      if (stageEditor.active) {
+        if (event.key === "Delete") { event.preventDefault(); stageEditor.remove(); }
+        return;
+      }
       if (
         primaryModifier &&
         !event.altKey &&
@@ -596,7 +600,7 @@ export function useEditorIoAndShortcuts(params: any) {
     NOTE_TYPES,
     appOptionSettings.spRhythmNoteEnabled,
     clearSelection,
-    confirmClearAllNotes,
+    confirmClearAllNotes, stageEditor,
     deleteSelectedNotes,
     selectedSegmentKeys,
     selectedNoteIds,

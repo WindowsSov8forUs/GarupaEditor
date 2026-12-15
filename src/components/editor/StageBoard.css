@@ -1,0 +1,46 @@
+.stage-palette { font-size: 20px; color: #515159; font-weight: bold; text-align: center; }
+.stage-palette > div:first-child { background: #ececf0; border-radius: 20px; }
+.stage-swatch { display: grid; place-items: center; padding: 0; background: transparent; border: 0; cursor: pointer; }
+.stage-swatch span { width: 70%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 2px #0002, inset 0 0 0 3px white; }
+.stage-swatch[aria-checked=true] span { outline: 4px solid #ff3b72; }
+.stage-swatch:disabled { opacity: .45; }
+
+.stage-surface, .stage-header { --side: max(4%, var(--editor-edge-softness)); --start: calc(var(--side) + 48px); font-size: clamp(12px,1.32vw,20px); }
+.stage-surface { position: relative; overflow: clip; min-height: 100%; user-select: none; }
+.stage-columns { display: grid; position: absolute; left: var(--start); right: var(--side); grid-template-columns: 2fr 1fr 1fr 1.4fr; }
+.stage-columns[data-expanded=true] { grid-template-columns: repeat(5,1fr) 1.2fr 1.2fr 1.6fr; }
+.stage-header { z-index: 4; overflow: hidden; background: #49485b; border: 2px solid white; border-radius: 12px; color: white; font-weight: bold; box-shadow: 0 2px 0 #20213755; }
+.stage-header > * { display:grid; place-items:center; padding:0; text-align:center; border:0; border-left:1px solid #ffffff40; min-height: 1.75em; font:inherit; color:inherit; }
+.stage-header button { background: #ff3b72; min-height:44px; cursor:pointer; }
+.stage-header > :nth-child(-n+2) { border-bottom:1px solid #ffffff40; }
+.stage-lanes { inset-block:0; background: #28273fcc; grid-template-rows: 100%; }
+.stage-lane { border-inline-start:1px solid #ffffff45; }
+.stage-lane:last-of-type { border-right:1px solid #ffffff45; }
+.stage-lane[data-slot=color],.stage-lane[data-slot=move] { background:#31cddd12; }
+.stage-grid { position:absolute; inset:0 var(--side) 0 var(--start); z-index:1; pointer-events:none; }
+.stage-grid > div { position:absolute; width:100%; border-top:1px solid #ffffff35; }
+.stage-grid > div.beat { border-color:#ffffffa0; }
+.stage-grid > div.measure { border-top:2px solid white; }
+.stage-grid b { position:absolute; right:calc(100% + 17px); bottom:-.6em; background:#514f61; color:white; padding:0 5px; border-radius:5px; font-variant-numeric:tabular-nums; }
+.stage-grid > i { position:absolute; width:100%; background:#ffcc661f; border-left:3px solid #ffcc66; }
+.stage-grid > span { position:absolute; right:calc(100% + 2px); width:12px; background:#85dfff; box-shadow:0 0 1px #193040; }
+.stage-grid > span.flick { background:#ff75a0; }
+.stage-grid > span.hold { background:#6be5a7; width:4px; }
+.stage-chip { position:absolute; z-index:2; transform:translateY(-50%); left:3%; width:94%; display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:2px solid white; border-radius:2em; background:#397eae; font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px #18142855; cursor:pointer; white-space:nowrap; }
+.stage-chip[data-action=zun],.stage-chip i[data-action=zun] { background:#078675; }
+.stage-chip[data-action=wave],.stage-chip i[data-action=wave] { background:#cb397d; }
+.stage-chip[data-action=sabi],.stage-chip[data-action=default] { background:#aa6124; }
+.stage-chip[aria-pressed=true] { outline:3px solid #ffdc31; z-index:3; }
+.stage-chip.ghost { background:#ff3b72b0; pointer-events:none; border-style:dashed; z-index:3; }
+.stage-chip.mixed { border-style:dashed; background:#514f61; }
+.stage-chip span { display:flex; gap:3px; }
+.stage-chip i { width:.85em; height:.85em; border:1px solid white; border-radius:50%; }
+.stage-chip span i { width:.55em; height:.55em; }
+.stage-empty { position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%); }
+.stage-empty > div { padding:24px 32px; color:#514f61; font-size:24px; font-weight:bold; text-align:center; background:white; border-radius:16px; display:flex; flex-direction:column; gap:18px; align-items:center; min-width:390px; }
+@media(max-height: 500px) {
+  .stage-surface,.stage-header { --start:calc(var(--side) + 32px); }
+  .stage-header > * { font-size:11px; }
+  .stage-chip { font-size:11px; }
+  .stage-grid b { right:calc(100% + 14px); padding:0 2px; }
+}

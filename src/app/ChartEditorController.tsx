@@ -56,6 +56,7 @@ import { playbackAnchorFromBottom, useEditorGeometry } from "./hooks/useEditorGe
 import { useEditorIoAndShortcuts } from "./hooks/useEditorIoAndShortcuts";
 import { useEditorSessionCache } from "./hooks/useEditorSessionCache";
 import { buildConnectionSegments, buildSimultaneousSegments, useEditorRenderModel, type RenderConnectionSegment } from "./hooks/useEditorRenderModel";
+import { useStageEditor } from "./hooks/useStageEditor";
 import { sameStageCommands, type StageScore } from "./stageCommandEdits";
 import { useStableEvents } from "./hooks/useStableEvents";
 import { EDITOR_EDGE_SOFTNESS } from "./editorEdgeMask";
@@ -405,7 +406,7 @@ function ChartEditorController() {
   const [selectedTimingGroupId, setSelectedTimingGroupId] = useState<ChartTimingGroupId>(GLOBAL_TIMING_GROUP_ID);
   const [isTimingGroupPanelOpen, setIsTimingGroupPanelOpen] = useState(false);
   const [isTimingGroupModeEnabled, setIsTimingGroupModeEnabled] = useState(false);
-  const [isSvPreviewEnabled, setIsSvPreviewEnabled] = useState(false);
+  const [svPreference, setIsSvPreviewEnabled] = useState(false);
   /** Multi-select mode: a press or a marquee toggles what it reaches instead of replacing the selection. Ctrl/Cmd
    * held is the same for that press. */
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
@@ -579,6 +580,9 @@ function ChartEditorController() {
     requestUndoCapture();
     setStageCommands(commands);
   }, [requestUndoCapture]);
+
+  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands);
+  const isSvPreviewEnabled = !stageEditor.active && svPreference;
 
   const resolveStateAction = useCallback(<T,>(
     action: SetStateAction<T>,
@@ -1177,10 +1181,11 @@ function ChartEditorController() {
     const minimumBeats = beatsPerMeasure * 8;
     const fromAudio = audioBeatByAbsoluteTime;
     const fromNotes = maxNoteBeat + beatsPerMeasure;
-    const required = Math.max(minimumBeats, fromAudio, fromNotes);
+    const lastCommand = stageEditor.active && stageCommands?.length ? stageCommands[stageCommands.length - 1]!.beat : 0;
+    const required = Math.max(minimumBeats, fromAudio, fromNotes, lastCommand);
     const aligned = Math.ceil(required / beatsPerMeasure) * beatsPerMeasure;
     return aligned + beatsPerMeasure;
-  }, [audioBeatByAbsoluteTime, beatsPerMeasure, maxNoteBeat]);
+  }, [audioBeatByAbsoluteTime, beatsPerMeasure, maxNoteBeat, stageEditor.active, stageCommands]);
 
   const totalDurationSec = useMemo(() => {
     const durationFromTailBeat = beatToSeconds(totalBeats, bpmTimeline);
@@ -2526,7 +2531,7 @@ function ChartEditorController() {
     applyBestdoriSkinSelection,
     downloadProgress,
   } = useEditorIoAndShortcuts({
-    project, editStageCommands,
+    project, editStageCommands, stageEditor,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
       // Imported chart setters run together. Never record a step pointing into the previous song.
       discardUndoHistory();
@@ -5572,7 +5577,7 @@ function ChartEditorController() {
     onCurveToolConnectionClick: applyCurveToolOnConnection,
   });
   useCanvasPlayfieldBackend({
-    enabled: isSkinReady && isCanvasResourceReady,
+    enabled: isSkinReady && isCanvasResourceReady && !stageEditor.active,
     trackCanvasRef: playfieldTrackCanvasRef,
     noteCanvasRef: playfieldNoteCanvasRef,
     playfieldRef,
@@ -6149,7 +6154,9 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
-        stageCommands, editStageCommands,
+        stageCommands, editStageCommands, stageEditor,
+        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
+          totalBeats, totalSteps, verticalZoom, notes, maxNoteBeat },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,

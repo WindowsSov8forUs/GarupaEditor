@@ -1,3 +1,5 @@
+import type { StageScore } from "../../app/stageCommandEdits";
+import { sectionRanges, type StageAxis } from "./StageBoard";
 import { editorSlideLineWidth } from "../../app/editorNoteMetrics";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { drawNoteVisual, drawConnectionSegment, resolveSegmentGeometry, type CanvasNoteVisual } from "../../app/hooks/useCanvasPlayfieldBackend";
@@ -10,8 +12,9 @@ import { minimapLaneVisible } from "../../app/editorMinimapGeometry";
 /** The least height the viewport frame is pressed by, in px: a long chart's frame is drawn only a few px tall. */
 const MIN_FRAME_HIT = 24;
 
-export function EditorMinimap({ notes, segments, duration, laneCount, axis, viewport, getImage, skinAssets,
+export function EditorMinimap({ stage, notes, segments, duration, laneCount, axis, viewport, getImage, skinAssets,
   resourcesVersion, width, top, noteScale }: {
+  stage?: { score: StageScore; axis: StageAxis };
   notes: CanvasNoteVisual[]; segments: RenderConnectionSegment[]; duration: number; laneCount: number;
   axis: EditorDisplayAxis; viewport: RefObject<HTMLDivElement | null>;
   getImage: (url: string | null | undefined) => HTMLImageElement | null;
@@ -56,6 +59,22 @@ export function EditorMinimap({ notes, segments, duration, laneCount, axis, view
     ctx.fillStyle = "rgba(8, 25, 55, 0.65)"; ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = "rgb(0, 166, 166)"; ctx.fillRect(0, 0, 2, height); ctx.fillRect(width - 2, 0, 2, height);
     ctx.save(); ctx.beginPath(); ctx.rect(2, 0, width - 4, height); ctx.clip();
+    if (stage) {
+      const position = (beat: number) => y(stage.axis.beatToTime(beat));
+      ctx.fillStyle = "#ffd27766";
+      for (const [start, end] of sectionRanges(stage.score, stage.axis.totalBeats)) {
+        ctx.fillRect(0, position(end), width, position(start) - position(end));
+      }
+      const density = new Map<number, number>();
+      for (const command of stage.score) {
+        const row = Math.floor(position(command.beat));
+        density.set(row, (density.get(row) ?? 0) + 1);
+      }
+      ctx.fillStyle = "#a3f4ff";
+      for (const [row, count] of density) ctx.fillRect(2, row, (width - 4) * Math.min(1, count / 7), 1);
+      ctx.restore();
+      return;
+    }
     for (const segment of segments) {
       if (!minimapLaneVisible(segment.fromX, segment.spanLanes, laneCount) ||
           !minimapLaneVisible(segment.toX, segment.spanLanes, laneCount)) continue;
@@ -70,7 +89,7 @@ export function EditorMinimap({ notes, segments, duration, laneCount, axis, view
       drawNoteVisual(ctx, { ...note, x: note.x * laneWidth, y: y(note.y) }, 2, laneWidth, noteScale, getImage);
     }
     ctx.restore();
-  }, [notes, segments, duration, laneCount, width, height, laneWidth, noteScale, skin, getImage, resourcesVersion, plotHeight]);
+  }, [stage, notes, segments, duration, laneCount, width, height, laneWidth, noteScale, skin, getImage, resourcesVersion, plotHeight]);
   const seek = (clientY: number) => {
     const element = viewport.current, rect = host.current?.getBoundingClientRect();
     if (!element || !rect) return;
@@ -80,7 +99,7 @@ export function EditorMinimap({ notes, segments, duration, laneCount, axis, view
     element.scrollTop = axis.timeToY(time);
   };
   return <aside className="editor-minimap-column" style={{ width }}>
-    <div ref={host} className="editor-minimap" style={{ top }} aria-label="谱面缩略图"
+    <div ref={host} className="editor-minimap" style={{ top }} aria-label={stage ? "指令谱缩略图" : "谱面缩略图"}
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId);

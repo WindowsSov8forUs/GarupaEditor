@@ -4,6 +4,9 @@ import type { SlideFitSettings } from "../../app/slideFitShapes";
 import profile from "../../data/originalSongDetailProfile.json";
 import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
 import { flushSync } from "react-dom";
+import { StageBoard, StageHeader } from "./StageBoard";
+import type { StageEditor } from "../../app/hooks/useStageEditor";
+import { OriginalFormButton } from "../OriginalFormParts";
 import { EditorMinimap } from "./EditorMinimap";
 import { EDITOR_EDGE_SOFTNESS } from "../../app/editorEdgeMask";
 import { hitTestEventBubble, type EventBubbleHit, type TimelineEventTarget } from "../../app/hooks/useCanvasPlayfieldBackend";
@@ -238,8 +241,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const curveSave = useStableEvent((settings: SlideFitSettings) => vm.saveCurveToolSettings(settings));
   const curveCancel = useStableEvent(() => vm.cancelCurveTool());
 
-  const sidebarCopy = useStableEvent(() => vm.copyCurrentSelectionByShortcut());
-  const sidebarPaste = useStableEvent(() => vm.applyPasteToolFromPalette());
+  const stage: StageEditor = vm.stageEditor;
+  const sidebarCopy = useStableEvent(() => { if (!stage.active) vm.copyCurrentSelectionByShortcut(); });
+  const sidebarPaste = useStableEvent(() => { if (!stage.active) vm.applyPasteToolFromPalette(); });
   // Beat 0 limit in window pixels: the page is centred in the window, so the edge sits JUDGE_LIMIT_DESIGN_Y * scale below the centre.
   const judgeBottomY = uiViewport.height / 2 + JUDGE_LIMIT_DESIGN_Y * uiViewport.scale;
   const judgeInsetBottom = uiViewport.height - judgeBottomY;
@@ -411,15 +415,15 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const pasteIcon = useApplicationResourceUrl("ui.icon.paste-action");
   // deleteSelectedNotes changes with the selection; a stable handler keeps the memoized row unchanged.
   const deleteSelectionRef = useRef(vm.deleteSelectedNotes);
-  deleteSelectionRef.current = vm.deleteSelectedNotes;
+  deleteSelectionRef.current = stage.active ? stage.remove : vm.deleteSelectedNotes;
   const deleteSelection = useCallback(() => deleteSelectionRef.current(), []);
   // The left column's rows on its five columns (see SidebarPanel's EDITOR_LEFT_GRID). Memoized: SidebarPanel is
   // memoized and must not re-render for an identical row.
   const historyTools = useMemo(() => <EditorHistoryTools canUndo={vm.canUndoLastOperation} canRedo={vm.canRedoLastOperation}
-    onUndo={sidebarUndo} onRedo={sidebarRedo} canDelete={vm.canDeleteSelection} onDelete={deleteSelection}
+    onUndo={sidebarUndo} onRedo={sidebarRedo} canDelete={stage.active ? !!stage.selection.length : vm.canDeleteSelection} onDelete={deleteSelection}
     onCopy={sidebarCopy} onPaste={sidebarPaste} undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
     copyIcon={copyIcon} pasteIcon={pasteIcon} />,
-  [vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
+  [stage.active, stage.selection.length, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
     vm.canDeleteSelection, deleteSelection, vm.clearActionIcon, copyIcon, pasteIcon]);
   // The note property editor (编辑), on the selected notes.
   const [notePropertiesOpen, setNotePropertiesOpen] = useState(false);
@@ -829,7 +833,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     return () => {
       window.removeEventListener("resize", updatePlayfieldMeasurements);
     };
-  }, [boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
+  }, [stage.active, boardWidth, isSkinReady, playfieldBoardRef, playfieldRef]);
 
   // Touch: a press held still on a selected note turns into a drag, the mouse's (moving the selection, a Long's or a
   // Slide node's end with it), fed the touch as mouse events; so does one on blank board, which drags a marquee (not
@@ -911,7 +915,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       board.removeEventListener("touchend", end);
       board.removeEventListener("touchcancel", end);
     };
-  }, [boardWidth, isSkinReady, playfieldBoardRef]);
+  }, [stage.active, boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
   const scaledScrollContentHeight = effectiveScrollContentHeight;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
@@ -1675,13 +1679,18 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           onClose={() => setSvEditOpen(false)} onAddTimingGroup={vm.addTimingGroup}
           onConfirm={(value, timingGroup) => { if (svEditTarget) vm.updateSvEvent(svEditTarget.id, value, timingGroup); }}
           onDelete={() => { if (svEditTarget) deleteTimelineEvent({ kind: "sv", key: svEditTarget.id }); }} />
-        <SidebarPanel isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
+        <SidebarPanel stage={vm.stageEditor} onViewChange={active => {
+          if (active === vm.stageEditor.active) return;
+          vm.clearSelection();
+          vm.setIsToolArmed(false);
+          vm.stageEditor.setActive(active);
+        }} isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
           onPlay={sidebarPlay}
           onPreview={sidebarPreview}
           applyToolFromPalette={applyToolFromPalette} bpm={vm.activeBpmValue} onApplyBpm={vm.updateActiveBpm}
           onArmBpmTool={vm.applyBpmToolFromPalette} onArmLongTool={vm.applyLongToolFromPalette} onArmMiddleTool={vm.applyMiddleToolFromPalette} onDisarmTool={() => vm.setIsToolArmed(false)} getSpriteLayers={getPaletteSpriteLayers}
           getSpriteAspectRatio={getPaletteSpriteAspectRatio} renderSpriteStack={renderPaletteSpriteStack}
-          historyTools={historyTools} mirrorTools={mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
+          historyTools={historyTools} mirrorTools={stage.active ? null : mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
           curve={sidebarCurve}
           sv={vm.isExGarupaEnabled ? { value: vm.toolSvValue, timingGroup: vm.toolSvTimingGroup, timingGroups: vm.timingGroupIds,
             onArm: vm.applySvToolFromPalette, onApply: vm.applySvToolSetting, onAddTimingGroup: vm.addTimingGroup } : undefined}
@@ -1690,7 +1699,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
+          {stage.active && (stage.score ? <StageHeader editor={stage} top={editorRegionBleed.top} /> :
+            <div className="stage-empty"><div className="ui-design-scale">
+              当前为自动两拍摆动模式
+              <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
+              <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
+            </div></div>)}
+          {isSkinReady && !stage.active && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
             <div className="editor-track-zone-background" style={{ left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`,
               width: vm.trackZoneWidth }} />
@@ -1700,7 +1715,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               {flatTrackLane && <div className="editor-track-lane-tile" style={{ backgroundImage: `url("${flatTrackLane}")`, width: FIELD_WIDTH_LANES * LANE_WIDTH }} />}
             </div>
           </div>}
-          {isPlaybackPlaying && <div className="playback-line" style={{ bottom: judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top),
+          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top),
             left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`, width: vm.trackZoneWidth }} />}
           {isSkinReady ? (
             <div
@@ -1713,7 +1728,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 event.currentTarget.focus({ preventScroll: true });
               }}
             >
-              <div
+              {stage.active ? <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
+                height={scaledScrollContentHeight + judgeInsetBottom} /> : <div
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
                 style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
                 onMouseDown={handleBoardMouseDown}
@@ -2041,7 +2057,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 </div>
                   </div>
                 </div>
-              </div>
+              </div>}
             </div>
           ) : (
             <div className="playfield-loading">
@@ -2050,7 +2066,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           )}
 
         </section>
-        <EditorSelectionOverlay ref={selectionOverlayRef} scrollRef={playfieldRef} boardRef={playfieldBoardRef}
+        {!stage.active && <EditorSelectionOverlay ref={selectionOverlayRef} scrollRef={playfieldRef} boardRef={playfieldBoardRef}
           frame={selectionFrame}
           resize={canResizeSelection ? {
             hitWidth: SELECTION_RESIZE_HIT_WIDTH * uiViewport.scale,
@@ -2069,8 +2085,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             top: Math.min(selectionDrag.startY, selectionDrag.currentY),
             width: Math.abs(selectionDrag.currentX - selectionDrag.startX),
             height: Math.abs(selectionDrag.currentY - selectionDrag.startY),
-          } : null} />
-        <EditorMinimap notes={vm.minimapNotes} segments={vm.minimapSegments} duration={vm.minimapDuration}
+          } : null} />}
+        <EditorMinimap stage={stage.active ? { score: stage.score ?? [], axis: vm.stageAxis } : undefined} notes={vm.minimapNotes} segments={vm.minimapSegments} duration={vm.minimapDuration}
           laneCount={vm.settings.laneCount} axis={vm.minimapAxis} viewport={playfieldRef}
           getImage={vm.minimapGetImage} skinAssets={vm.minimapSkinAssets} resourcesVersion={vm.minimapResourceVersion}
           noteScale={noteVisualScale} width={vm.minimapWidth} top={0} />
@@ -2083,7 +2099,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           speedGap={headerToWorkspaceGap / 2} playRaise={headerToWorkspaceGap}
           // The SV view switch (ExGarupa, where SV exists) above the beat division, at the column's foot.
           bottom={{ inset: RIGHT_COLUMN_FOOT_INSET, node: <>
-            {vm.isExGarupaEnabled && <SidebarActionButton label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
+            {!stage.active && vm.isExGarupaEnabled && <SidebarActionButton label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               ariaLabel={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               width={ORIGINAL_HEADER_MENU_BOUNDS.width} labelInset={RIGHT_COLUMN_LABEL_INSET} on={vm.isSvPreviewEnabled}
               onClick={() => vm.setIsSvPreviewEnabled(!vm.isSvPreviewEnabled)} />}

@@ -1,3 +1,5 @@
+import type { StageEditor } from "../../app/hooks/useStageEditor";
+import { StagePalette, paletteHeight } from "./StagePalette";
 import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion } from "../../app/spriteOpaqueBox";
 import { EditorSlideFitDialog } from "./EditorSlideFitDialog";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
@@ -20,6 +22,7 @@ import { EditorSvDialog } from "./EditorSvDialog";
 
 type SpriteLayers = { base?: string; overlay?: string; overlayMode: "none" | "flick" | "directional" };
 type SidebarPanelProps = {
+  stage: StageEditor; onViewChange(active: boolean): void;
   isSkinReady: boolean; isToolArmed: boolean; tool: EditorTool;
   applyToolFromPalette(type: NoteType): void;
   bpm: number; onApplyBpm(value: number): void; onArmBpmTool(): void;
@@ -172,7 +175,7 @@ const SLIDE_TOOL_ICON_BOX = { width: 88, height: 37 };
 /** The LANE CHANGE tool's label, on two lines: one does not fit the square button. */
 const LANE_CHANGE_LABEL = "LANE\nCHANGE";
 
-export const SidebarPanel = memo(function SidebarPanel({ isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
+export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
   getSpriteLayers, getSpriteAspectRatio, renderSpriteStack, historyTools, mirrorTools, directionalEnabled, longBodyTexture, curveSlideLineTexture, curve, sv, onArmLaneChangeTool }: SidebarPanelProps) {
   const visibleTools = directionalEnabled ? tools : basicTools;
   // Note tools, Long, Hidden (SP notes and above), Middle, Curve, BPM, (in ExGarupa) SV and (in HABAHIRO) LANE CHANGE.
@@ -189,7 +192,9 @@ export const SidebarPanel = memo(function SidebarPanel({ isSkinReady, isToolArme
   const [curveOpen, setCurveOpen] = useState(false);
   const host = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(frameBounds.height);
-  const scrollState = useRef({ value: 0 });
+  const noteScroll = useRef({ value: 0 });
+  const stageScroll = useRef({ value: 0 });
+  const scrollState = stage.active ? stageScroll : noteScroll;
   useLayoutEffect(() => {
     const element = host.current!;
     const observer = new ResizeObserver(() => setHeight(element.clientHeight));
@@ -209,14 +214,18 @@ export const SidebarPanel = memo(function SidebarPanel({ isSkinReady, isToolArme
         294: { x: objectSource.nodes.get(294)!.position.x - widthReduction / 2 } },
       components: {
         948: { mWidth: sidebarWidth - headerInset * 2 },
-        768: { mText: "物件", mWidth: sidebarWidth - headerInset * 2 - captionInset },
+        768: { mText: stage.active ? "指令" : "物件", mWidth: sidebarWidth - headerInset * 2 - captionInset },
         947: { mClipRange: { ...objectPanel.mClipRange, z: gridWidth, w: clipHeight } },
         758: { mHeight: Math.max(1, objectSource.components.get(758)!.data.mHeight + heightChange) },
       },
     });
-  }, [height]);
+  }, [height, stage.active]);
   return <div className="editor-left-column ui-design-scale" style={{ width: sidebarWidth }}>
-    <aside ref={host} className="sidebar editor-note-sidebar" aria-label="物件"
+    <div className="editor-left-actions" style={{ gap: gridGap }}>
+      {["谱面", "指令"].map((label, index) => <SidebarActionButton key={label} width={(sidebarWidth - gridGap) / 2}
+        label={label} ariaLabel={label} labelInset={4} on={stage.active === !!index} onClick={() => onViewChange(!!index)} />)}
+    </div>
+    <aside ref={host} className="sidebar editor-note-sidebar" aria-label={stage.active ? "指令工具" : "物件"}
     style={{ "--note-button-width": `${ORIGINAL_SQUARE_RADIO_BOUNDS.width}px`,
       "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px`, "--note-button-gap": `${gridGap}px` } as CSSProperties}>
     <OriginalSprite sprite={frame.data.mSpriteName} atlas={originalAtlasFor(frame)}
@@ -224,13 +233,15 @@ export const SidebarPanel = memo(function SidebarPanel({ isSkinReady, isToolArme
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
     <div className="original-prefab-origin" style={{ left: -frameBounds.x, top: -frameBounds.y }}>
       <OriginalPrefabView model={objectModel} root={305} />
-      <OriginalPageViewport model={objectModel} bindings={{}} scrollState={scrollState.current} layout={{
+      <OriginalPageViewport key={String(stage.active)} model={objectModel} bindings={{}} scrollState={scrollState.current} layout={{
         scroll: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView",
         content: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView/Grid",
         bar: "UserCharacterRankPage/Main/ScrollWindow/ScrollBar",
-        contentHeight: noteRows * ORIGINAL_SQUARE_RADIO_BOUNDS.height + (noteRows - 1) * gridGap + 2 * objectPanel.mClipSoftness.y,
+        contentHeight: (stage.active ? paletteHeight : noteRows * ORIGINAL_SQUARE_RADIO_BOUNDS.height + (noteRows - 1) * gridGap) + 2 * objectPanel.mClipSoftness.y,
       }}>
-    <div className="editor-note-grid" role="radiogroup" aria-label="音符选择"
+    {stage.active ? <div style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
+      <StagePalette editor={stage} />
+    </div> : <div className="editor-note-grid" role="radiogroup" aria-label="音符选择"
       style={{ position: "absolute", left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
       {/* Notes, then the long-note tools together: Long, Slide, Hidden, Middle, Curve. */}
       {visibleTools.filter(type => type !== "slide").map(type => {
@@ -346,7 +357,7 @@ export const SidebarPanel = memo(function SidebarPanel({ isSkinReady, isToolArme
             onClick={onArmLaneChangeTool} />
         </div>
       </div>}
-    </div>
+    </div>}
       </OriginalPageViewport>
     </div>
     </aside>

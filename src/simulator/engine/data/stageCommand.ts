@@ -4,7 +4,7 @@ export type StagePsylliumCommand = keyof typeof profile.commandMotions | keyof t
 
 export const characterTracks = ["chara1", "chara2", "chara3", "chara4", "chara5"] as const;
 export const characterMotions = { zun: "chara_zun", wave: "chara_wave" } as const;
-const musicSections = ["sabi", "default"] as const;
+export const musicSections = ["sabi", "default"] as const;
 
 export type CharacterTrack = typeof characterTracks[number];
 export type CharacterAction = keyof typeof characterMotions;
