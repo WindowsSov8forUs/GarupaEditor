@@ -1,3 +1,4 @@
+import { encodeStageFile, decodeStageFile } from "../../project/stageCommandFile";
 import type { ProjectStageCommand } from "../../project/chartProject";
 import { describeJsonItem } from "../../chart/conversion";
 import { isRecord } from "../../isRecord";
@@ -154,7 +155,7 @@ function formatChartCode(jsonText: string): string {
 export function useEditorIoAndShortcuts(params: any) {
   const {
     project,
-    onNewProject,
+    onNewProject, editStageCommands,
     metadata,
     settings,
     appOptionSettings,
@@ -636,13 +637,28 @@ export function useEditorIoAndShortcuts(params: any) {
     setIsExportJsonModalOpen(false);
   };
 
-  /** 导出为 Bestdori V2: the chart as Bestdori V2 JSON, saved to a file the user picks. */
-  const exportBestdoriV2ToFile = async () => {
-    appLog("info", "editor.action", { action: "exportBestdoriV2ToFile" });
-    if (isExportJsonSaving || rejectUnprojectableChart()) return;
-    const fileName = `${sanitizeFileName(metadata.title).replace(/\.json$/i, "")}.bestdori.json`;
+  const stageFileInput = useRef<HTMLInputElement>(null);
+  const currentProject = useRef(project);
+  currentProject.current = project;
+  const importStageFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const before = project;
     try {
-      const jsonText = JSON.stringify(convertGarupaChartJsonToBestdoriV2(currentProjection().json));
+      const commands = decodeStageFile(await file.text());
+      if (currentProject.current !== before) throw new UserFacingError("读取期间工程已改动，请重新导入指令谱。");
+      editStageCommands(commands);
+    } catch (error) {
+      showDialog(failureText("指令谱导入失败", error, "editor.stage.import-failed"), "error");
+    }
+  };
+
+  const saveJsonFile = async (suffix: string, label: string, content: () => string) => {
+    if (isExportJsonSaving) return;
+    const fileName = `${sanitizeFileName(metadata.title).replace(/\.json$/i, "")}.${suffix}.json`;
+    try {
+      const jsonText = content();
       if (!isTauriRuntimeEnvironment()) {
         const url = URL.createObjectURL(new Blob([jsonText], { type: "application/json;charset=utf-8" }));
         const link = document.createElement("a");
@@ -658,12 +674,22 @@ export function useEditorIoAndShortcuts(params: any) {
       const savedPath = isMobileRuntime()
         ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(jsonText))
         : await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
-      if (savedPath) showDialog(`Bestdori V2 谱面已导出到 ${savedPath.replace(/\\/g, "/")}`);
+      if (savedPath) showDialog(`${label}已导出到 ${savedPath.replace(/\\/g, "/")}`);
     } catch (error) {
-      showDialog(failureText("Bestdori V2 谱面导出失败", error, "editor.chart.export-bestdori-v2-failed"), "error");
+      showDialog(failureText(`${label}导出失败`, error, `editor.chart.export-${suffix}-failed`), "error");
     } finally {
       setIsExportJsonSaving(false);
     }
+  };
+
+  const exportBestdoriV2ToFile = async () => {
+    appLog("info", "editor.action", { action: "exportBestdoriV2ToFile" });
+    if (rejectUnprojectableChart()) return;
+    await saveJsonFile("bestdori", "Bestdori V2 谱面", () => JSON.stringify(convertGarupaChartJsonToBestdoriV2(currentProjection().json)));
+  };
+  const exportStageFile = async () => {
+    const commands = project.chart.stageCommands;
+    if (commands) await saveJsonFile("stage", "指令谱", () => encodeStageFile(commands));
   };
 
   const triggerJsonImport = () => {
@@ -2102,7 +2128,7 @@ export function useEditorIoAndShortcuts(params: any) {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile,
+    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
     undoLastNote,
     redoLastNote,
     clearAllNotes,

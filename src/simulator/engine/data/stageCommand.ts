@@ -29,3 +29,12 @@ export function isStageAction(value: { track?: unknown; action?: unknown }): val
 export function isStagePsylliumCommand(value: unknown): value is StagePsylliumCommand {
   return typeof value === "string" && (Object.prototype.hasOwnProperty.call(profile.commandMotions, value) || Object.prototype.hasOwnProperty.call(profile.commandColors, value));
 }
+
+/** The two sides of the light stick column can be written independently. */
+export function stageSlot(note: StageAction): string {
+  return note.track === "psyllium" ? (note.action.startsWith("color_") ? "color" : "move") : note.track;
+}
+
+export function stageCell(note: StageAction & { beat: number }): string {
+  return note.beat + "/" + stageSlot(note);
+}

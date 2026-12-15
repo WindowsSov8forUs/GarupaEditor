@@ -1,18 +1,9 @@
 import { createId } from "../chartCore";
 import type { ProjectStageCommand } from "../project/chartProject";
-import type { StageAction } from "../simulator/engine/data/stageCommand";
+import { stageCell, type StageAction } from "../simulator/engine/data/stageCommand";
 
 export type StagePlacement = StageAction & { readonly beat: number };
 export type StageScore = readonly ProjectStageCommand[];
-
-/** The two sides of the light stick column can be written independently. */
-export function stageSlot(note: StagePlacement): string {
-  return note.track === "psyllium" ? (note.action.startsWith("color_") ? "color" : "move") : note.track;
-}
-
-export function stageCell(note: StagePlacement): string {
-  return note.beat + "/" + stageSlot(note);
-}
 
 /** Order within a beat is significant, including when restoring a saved undo stack. */
 export function sameStageCommands(a?: StageScore, b?: StageScore): boolean {

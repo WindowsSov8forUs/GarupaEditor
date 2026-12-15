@@ -2510,7 +2510,7 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile,
+    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
     handleJsonImport,
@@ -2526,7 +2526,7 @@ function ChartEditorController() {
     applyBestdoriSkinSelection,
     downloadProgress,
   } = useEditorIoAndShortcuts({
-    project,
+    project, editStageCommands,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
       // Imported chart setters run together. Never record a step pointing into the previous song.
       discardUndoHistory();
@@ -6200,7 +6200,7 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        exportBestdoriV2ToFile,
+        exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
         overlayDialog,
         confirmOverlayDialog,
         cancelOverlayDialog,

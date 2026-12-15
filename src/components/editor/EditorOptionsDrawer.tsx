@@ -38,7 +38,7 @@ const ALL_TIMING_GROUPS = "\u0000all";
  */
 export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahiro, onHabahiroChange, laneCount, onLaneCountChange,
   onSongInformation, onEditSongInformation, onExportProject, exportBusy, onExportBestdoriV2, onPublishTestServer, onPublishBestdori,
-  onPublishNotGarupa, onEditCode, timingGroupView }: {
+  onPublishNotGarupa, onEditCode, timingGroupView, stage }: {
   open: boolean; onClose(): void;
   /** 查看: opens the song information page. */
   onSongInformation(): void;
@@ -52,6 +52,7 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   onExportBestdoriV2(): void;
   /** 打开编辑框: the 谱面代码编辑 window. */
   onEditCode(): void;
+  stage: { enabled: boolean; load(): void; save(): void; reset(): void };
   /** 发布到测试服. */
   onPublishTestServer(): void;
   /** 发布到 Bestdori: its post's description and tags first. */
@@ -97,12 +98,15 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   const codeTop = publishSecondRowTop + originalMusicFilterHeadingToControl;
   const codeEditTop = codeTop + modeTop;
   const codeButtonTop = codeEditTop + originalMusicFilterHeadingToControl;
+  const stageTop = codeButtonTop + originalMusicFilterHeadingToControl;
+  const stageFilesTop = stageTop + originalMusicFilterHeadingToControl + OPTION_ROW;
+  const stageResetTop = stageFilesTop + BUTTON_ROW_PITCH;
   // A control centred under the heading bars (x from that centre), its centre at y.
   const centred = (y: number, x = 0) => ({ position: "absolute" as const,
     left: originalMusicFilterSectionCenter + x, top: y, transform: "translate(-50%, -50%)" });
   return <OriginalMusicFilterDialog open={open} title="编辑器选项" value={NO_FIELDS} defaults={NO_FIELDS} bounds={NO_BOUNDS}
     onChange={() => {}} onSearch={() => {}} onClose={onClose}
-    custom={{ hideReset: true, fields: [], height: codeButtonTop + OPTION_ROW, render: top => <>
+    custom={{ hideReset: true, fields: [], height: stageResetTop + OPTION_ROW, render: top => <>
       <MusicFilterHeading text="编辑器设置" top={top} />
       <MusicFilterHeading text="模式" top={top + modeTop} kind="difficulty" />
       <MusicFilterRadioOptions options={MODE_LABELS} value={MODES.indexOf(mode)} top={top + optionsTop}
@@ -158,6 +162,19 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
       <MusicFilterHeading text="代码编辑" top={top + codeEditTop} kind="difficulty" />
       <div style={centred(top + codeButtonTop)}>
         <OriginalFormButton onClick={onEditCode}>打开编辑框</OriginalFormButton>
+      </div>
+      <MusicFilterHeading text="指令谱" top={top + stageTop} />
+      <div style={{ ...centred(top + stageTop + originalMusicFilterHeadingToControl - OPTION_ROW / 2), whiteSpace: "nowrap", fontSize: 20 }}>
+        导入将替换当前指令谱，保留音符、BPM 和歌曲资源。可以撤销。
+      </div>
+      <div style={centred(top + stageFilesTop, -SONG_BUTTON_PITCH / 2)}>
+        <OriginalFormButton singleLine onClick={stage.load}>导入指令谱</OriginalFormButton>
+      </div>
+      <div style={centred(top + stageFilesTop, SONG_BUTTON_PITCH / 2)}>
+        <OriginalFormButton singleLine disabled={!stage.enabled} onClick={stage.save}>导出指令谱</OriginalFormButton>
+      </div>
+      <div style={centred(top + stageResetTop)}>
+        <OriginalFormButton singleLine disabled={!stage.enabled} onClick={stage.reset}>恢复两拍模式</OriginalFormButton>
       </div>
     </> }} />;
 }

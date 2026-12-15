@@ -435,6 +435,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     </>} />,
   [vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
+  const [resetStage, setResetStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
   const [songEditSession, setSongEditSession] = useState(0);
@@ -2142,7 +2143,18 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
-      <EditorOptionsDrawer open={isEditorOptionsOpen} onClose={() => setEditorOptionsOpen(false)}
+      <input hidden type="file" accept=".json" ref={vm.stageFileInput} onChange={vm.importStageFile} />
+      <OriginalChoiceDialog open={resetStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
+        onClose={() => setResetStage(false)} choices={[
+          { label: "取消", action: () => setResetStage(false) },
+          { label: "恢复两拍", tone: "pink", action: () => { setResetStage(false); vm.editStageCommands(undefined); } },
+        ]} />
+      <EditorOptionsDrawer stage={{
+        enabled: vm.stageCommands !== undefined,
+        load: () => { setEditorOptionsOpen(false); vm.stageFileInput.current?.click(); },
+        save: () => { setEditorOptionsOpen(false); void vm.exportStageFile(); },
+        reset: () => { setEditorOptionsOpen(false); setResetStage(true); },
+      }} open={isEditorOptionsOpen} onClose={() => setEditorOptionsOpen(false)}
         mode={vm.editorMode} onModeChange={mode => { void vm.setEditorMode(mode); }}
         habahiro={isHabahiroEnabled} onHabahiroChange={value => { void vm.setHabahiroMode(value); }}
         laneCount={vm.settings.laneCount} onLaneCountChange={vm.setLaneCount}

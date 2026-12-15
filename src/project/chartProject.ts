@@ -1,4 +1,5 @@
-import { isStageAction, type StageAction } from "../simulator/engine/data/stageCommand";
+import { validateStageCommands } from "./stageCommandFile";
+import type { StageAction } from "../simulator/engine/data/stageCommand";
 import { centreLegacyWideNoteLanes, type ChartMetadata, type ChartSettings, type ChartNote, type ChartBpmEvent,
   type ChartTimingGroupMap } from "../chartCore";
 import type { SlideChain } from "../app/editorHelpers";
@@ -140,17 +141,7 @@ function validateProjectAt<V extends StoredVersion>(value: unknown, semanticsVer
     }
     return ids;
   };
-  if (c.stageCommands !== undefined) {
-    const message = "工程文件中的舞台命令已损坏。";
-    requireValue(Array.isArray(c.stageCommands), message);
-    unique(c.stageCommands, "舞台命令");
-    let previousBeat = 0;
-    for (const command of c.stageCommands) {
-      const beat = command.beat;
-      requireValue(finite(beat) && beat >= previousBeat && isStageAction(command), message);
-      previousBeat = beat;
-    }
-  }
+  if (c.stageCommands !== undefined) validateStageCommands(c.stageCommands);
   const noteIds = unique(c.notes, "音符");
   unique(c.slideChains, "滑条"); unique(c.bpmEvents, " BPM ");
   for (const n of c.notes) {

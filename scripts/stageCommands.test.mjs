@@ -16,6 +16,7 @@ const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
 const { paintStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
+const { encodeStageFile, decodeStageFile } = await load("project/stageCommandFile");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -109,6 +110,19 @@ test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () 
   const copied = transferStageCommands(run, run, -8, true);
   assert.deepEqual(copied.map(c => c.beat), [0, 2, 8, 10]);
   assert.equal(new Set(copied.map(c => c.id)).size, 4);
+});
+
+test("standalone files replace identities, preserve simultaneous slots and reject duplicates", () => {
+  const color = { ...sway, id: "color", action: "color_red" };
+  const score = [sway, color, wave];
+  const loaded = decodeStageFile(encodeStageFile(score));
+  assert.deepEqual(loaded.map(({ id, ...event }) => event), score.map(({ id, ...event }) => event));
+  assert.equal(new Set([...loaded, ...score].map(e => e.id)).size, 6);
+  for (const event of [color, sway, wave]) {
+    assert.throws(() => decodeStageFile(encodeStageFile([...score, { ...event, id: "d" }])), /第 4 条.*冲突/);
+  }
+  assert.deepEqual(decodeStageFile(encodeStageFile([])), []);
+  assert.throws(() => decodeStageFile("[]"), /stage.json/);
 });
 
 test("invalid stage commands cannot be saved into a project", async () => {
