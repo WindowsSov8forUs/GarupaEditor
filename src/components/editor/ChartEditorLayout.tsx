@@ -525,7 +525,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const livePreparationOpen = page === "live";
   // Song select stays below live preparation: its sample and play session continue there.
   const musicSelectionOpen = pageStack.includes("search");
-  const [backgroundPage, setBackgroundPage] = useState<string | null>(null);
+  // The requested page can still be preparing offscreen. null denotes the editor once shown.
+  const [backgroundPage, setBackgroundPage] = useState<string | null>();
+  const shownPage = backgroundPage === undefined ? "entrance" : backgroundPage;
   const handleReturnToTitle = () => {
     if (isPlayToolSelected) onTogglePlayTool();
     setIsAppSettingsOpen(false);
@@ -1580,8 +1582,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         appLog("error", "editor.ui-sound.failed", { message });
         vm.showDialog("界面音效播放失败。", "error");
       }}>
-    <OriginalMenuBackground type={page === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
-      : page === "search" ? 1 : page === "song" || page === "songEdit" ? 257 : page === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
+    <OriginalMenuBackground type={shownPage === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
+      : shownPage === "search" ? 1 : shownPage === "song" || shownPage === "songEdit" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
       >
