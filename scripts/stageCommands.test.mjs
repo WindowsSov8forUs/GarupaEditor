@@ -11,7 +11,7 @@ after(() => server.close());
 const load = path => server.ssrLoadModule(`/src/${path}.ts`);
 const { captureChartProject } = await load("project/projectResources");
 const { exportProjectArchive, readProjectArchive } = await load("project/projectArchive");
-const { projectDraft } = await load("project/chartProject");
+const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
@@ -69,9 +69,24 @@ test("GCP preserves missing, empty and ordered stage commands across reopening a
   }
 });
 
-test("the GCP hash includes command identity, values and same-beat order", async () => {
+test("a version 2 manifest is verified with its original command ids before migration", async () => {
+  // Captured with 6df5994, independent of changes to the editor defaults.
+  const old = {"format": "GarupaEditor.ChartProject", "schemaVersion": 1, "semanticsVersion": 2, "projectId": "stage", "metadata": {"artist": "Unknown Artist", "bpm": 120, "charter": "Your Name", "difficulty": "EXPERT", "difficultyLevel": "26", "isFullLength": false, "mvOffsetMs": 0, "offsetMs": 0, "title": "Untitled"},
+    "chart": {"bpmEvents": [], "notes": [], "settings": {"laneCount": 7, "timeSignatureDenominator": 4, "timeSignatureNumerator": 4}, "slideChains": [], "stageCommands": [{"action": "wave", "beat": 8, "id": "a", "track": "chara1"}, {"action": "move_sway", "beat": 8, "id": "b", "track": "psyllium"}], "timingGroups": {}},
+    "media": {"bgm": null, "cover": null, "mv": null, "illustBackground": null}, "audioFileName": "", "audioDurationSec": 0, "contentHash": "F82D368FC7A46ADB16A942ED65D3B189446CD9D6B59741DB955C04EBC31C4CDB"};
+  const migrated = await readChartProject(JSON.stringify(old));
+  assert.equal(migrated.semanticsVersion, 3);
+  assert.deepEqual(migrated.chart.stageCommands, [wave, sway]);
+  assert.deepEqual(await readChartProject(JSON.stringify(migrated)), migrated);
+  old.chart.stageCommands[0].id = "changed";
+  await assert.rejects(readChartProject(JSON.stringify(old)), /校验失败/);
+});
+
+test("the GCP hash excludes command identity but covers values, mode and same-beat order", async () => {
   const original = await capture([wave, sway]);
-  for (const change of [{ id: "c" }, { beat: 7 }, { track: "chara2" }, { action: "zun" }]) {
+  assert.equal((await capture([{ ...wave, id: "c" }, sway])).contentHash, original.contentHash);
+  assert.notEqual((await capture(undefined)).contentHash, (await capture([])).contentHash);
+  for (const change of [{ beat: 7 }, { track: "chara2" }, { action: "zun" }]) {
     assert.notEqual((await capture([{ ...wave, ...change }, sway])).contentHash, original.contentHash);
   }
   assert.notEqual((await capture([sway, wave])).contentHash, original.contentHash);

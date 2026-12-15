@@ -10,7 +10,10 @@ import { UserFacingError } from "../services/userFacingError";
 export const PROJECT_FORMAT = "GarupaEditor.ChartProject";
 export const PROJECT_VERSION = 1;
 /** 2: a non-Directional note's lane is the centre of its lane span (1: under HABAHIRO, its first lane). */
-export const PROJECT_SEMANTICS_VERSION = 2;
+// 3: stage command ids, like note ids, are outside the content hash.
+export const PROJECT_SEMANTICS_VERSION = 3;
+type StoredVersion = 1 | 2 | typeof PROJECT_SEMANTICS_VERSION;
+type StoredProject<V extends StoredVersion = StoredVersion> = Omit<ChartProject, "semanticsVersion"> & { semanticsVersion: V };
 export const PROJECT_MEDIA_ROLES = ["bgm", "cover", "mv", "illustBackground"] as const;
 export type ProjectMediaRole = typeof PROJECT_MEDIA_ROLES[number];
 /** The editor mode a project was saved in: 基础, SP 音符 or ExGarupa. Opening it switches the editor to that mode. */
@@ -78,11 +81,13 @@ export async function projectHash(value: unknown): Promise<string> {
 }
 
 /** Identity is deliberately excluded; references are made portable by their content hashes. */
-export function projectContent(project: Omit<ChartProject, "contentHash"> | ChartProject): unknown {
+export function projectContent(project: Omit<StoredProject, "contentHash">): unknown {
   const ids = new Map(project.chart.notes.map((note, index) => [note.id, index]));
   return {
     semanticsVersion: project.semanticsVersion, metadata: project.metadata,
     chart: { ...project.chart,
+      stageCommands: project.semanticsVersion < 3 ? project.chart.stageCommands
+        : project.chart.stageCommands?.map(({ id: _id, ...command }) => command),
       notes: project.chart.notes.map(({ id: _id, ...note }) => note),
       slideChains: project.chart.slideChains.map(({ id: _id, noteIds, ...chain }) => ({ ...chain, noteIds: noteIds.map(id => ids.get(id)) })),
       bpmEvents: project.chart.bpmEvents.map(({ id: _id, ...event }) => event),
@@ -112,7 +117,7 @@ const PROJECT_MEDIA_ROLE_NAMES: Record<(typeof PROJECT_MEDIA_ROLES)[number], str
 export function validateProject(value: unknown): asserts value is ChartProject {
   validateProjectAt(value, PROJECT_SEMANTICS_VERSION);
 }
-function validateProjectAt(value: unknown, semanticsVersion: number): asserts value is ChartProject {
+function validateProjectAt<V extends StoredVersion>(value: unknown, semanticsVersion: V): asserts value is StoredProject<V> {
   requireValue(record(value) && value.format === PROJECT_FORMAT, "不是有效的 .gcp 工程文件。");
   requireValue(value.schemaVersion === PROJECT_VERSION && value.semanticsVersion === semanticsVersion, "不支持该版本的工程文件，请更新 GarupaEditor 后重试。");
   requireValue(identifier(value.projectId) && HASH.test(value.contentHash), "工程文件已损坏（标识或校验无效）。");
@@ -183,22 +188,23 @@ function validateProjectAt(value: unknown, semanticsVersion: number): asserts va
 export async function readChartProject(json: string): Promise<ChartProject> {
   const project: unknown = JSON.parse(json);
   const legacy = renameLegacyProjectMedia(project);
-  const legacyLanes = record(project) && project.semanticsVersion === 1;
-  validateProjectAt(project, legacyLanes ? 1 : PROJECT_SEMANTICS_VERSION);
+  const version: StoredVersion = record(project) && (project.semanticsVersion === 1 || project.semanticsVersion === 2)
+    ? project.semanticsVersion : PROJECT_SEMANTICS_VERSION;
+  validateProjectAt(project, version);
   const content = projectContent(project) as { media: Record<string, unknown> };
   if (legacy) {
     // The hash was taken over the old role name; verify it, then rehash.
     const { illustBackground, ...media } = content.media;
     requireValue(await projectHash({ ...content, media: { ...media, stageBackdrop: illustBackground } }) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
   } else requireValue(await projectHash(content) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
-  if (legacyLanes) {
-    // Verified as written; its wide notes' lanes then move to their centres.
-    project.semanticsVersion = PROJECT_SEMANTICS_VERSION;
-    project.chart = { ...project.chart,
+  // Only migrate after verifying the original projection, including the original version.
+  const current: ChartProject = { ...project, semanticsVersion: PROJECT_SEMANTICS_VERSION };
+  if (version === 1) {
+    current.chart = { ...project.chart,
       notes: centreLegacyWideNoteLanes(project.chart.notes, project.chart.settings.habahiro === true) };
   }
-  if (legacy || legacyLanes) project.contentHash = await projectHash(projectContent(project));
-  return project;
+  if (legacy || version !== PROJECT_SEMANTICS_VERSION) current.contentHash = await projectHash(projectContent(current));
+  return current;
 }
 
 /** Projects before the rename stored the custom background as stageBackdrop. */
