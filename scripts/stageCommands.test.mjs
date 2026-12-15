@@ -15,6 +15,7 @@ const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
+const { paintStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -90,6 +91,24 @@ test("the GCP hash excludes command identity but covers values, mode and same-be
     assert.notEqual((await capture([{ ...wave, ...change }, sway])).contentHash, original.contentHash);
   }
   assert.notEqual((await capture([sway, wave])).contentHash, original.contentHash);
+});
+
+test("editing one member and changing a light color preserve other slots and order", () => {
+  const other = { ...wave, id: "2", track: "chara2" };
+  const painted = paintStageCommands([wave, other, sway], [
+    { beat: 8, track: "chara2", action: "zun" }, { beat: 8, track: "psyllium", action: "color_red" },
+  ]);
+  const result = paintStageCommands(painted, [{ beat: 8, track: "psyllium", action: "color_blue" }]);
+  assert.deepEqual(result, [wave, { ...other, action: "zun" }, sway, { ...painted[3], action: "color_blue" }]);
+});
+
+test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () => {
+  const run = [wave, { ...wave, id: "next", beat: 10, action: "zun" }];
+  const shifted = transferStageCommands([...run, { ...sway, beat: 12 }], run, 2, false);
+  assert.deepEqual(shifted, [{ ...wave, beat: 10 }, { ...sway, beat: 12 }, { ...run[1], beat: 12 }]);
+  const copied = transferStageCommands(run, run, -8, true);
+  assert.deepEqual(copied.map(c => c.beat), [0, 2, 8, 10]);
+  assert.equal(new Set(copied.map(c => c.id)).size, 4);
 });
 
 test("invalid stage commands cannot be saved into a project", async () => {

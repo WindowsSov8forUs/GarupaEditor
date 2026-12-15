@@ -56,6 +56,7 @@ import { playbackAnchorFromBottom, useEditorGeometry } from "./hooks/useEditorGe
 import { useEditorIoAndShortcuts } from "./hooks/useEditorIoAndShortcuts";
 import { useEditorSessionCache } from "./hooks/useEditorSessionCache";
 import { buildConnectionSegments, buildSimultaneousSegments, useEditorRenderModel, type RenderConnectionSegment } from "./hooks/useEditorRenderModel";
+import { sameStageCommands, type StageScore } from "./stageCommandEdits";
 import { useStableEvents } from "./hooks/useStableEvents";
 import { EDITOR_EDGE_SOFTNESS } from "./editorEdgeMask";
 import { DEFAULT_SLIDE_FIT_SETTINGS, type SlideFitSettings } from "./slideFitShapes";
@@ -274,6 +275,7 @@ type ResolvedPlaybackSeSources = {
 };
 
 type EditorUndoSnapshot = {
+  stageCommands?: StageScore;
   notes: ChartNote[];
   slideChains: SlideChain[];
   bpmEvents: ChartBpmEvent[];
@@ -334,7 +336,7 @@ function sameRows(a: readonly object[], b: readonly object[]): boolean {
 }
 /** Whether two edit states hold the same chart content, whatever their array identities. */
 function sameUndoContent(a: EditorUndoSnapshot, b: EditorUndoSnapshot): boolean {
-  return sameRows(a.notes, b.notes) && sameRows(a.slideChains, b.slideChains) && sameRows(a.bpmEvents, b.bpmEvents)
+  return sameStageCommands(a.stageCommands, b.stageCommands) && sameRows(a.notes, b.notes) && sameRows(a.slideChains, b.slideChains) && sameRows(a.bpmEvents, b.bpmEvents)
     && (a.timingGroups === b.timingGroups || JSON.stringify(a.timingGroups) === JSON.stringify(b.timingGroups))
     && JSON.stringify(undoLaneChanges(a)) === JSON.stringify(undoLaneChanges(b));
 }
@@ -491,6 +493,7 @@ function ChartEditorController() {
   const timingGroupsRef = useRef(timingGroups);
   const svEventsRef = useRef(svEvents);
   const laneChangeBeats = useMemo(() => settings.laneChangeBeats ?? NO_LANE_CHANGES, [settings.laneChangeBeats]);
+  const stageCommandsRef = useRef(stageCommands);
   const laneChangeBeatsRef = useRef<number[]>(laneChangeBeats);
   const undoStackRef = useRef<EditorUndoSnapshot[]>([]);
   const redoStackRef = useRef<EditorUndoSnapshot[]>([]);
@@ -504,6 +507,7 @@ function ChartEditorController() {
     slideChains: snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })),
     bpmEvents: snapshot.bpmEvents.map((event) => ({ ...event })),
     timingGroups: ensureTimingGroups(snapshot.timingGroups),
+    stageCommands: snapshot.stageCommands,
     laneChangeBeats: [...undoLaneChanges(snapshot)],
   }), []);
 
@@ -513,6 +517,7 @@ function ChartEditorController() {
       slideChains: slideChainsRef.current,
       bpmEvents: bpmEventsRef.current,
       timingGroups: timingGroupsRef.current,
+      stageCommands: stageCommandsRef.current,
       laneChangeBeats: laneChangeBeatsRef.current,
     })
   ), [cloneUndoSnapshot]);
@@ -530,6 +535,7 @@ function ChartEditorController() {
       slideChains: slideChainsRef.current,
       bpmEvents: bpmEventsRef.current,
       timingGroups: timingGroupsRef.current,
+      stageCommands: stageCommandsRef.current,
       laneChangeBeats: laneChangeBeatsRef.current,
     };
   }, []);
@@ -540,6 +546,7 @@ function ChartEditorController() {
     bpmEventsRef.current = bpmEvents;
     timingGroupsRef.current = timingGroups;
     svEventsRef.current = svEvents;
+    stageCommandsRef.current = stageCommands;
     laneChangeBeatsRef.current = laneChangeBeats;
     // Every edit requested since the last commit is one step; edits that changed nothing record none.
     const sources = pendingUndoSourcesRef.current;
@@ -548,7 +555,7 @@ function ChartEditorController() {
     }
     // Derived updates (normalisations after an edit) may replace arrays without changing their content; such a
     // commit is not an edit, so the pending start state stays for the next real change.
-    if (sameUndoContent(sources, { notes, slideChains, bpmEvents, timingGroups, laneChangeBeats })) {
+    if (sameUndoContent(sources, { notes, slideChains, bpmEvents, timingGroups, laneChangeBeats, stageCommands })) {
       return;
     }
     pendingUndoSourcesRef.current = null;
@@ -565,7 +572,13 @@ function ChartEditorController() {
     }
     redoStackRef.current = [];
     setUndoVersion((previous) => previous + 1);
-  }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, svEvents, timingGroups]);
+  }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, stageCommands, svEvents, timingGroups]);
+
+  const editStageCommands = useCallback((commands: StageScore | undefined) => {
+    if (sameStageCommands(stageCommandsRef.current, commands)) return;
+    requestUndoCapture();
+    setStageCommands(commands);
+  }, [requestUndoCapture]);
 
   const resolveStateAction = useCallback(<T,>(
     action: SetStateAction<T>,
@@ -830,6 +843,7 @@ function ChartEditorController() {
     setSlideChainsState(snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })));
     setBpmEventsState(snapshot.bpmEvents.map((event) => ({ ...event })));
     setTimingGroupsState(ensureTimingGroups(snapshot.timingGroups));
+    setStageCommands(snapshot.stageCommands);
     restoreLaneChanges(undoLaneChanges(snapshot));
     setSelectedNoteIds([]);
     setUndoVersion((previous) => previous + 1);
@@ -867,6 +881,7 @@ function ChartEditorController() {
     setSlideChainsState(snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })));
     setBpmEventsState(snapshot.bpmEvents.map((event) => ({ ...event })));
     setTimingGroupsState(ensureTimingGroups(snapshot.timingGroups));
+    setStageCommands(snapshot.stageCommands);
     restoreLaneChanges(undoLaneChanges(snapshot));
     setSelectedNoteIds([]);
     setUndoVersion((previous) => previous + 1);
@@ -2439,7 +2454,7 @@ function ChartEditorController() {
     const kept = isFirstRestoreRef.current ? takeUndoHistory<EditorUndoSnapshot>(next.projectId, (present) =>
       sameUndoContent(present, { notes: next.chart.notes, slideChains: next.chart.slideChains,
         bpmEvents: next.chart.bpmEvents, timingGroups: ensureTimingGroups(next.chart.timingGroups),
-        laneChangeBeats: next.chart.settings.laneChangeBeats ?? [] })) : null;
+        stageCommands: next.chart.stageCommands, laneChangeBeats: next.chart.settings.laneChangeBeats ?? [] })) : null;
     isFirstRestoreRef.current = false;
     undoStackRef.current = kept?.undo ?? []; redoStackRef.current = kept?.redo ?? [];
     pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
@@ -2513,6 +2528,10 @@ function ChartEditorController() {
   } = useEditorIoAndShortcuts({
     project,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
+      // Imported chart setters run together. Never record a step pointing into the previous song.
+      discardUndoHistory();
+      isUndoRestoringRef.current = true;
+      queueMicrotask(() => { isUndoRestoringRef.current = false; });
       setStageCommands(commands);
       if (preserveForPlay) skipProjectWidthAdjustmentRef.current = true;
       else restartTimelineAtStart();
@@ -6130,6 +6149,7 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
+        stageCommands, editStageCommands,
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
