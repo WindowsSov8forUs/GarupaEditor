@@ -4,6 +4,7 @@ import { quantizeBeat, type ChartNote } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, isStageAction, stageSlot } from "../../simulator/engine/data/stageCommand";
+import { toggleTrack } from "./StageBatchDialog";
 import { stageLabels, swatch } from "./StagePalette";
 import "./StageBoard.css";
 
@@ -59,12 +60,14 @@ export function sectionRanges(score: StageScore, endBeat: number) {
 export function StageHeader({ editor, top }: { editor: StageEditor; top: number }) {
   const { expanded } = editor;
   return <div className="stage-columns stage-header" data-expanded={expanded} style={{ top }}>
-    <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.setExpanded(!expanded)}
+    <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.toggleExpanded()}
       style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▴" : "▾"}</button>
     <span style={{ gridColumn: "span 2" }}>荧光棒</span>
     <span style={{ gridRow: "span 2" }}>乐段<br />（仅标记）</span>
-    {expanded ? characterTracks.map((track, i) => <span key={track}>{i + 1}</span>) : <span>全员</span>}
+    {expanded ? characterTracks.map((track, i) => <button type="button" data-input-only key={track} aria-pressed={editor.targets.includes(track)}
+      onClick={() => editor.setTargets(toggleTrack(editor.targets, track))}>{i + 1}</button>) : <span>全员</span>}
     <span>颜色</span><span>动作</span>
+    {editor.pasting && <div className="stage-paste">点击目标拍粘贴，再按一次「粘贴」取消</div>}
   </div>;
 }
 
@@ -86,13 +89,15 @@ function StageGrid({ axis, score, top, bottom }: { axis: StageAxis; score: Stage
   </div>;
 }
 
-type Press = { pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
+type Box = { left: number; top: number; width: number; height: number };
+type Press = { origin: number; box: boolean; pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
 
 export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis: StageAxis; height: number }) {
   const { score, expanded, selected, tool } = editor;
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, bottom: 0 });
   const [preview, setPreview] = useState<{ delta: number; group: StageScore }>();
+  const [box, setBox] = useState<Box>();
   const press = useRef<Press | null>(null);
   const names = columns(expanded);
   const blocks = useMemo(() => projectBlocks(score ?? [], expanded), [score, expanded]);
@@ -108,7 +113,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     observer.observe(viewport);
     viewport.addEventListener("scroll", update);
     const stopScroll = (event: TouchEvent) => {
-      if (event.touches.length === 1 && press.current?.moving.length) {
+      if (event.touches.length === 1 && (press.current?.moving.length || press.current?.box)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -120,6 +125,12 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
       root.removeEventListener("touchmove", stopScroll);
     };
   }, []);
+  useLayoutEffect(() => {
+    press.current = null;
+    setPreview(undefined);
+    setBox(undefined);
+    editor.pointer.current = null;
+  }, [score, editor.pointer, tool, editor.marquee, editor.pasting]);
 
   if (!score) return <div ref={board} className="stage-surface" style={{ height }} />;
   const beatAt = (y: number) => quantizeBeat(axis.yToBeat(y - board.current!.getBoundingClientRect().top), axis.beatDivision);
@@ -129,28 +140,54 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     const cell = (event.target as Element).closest<HTMLElement>("[data-column]");
     if (!cell) return;
     const block = blocks[Number(cell.dataset.block)];
-    const moving = !tool && block ? block.items.some(n => selected.has(n.id)) ? editor.selection : block.items : [];
+    const moving = !tool && !editor.marquee && !editor.pasting && block ? block.items.some(n => selected.has(n.id)) ? editor.selection : block.items : [];
     event.currentTarget.setPointerCapture(event.pointerId);
-    press.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY,
+    press.current = { origin: board.current!.getBoundingClientRect().top, box: editor.marquee, pointer: event.pointerId, x: event.clientX, y: event.clientY,
       beat: beatAt(event.clientY), column: Number(cell.dataset.column), block, moving };
   };
-  const cancel = () => { press.current = null; setPreview(undefined); };
+  const cancel = () => { press.current = null; setPreview(undefined); setBox(undefined); };
+  const rectangle = (p: Press, event: PointerEvent) => {
+    const rect = board.current!.getBoundingClientRect();
+    const ax = p.x - rect.left, bx = event.clientX - rect.left;
+    const ay = p.y - p.origin, by = event.clientY - rect.top;
+    return { left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+  };
   const moved = (p: Press, e: PointerEvent) => Math.hypot(e.clientY - p.y, e.clientX - p.x) > 5;
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const p = press.current;
-    if (!p || p.pointer !== event.pointerId || !p.moving.length || !moved(p, event)) return;
-    setPreview({ group: p.moving, delta: beatAt(event.clientY) - p.beat });
+    const beat = beatAt(event.clientY);
+    editor.pointer.current = beat;
+    if (!p || p.pointer !== event.pointerId || !moved(p, event)) return;
+    if (p.box) setBox(rectangle(p, event));
+    else if (p.moving.length) {
+      const delta = beat - p.beat;
+      setPreview(p.moving[0]!.beat + delta < -1e-6 ? undefined : { group: p.moving, delta });
+    }
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {
     const p = press.current;
     if (!p || p.pointer !== event.pointerId) return;
     cancel();
+    const additive = event.ctrlKey || event.metaKey || editor.multi;
     if (moved(p, event)) {
-      if (p.moving.length) editor.edit(transferStageCommands(score, p.moving, beatAt(event.clientY) - p.beat, false));
+      if (p.box) {
+        const area = rectangle(p, event);
+        const lanes = board.current!.querySelectorAll<HTMLElement>("[data-slot]");
+        const left = board.current!.getBoundingClientRect().left;
+        const hits = Array.from(lanes, lane => {
+          const bounds = lane.getBoundingClientRect();
+          return bounds.right - left >= area.left && bounds.left - left <= area.left + area.width;
+        });
+        editor.choose(blocks.flatMap(block => {
+          const y = axis.beatToY(block.beat);
+          return hits[block.column] && y >= area.top && y <= area.top + area.height ? block.items : [];
+        }), additive);
+      } else if (p.moving.length) editor.edit(transferStageCommands(score, p.moving, beatAt(event.clientY) - p.beat, false));
       return;
     }
-    if (!tool || p.block?.mixed) {
-      editor.select(new Set(p.block?.items.map(n => n.id)));
+    if (editor.pasting) { editor.paste(p.block?.beat ?? p.beat); return; }
+    if (!tool || p.block?.mixed || event.ctrlKey || event.metaKey) {
+      editor.choose(p.block?.items ?? [], additive);
       return;
     }
     const slot = names[p.column]!;
@@ -166,7 +203,8 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
   };
 
   return <div className="stage-surface" ref={board} style={{ height }} onPointerDown={down} onPointerMove={move}
-    onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+    onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+    {box && <div className="stage-box" style={box} />}
     <StageGrid axis={axis} score={score} {...view} />
     <div className="stage-columns stage-lanes" data-expanded={expanded}>
       {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} />)}
@@ -185,10 +223,10 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
           {mixed && <span>{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
         </button>;
       })}
-      {preview?.group.map(note => {
-        const slot = stageSlot(note), column = names.indexOf(slot);
-        return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (Math.max(0, column) + 1) + " / span 1",
-          top: axis.beatToY(note.beat + preview.delta) }}>{stageLabels[note.action]}</div>;
+      {preview && projectBlocks(preview.group, expanded).map(block => {
+        const note = block.items[0]!;
+        return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (block.column + 1) + " / span 1",
+          top: axis.beatToY(block.beat + preview.delta) }}>{block.mixed ? "动作不同" : stageLabels[note.action]}</div>;
       })}
     </div>
   </div>;

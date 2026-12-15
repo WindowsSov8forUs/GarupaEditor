@@ -44,3 +44,13 @@
   .stage-chip { font-size:11px; }
   .stage-grid b { right:calc(100% + 14px); padding:0 2px; }
 }
+
+.stage-header button[aria-pressed] { background:transparent; }
+.stage-header button[aria-pressed=true] { background:#df275f; }
+.stage-box { position:absolute; border:1px solid #fff; background:#52c6ff55; z-index:4; pointer-events:none; }
+.stage-paste { grid-column:1/-1; background:#ffe285; color:#493412; }
+.stage-batch { display:flex; flex-direction:column; gap:15px; font-size:22px; color:#515159; }
+.stage-batch strong { color:#d02458; }
+.stage-targets,.stage-range { display:flex; justify-content:space-around; gap:16px; }
+.stage-range > div { flex:1; min-width:0; }
+.stage-empty small { font-size:18px; }

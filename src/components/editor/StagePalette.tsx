@@ -1,5 +1,5 @@
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { characterMotions, musicSections, type StageAction } from "../../simulator/engine/data/stageCommand";
+import { characterMotions, musicSections, type CharacterAction, type StageAction } from "../../simulator/engine/data/stageCommand";
 import profile from "../../data/simulator/stagePsyllium.json";
 import { OriginalSquareRadioButton, ORIGINAL_SQUARE_RADIO_BOUNDS as bounds } from "../OriginalSquareRadioButton";
 
@@ -17,8 +17,9 @@ export function swatch(action: Action): string {
   return colors.length > 1 ? "linear-gradient(125deg," + colors.join(",") + ")" : colors[0]!;
 }
 
+export const characterActions = Object.keys(characterMotions) as CharacterAction[];
 const groups: { title: string; actions: readonly Action[]; colors?: boolean }[] = [
-  { title: "角色动作", actions: Object.keys(characterMotions) as Action[] },
+  { title: "角色动作", actions: characterActions },
   { title: "荧光棒动作", actions: psyActions(profile.commandMotions) },
   { title: "荧光棒颜色", actions: psyActions(profile.commandColors), colors: true },
   { title: "乐段（仅标记）", actions: musicSections },

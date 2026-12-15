@@ -4,6 +4,7 @@ import type { SlideFitSettings } from "../../app/slideFitShapes";
 import profile from "../../data/originalSongDetailProfile.json";
 import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
 import { flushSync } from "react-dom";
+import { StageBatchDialog } from "./StageBatchDialog";
 import { StageBoard, StageHeader } from "./StageBoard";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { OriginalFormButton } from "../OriginalFormParts";
@@ -242,8 +243,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const curveCancel = useStableEvent(() => vm.cancelCurveTool());
 
   const stage: StageEditor = vm.stageEditor;
-  const sidebarCopy = useStableEvent(() => { if (!stage.active) vm.copyCurrentSelectionByShortcut(); });
-  const sidebarPaste = useStableEvent(() => { if (!stage.active) vm.applyPasteToolFromPalette(); });
+  const sidebarCopy = useStableEvent(() => { if (stage.active) stage.copy(); else vm.copyCurrentSelectionByShortcut(); });
+  const sidebarPaste = useStableEvent(() => { if (stage.active) stage.paste(null); else vm.applyPasteToolFromPalette(); });
   // Beat 0 limit in window pixels: the page is centred in the window, so the edge sits JUDGE_LIMIT_DESIGN_Y * scale below the centre.
   const judgeBottomY = uiViewport.height / 2 + JUDGE_LIMIT_DESIGN_Y * uiViewport.scale;
   const judgeInsetBottom = uiViewport.height - judgeBottomY;
@@ -439,6 +440,19 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     </>} />,
   [vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
+  const [batchStart, setBatchStart] = useState<number | null>(null);
+  const openBatch = () => {
+    const currentBeat = vm.stageAxis.yToBeat(vm.minimapAxis.timeToY(vm.getPlaybackClockSec()));
+    setBatchStart(currentBeat);
+  };
+  const stageTools = stage.active && <div className="editor-left-actions" style={{ justifyContent: "space-between" }}>
+    <SidebarActionButton label="批量生成" ariaLabel="批量生成" width={editorLeftGridSpan(2)}
+      labelInset={4} onClick={openBatch} />
+    <SidebarActionButton label="框选" ariaLabel="框选" width={editorLeftGridSpan(1)}
+      labelInset={0} on={stage.marquee} onClick={stage.toggleMarquee} />
+    <SidebarActionButton label={stage.multi ? "多选 开" : "多选 关"} ariaLabel="多选" width={editorLeftGridSpan(2)}
+      on={stage.multi} onClick={() => stage.setMulti(!stage.multi)} />
+  </div>;
   const [resetStage, setResetStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
@@ -1681,6 +1695,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           onDelete={() => { if (svEditTarget) deleteTimelineEvent({ kind: "sv", key: svEditTarget.id }); }} />
         <SidebarPanel stage={vm.stageEditor} onViewChange={active => {
           if (active === vm.stageEditor.active) return;
+          if (vm.isSlideBuilding) vm.cancelSlideBuild();
           vm.clearSelection();
           vm.setIsToolArmed(false);
           vm.stageEditor.setActive(active);
@@ -1690,7 +1705,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           applyToolFromPalette={applyToolFromPalette} bpm={vm.activeBpmValue} onApplyBpm={vm.updateActiveBpm}
           onArmBpmTool={vm.applyBpmToolFromPalette} onArmLongTool={vm.applyLongToolFromPalette} onArmMiddleTool={vm.applyMiddleToolFromPalette} onDisarmTool={() => vm.setIsToolArmed(false)} getSpriteLayers={getPaletteSpriteLayers}
           getSpriteAspectRatio={getPaletteSpriteAspectRatio} renderSpriteStack={renderPaletteSpriteStack}
-          historyTools={historyTools} mirrorTools={stage.active ? null : mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
+          historyTools={historyTools} mirrorTools={stage.active ? stageTools : mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
           curve={sidebarCurve}
           sv={vm.isExGarupaEnabled ? { value: vm.toolSvValue, timingGroup: vm.toolSvTimingGroup, timingGroups: vm.timingGroupIds,
             onArm: vm.applySvToolFromPalette, onApply: vm.applySvToolSetting, onAddTimingGroup: vm.addTimingGroup } : undefined}
@@ -1703,6 +1718,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
+              <OriginalFormButton onClick={openBatch}>按两拍生成摆动</OriginalFormButton>
+              <small>{vm.stageAxis.notes.length ? "从首个音符所在小节开始" : "从当前小节开始"}，近似自动摆动</small>
               <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
             </div></div>)}
           {isSkinReady && !stage.active && <div className="editor-track-viewport" aria-hidden="true"
@@ -2159,6 +2176,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
+      {batchStart !== null && <StageBatchDialog editor={stage} axis={vm.stageAxis} currentBeat={batchStart} close={() => setBatchStart(null)} />}
       <input hidden type="file" accept=".json" ref={vm.stageFileInput} onChange={vm.importStageFile} />
       <OriginalChoiceDialog open={resetStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
         onClose={() => setResetStage(false)} choices={[

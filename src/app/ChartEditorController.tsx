@@ -1234,6 +1234,17 @@ function ChartEditorController() {
     playbackLineModeRef.current = playbackLineMode;
   }, [playbackLineMode]);
   const noteById = useMemo(() => new Map(notes.map((note) => [note.id, note] as const)), [notes]);
+  const stageReference = useMemo(() => {
+    if (!stageEditor.active) return notes;
+    // Imported Longs are chains of two nodes. Show their duration even without a legacy endBeat.
+    const tails = new Map<string, number>();
+    for (const chain of slideChains) {
+      if (!chain.long) continue;
+      const end = noteById.get(chain.noteIds[chain.noteIds.length - 1]!)?.beat;
+      if (end !== undefined) tails.set(chain.noteIds[0]!, end);
+    }
+    return notes.map(n => tails.has(n.id) ? { ...n, endBeat: tails.get(n.id) } : n);
+  }, [stageEditor.active, notes, noteById, slideChains]);
   // While an edge of the selection frame is dragged, the notes are drawn as the drag would leave them. The
   // preview is render-only: the chart, its undo history and every interaction keep the committed notes.
   const [selectionWidthPreview, setSelectionWidthPreview] = useState<{
@@ -4554,9 +4565,9 @@ function ChartEditorController() {
   // The SV view and the timing group view are for ExGarupa: leaving it closes them (the latter back to 全部).
   useEffect(() => {
     if (isExGarupaEnabled) return;
-    if (isSvPreviewEnabled) setIsSvPreviewEnabled(false);
+    if (svPreference) setIsSvPreviewEnabled(false);
     if (isTimingGroupModeEnabled) setIsTimingGroupModeEnabled(false);
-  }, [isExGarupaEnabled, isSvPreviewEnabled, isTimingGroupModeEnabled]);
+  }, [isExGarupaEnabled, svPreference, isTimingGroupModeEnabled]);
   /** 时间组视图: null for 全部, else the group whose notes alone are editable. */
   const timingGroupView = isTimingGroupModeActive ? selectedTimingGroupId : null;
   // A timing group view puts new SV events into its group: switching to a group (not 全部) switches the SV tool's
@@ -6156,7 +6167,7 @@ function ChartEditorController() {
   const layoutVm = useStableEvents({
         stageCommands, editStageCommands, stageEditor,
         stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
-          totalBeats, totalSteps, verticalZoom, notes, maxNoteBeat },
+          totalBeats, totalSteps, verticalZoom, notes: stageReference, maxNoteBeat },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
