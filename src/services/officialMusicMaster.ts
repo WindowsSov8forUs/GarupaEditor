@@ -155,14 +155,9 @@ export function validateOfficialMasterRelations(master: OfficialMaster): void {
     if (!ids.has(Number(id)) || !Array.isArray(rows.entries) || rows.entries.some(video => master.masterMusicVideo3dMap.entries[String(video)]?.musicId !== Number(id))) fail();
 }
 
-/** Startup caller owns persistence. Never publish a partially decoded update. */
-/**
- * Returns the server's master, or the cached one when this server's check is skipped because the client
- * version is obsolete for it. Each server is decided on its own.
- */
-/** `background`: these requests are background transfers (progress only, never the download screen). */
+/** The catalog owns per-server fallback. Background transfers report progress without a download screen. */
 export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, server: OfficialServer = "jp",
-  options: { background?: boolean } = {}): Promise<OfficialMasterSnapshot | undefined> {
+  options: { background?: boolean } = {}): Promise<OfficialMasterSnapshot> {
   // The version a stored master was last fetched with, when the store has moved past the bundled one since.
   let clientVersion = previous?.clientVersion && versionPattern.test(previous.clientVersion)
     && laterVersion(previous.clientVersion, clientVersions[server]) ? previous.clientVersion : clientVersions[server];
@@ -198,7 +193,7 @@ export async function refreshOfficialMaster(previous?: OfficialMasterSnapshot, s
   if (version.clientStatus === "obsolete") {
     appLog("warn", "official.client-version-obsolete", { server, clientVersion, serverClientVersion: version.clientVersion,
       appStatus: version.appStatus, clientStatus: version.clientStatus });
-    return previous;
+    throw new UserFacingError("官方服务器版本暂不兼容，请稍后重试。");
   }
   // CN exposes the public master even when the game advertises maintenance.
   // This accepts master reads only, and does not treat maintenance as playable.

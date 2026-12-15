@@ -435,12 +435,19 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
     }
   }, [officialLibrary, persisted]);
   useEffect(() => { sessionFilters.official = officialFilter; }, [officialFilter]);
-  useEffect(() => {
+  const pageVisible = useContext(OriginalPageVisible);
+  // Each source has a separate page key. Prepare once offscreen, then retry only on
+  // returning to the retained page (for instance, back from live preparation).
+  const entered = useRef(false);
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
     if (source !== "official") return;
-    if (officialLibraryState === "idle" || officialLibraryState === "cached") {
+    if (!entered.current || (pageVisible && wasShown.current)) {
+      entered.current = true;
       void ensureOfficialMusicLibrary(resourceManager);
     }
-  }, [source, officialLibraryState, resourceManager]);
+    if (pageVisible) wasShown.current = true;
+  }, [source, pageVisible, resourceManager]);
   // OnExiting saveSortFilterData and OnExit SaveSelectedDifficulty / selector state; next and back
   // also leave through here after saving the carousel selection.
   const persist = useRef(() => {}); persist.current = () => onPersist(officialCache(officialFilter));
@@ -448,20 +455,23 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   const lastOfficialWarning = useRef("");
   useEffect(() => {
     // Wait for a refresh in flight: its result replaces the library, and the page reports once on the outcome.
-    if (source !== "official" || officialLibraryState === "loading" || officialLibraryRevalidating) return;
+    if (!pageVisible) { lastOfficialWarning.current = ""; return; }
+    // The entry layout effect may already have started the next check since this render.
+    if (source !== "official" || officialLibraryState === "loading" || isOfficialMusicLibraryRevalidating()) return;
     const catalogFailures = officialLibrary.metadata?.sourceMedia?.failures?.length ?? 0;
-    // Covers and previews the asset site does not list are only logged (official.media-not-listed), not reported.
-    const updateFailed = !!(officialLibrary.error && officialLibrary.songs.length > 0);
-    const message = updateFailed && catalogFailures
-      ? "官方曲库未能完整更新，当前使用已有数据。"
-      : updateFailed
-        ? "官方曲库更新失败，当前使用已有数据。"
-        : catalogFailures
-          ? `官方曲库有 ${catalogFailures} 项未更新，当前使用已有数据。`
-          : "";
+    const failed = officialLibrary.failedServers ?? [];
+    const cached = failed.filter(server => officialLibrary.metadata?.masters?.[server]);
+    const missing = failed.filter(server => !officialLibrary.metadata?.masters?.[server]);
+    const labels = (servers: typeof failed) => servers.map(server => officialServerLabels[server]).join("、");
+    const message = [
+      cached.length ? `${labels(cached)}更新失败，已使用对应服务器的缓存。` : "",
+      missing.length ? `${labels(missing)}更新失败，已加载其他服务器的数据。` : "",
+      !failed.length && officialLibrary.error && officialLibrary.songs.length ? "官方曲库更新失败，当前使用已有数据。" : "",
+      catalogFailures ? `官方曲库有 ${catalogFailures} 项资源目录未更新。` : "",
+    ].join("");
     if (message && message !== lastOfficialWarning.current) warning.current(message);
     lastOfficialWarning.current = message;
-  }, [source, officialLibrary, officialLibraryState, officialLibraryRevalidating]);
+  }, [source, pageVisible, officialLibrary, officialLibraryState, officialLibraryRevalidating]);
   const officialEntries = useMemo(() => selectOfficialMusic(officialLibrary, officialFilter), [officialLibrary, officialFilter]);
   // undefined until the carousel decides a song; null when the decided song has no preview.
   const [preview, setPreview] = useState<MusicPreviewRequest | null | undefined>(undefined);
@@ -494,7 +504,6 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   const ayachanSession = useMemo(() => new AyachanMusicSearch(setAyachanSearch), []);
   const officialLoading = source === "official" && (officialLibraryState === "loading" || (officialLibraryState === "idle" && officialLibrary.songs.length === 0));
   const search = source === "official" ? { entries: officialEntries, loading: officialLoading, error: officialLibrary.songs.length ? "" : officialLibrary.error, unreachable: officialLibrary.unreachable } : source === "bestdori" ? bestdoriSearch : ayachanSearch;
-  const pageVisible = useContext(OriginalPageVisible);
   // A list that fails to load (offline) still opens the page: the failure dialog below offers a retry, and the
   // source button stays usable to switch to another source.
   usePreparationPending(search.loading || (search.entries.length > 0 && !jacketEntry));
@@ -594,7 +603,7 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
         { label: "关闭", action: () => setSearchError("") },
         { label: "重试", tone: "pink", action: () => {
           setSearchError("");
-          if (source === "official") void ensureOfficialMusicLibrary(resourceManager, { force: true });
+          if (source === "official") void ensureOfficialMusicLibrary(resourceManager);
           else nextPage();
         } },
       ]} />
