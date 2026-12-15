@@ -15,6 +15,42 @@ const { projectDraft } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
+const host = await load("simulator/host/createSimulatorEngine");
+const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
+const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
+const { createSimulatorModeIdentity } = await load("simulator/engine/data/inGameCalculatedData");
+const { requireRenderFloat32 } = await load("simulator/backends/renderingValidation");
+const { getOrdinaryNoteArrivalSeconds } = await load("simulator/engine/rendering/ordinaryNoteGeometry");
+const { RecordingSimulatorAudioBackend } = await load("simulator/backends/recordingAudioBackend");
+
+function ok(result) {
+  assert.equal(result.status, "ok", result.boundary);
+  return result.value;
+}
+
+function rehearsal(commandNotes, scene) {
+  const specificSpeed = requireRenderFloat32(10);
+  const originalLiveSettings = ok(createOriginalLiveSettings({
+    highFrequencyMode: false, judgementAdjustValue: 0, judgementAdjustValueB: 0, mvDarkness: 0,
+    longNoteLineBrightness: 80, lightModeBrightness: 80, suddenRate: 0, suddenLane: false,
+    hideFastSlow: false, lightGraphicsMode: false, hideCombo: false, displayComboPosition: 4,
+    syncLine: true, noteColor: false, visibleTapLaneEffect: true, allPerfectStatusDisplayMode: false,
+  }));
+  const engine = ok(host.createSimulatorEngine({
+    chart: ok(constructChartFromGarupaChartJson([
+      { type: "BPM", beat: 0, value: 120 }, { type: "Single", beat: 100, lane: 3, width: 1 },
+    ], ok(getOrdinaryNoteArrivalSeconds(specificSpeed)).value)),
+    runtime: { mode: createSimulatorModeIdentity("rehearsal", "auto"), specificSpeed, originalLiveSettings },
+    startupDirection: { scene, commandNotes, liveStartVoiceCue: null, purpose: "initial" },
+  }, { audio: new RecordingSimulatorAudioBackend(), frameRate: { requestTargetFrameRate() {} }, snapshot: () => [] }));
+  ok(engine.initialize());
+  for (let frame = 0; frame < 600; frame++) {
+    ok(engine.step(1 / 60));
+    if (ok(engine.getPlaybackState()).playable) return engine;
+  }
+  assert.fail("rehearsal did not start");
+}
+
 const manager = {}; // No media in these archives.
 const capture = stageCommands => captureChartProject(manager, {
   projectId: "stage", metadata: DEFAULT_METADATA, mediaRefs: {}, audioFileName: "", audioDurationSec: 0,
@@ -96,4 +132,56 @@ test("one import aggregates dropped references and ignores tempo channels and un
   for (const invalid of ["", "<html>missing</html>", "#WAV01 chara_zun.wav"]) {
     assert.throws(() => parse(invalid));
   }
+});
+
+// Controlled 120 BPM chart. Observe the scene at the real manager's frame boundary.
+test("rehearsal seeks preserve the next command group and drain one group per playable frame", t => {
+  const sent = [];
+  const scene = {
+    publish() {}, advanceStageEffects() {}, advanceStageCharacters() {}, resetStageCharacters() {},
+    reflectStageJudgements() {}, dispose() {},
+    reflectStageCharacterCommand(slot, action) { sent.push([slot, action]); },
+    reflectStageCommand(command) { if (command !== null) sent.push(command); },
+  };
+  const engine = rehearsal([
+    [2, "chara3", "zun"], [2, "chara5", "wave"],
+    [6, "chara4", "wave"], [20, "chara1", "zun"], [35, "chara3", "wave"],
+    [38, "chara2", "zun"], [40, "chara1", "wave"], [40, "chara5", "zun"],
+    [44, "chara4", "zun"], [46.1, "chara5", "wave"], [48, "chara2", "wave"],
+  ].map(([beat, track, action]) => ({ absolutePosition: beat * 48, track, action })), scene);
+  t.after(() => ok(engine.dispose()));
+  const step = () => ok(engine.step(1 / 60));
+  function advance(frames) {
+    for (let i = 0; i < frames; i++) step();
+  }
+  function seek(seconds, groups) {
+    for (let i = 0; i < seconds * 60; i++) ok(host.stepForMoveTime(engine, 1 / 60));
+    ok(host.enterMoveTimeWait(engine));
+    advance(30);
+    assert.deepEqual(sent, []);
+    ok(host.resumeFromMoveTime(engine));
+    // The countdown event and PlayingNone transition precede the next playable update.
+    advance(2);
+    assert.deepEqual(sent, []);
+    for (const group of groups) {
+      step();
+      assert.deepEqual(sent.splice(0), group);
+    }
+    step();
+    assert.deepEqual(sent, []);
+  }
+
+  advance(119); // The opening already advanced the first playable frame.
+  const atTwoSeconds = host.captureMoveTimeSnapshot(engine);
+  assert.deepEqual(sent.splice(0), [[2, "zun"], [4, "wave"]]);
+  advance(16 * 60);
+  const beforeForward = [[[3, "wave"]], [[0, "zun"]], [[2, "wave"]]];
+  assert.deepEqual(sent.splice(0), beforeForward.flat());
+
+  // 18 -> 23. The two members at beat 40 must share a frame.
+  // Beat 46.1 falls due while draining the backlog. It gets its own fourth frame.
+  seek(5, [[[1, "zun"]], [[0, "wave"], [4, "zun"]], [[3, "zun"]], [[4, "wave"]]]);
+  // 23 -> 18. Restore the 2 s snapshot and replay the 16 s return window.
+  ok(host.returnToMoveTimeSnapshot(engine, atTwoSeconds));
+  seek(16, beforeForward);
 });

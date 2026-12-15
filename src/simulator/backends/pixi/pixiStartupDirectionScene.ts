@@ -271,8 +271,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
       this.information.addChild(full);
     }
     this.foregroundRoot.addChild(this.information);
-    // LightBackgroundModule.LoadResources -> removeStageEffects: the psyllium,
-    // the bottom light and the speakers are destroyed.
+    // Practice and the light background both remove the psyllium, bottom light and speakers.
     const standardStageEffects = includeStandardStage && includeStageEffects && lightMode === null;
     this.stageLights = standardStageEffects ? new PixiStageLights(common.stageLight) : null;
     if (this.stageLights !== null) this.backgroundRoot.addChild(this.stageLights.root);

@@ -209,10 +209,11 @@ export class InGameManager {
     this.currentGameStateValue = finished ? GameState.GameClearAnimEnd : GameState.GameClearAnimStart;
   }
 
-  /** Normal-update clips run for the lifetime of the stage. Only the beat clock follows gameplay. */
+  /** MoveTime advances the beat clock with the score. The countdown and manual pause do not. */
   advanceStageCharacters(deltaTimeSeconds: number): void {
     this.startupDirection?.advanceStageCharacters(
-      deltaTimeSeconds, this.musicScoreController.currentBpm, this.currentGameStateValue === GameState.PlayingSound,
+      deltaTimeSeconds, this.musicScoreController.currentBpm,
+      this.currentGameStateValue === GameState.PlayingSound || this.isMoveTime,
     );
   }
 
@@ -269,15 +270,15 @@ export class InGameManager {
     return ok(undefined);
   }
 
-  captureMoveTimeSnapshot(): Readonly<{ noteGroupIndex: number; music: ReturnType<InGameMusicScoreController["captureMoveTimeSnapshot"]> }> {
+  captureMoveTimeSnapshot() {
     return Object.freeze({
       noteGroupIndex: this.noteManager.noteGroupIndex,
+      stageCommandIndex: this.startupDirection?.stageCommandIndex ?? 0,
       music: this.musicScoreController.captureMoveTimeSnapshot(),
     });
   }
 
-  /** returnTime restores the snapshot through both note managers before the replay. CommandNoteManager
-   * only restores its index; Rehearsal never dispatches stage command groups here. */
+  /** Restore both cursors before replay. Only the playable notes advance during MoveTime. */
   returnToMoveTimeSnapshot(
     snapshot: ReturnType<InGameManager["captureMoveTimeSnapshot"]>,
   ): SimulatorResult<void> {
@@ -292,6 +293,7 @@ export class InGameManager {
     }
     const returned = this.noteManager.returnTime(snapshot.noteGroupIndex, snapshot.music);
     if (returned.status !== "ok") return this.latchFault(returned);
+    this.startupDirection?.restoreStageCommandIndex(snapshot.stageCommandIndex);
     this.garupaProduct?.resetForReturnTime();
     this.scoreLifeStateManager?.resetForReturnTime();
     return ok(undefined);
@@ -413,7 +415,7 @@ export class InGameManager {
       if (committed.status !== "ok") return this.latchFault(committed);
     }
     const stageTiming = this.musicScoreController.stageTiming;
-    this.startupDirection?.reflectStageCommands(stageTiming.position, stageTiming.bpm);
+    if (!this.isMoveTime) this.startupDirection?.reflectStageCommands(stageTiming.position, stageTiming.bpm);
     this.startupDirection?.reflectStageMusicProgress(stageTiming.beatProgress, stageTiming.bpm);
     const productUpdate = this.garupaProduct?.update(deltaTimeSeconds) ?? ok(undefined);
     if (productUpdate.status !== "ok") return this.latchFault(productUpdate);
