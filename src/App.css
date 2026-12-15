@@ -16,6 +16,7 @@
   --grid: rgb(26, 51, 59);
   --grid-beat: rgb(0, 166, 166);
   --grid-measure: rgb(0, 166, 166);
+  --selection-border: rgb(255, 220, 0);
   --btn-frame-top: #f7f8fa;
   --btn-frame-bottom: #f7f8fa;
   --btn-frame-border: #b7bcc4;
@@ -2024,7 +2025,7 @@ button.apply-icon-button:not(.original-button):not(.note-token):not(.bpm-label-b
 .selection-frame {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid rgb(255, 220, 0);
+  border: 2px solid var(--selection-border);
   pointer-events: none;
 }
 

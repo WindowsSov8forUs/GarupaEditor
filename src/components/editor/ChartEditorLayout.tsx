@@ -1714,7 +1714,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {stage.active && (stage.score ? <StageHeader editor={stage} top={editorRegionBleed.top} /> :
+          {stage.active && (stage.showBoard ? <StageHeader editor={stage} top={editorRegionBleed.top} /> :
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>

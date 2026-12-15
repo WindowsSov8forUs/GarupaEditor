@@ -37,12 +37,13 @@ export function StagePalette({ editor }: { editor: StageEditor }) {
       gap: colors ? 0 : gap, paddingBottom: colors ? 0 : gap }}>
       {actions.map(action => {
         const label = stageLabels[action], selected = editor.tool === action;
-        return colors ? <button key={action} type="button" data-input-only role="radio" aria-checked={selected} title={label} aria-label={label}
-          className="stage-swatch" style={{ height: size }} disabled={!editor.score} onClick={() => editor.arm(action)}>
-          <span style={{ background: swatch(action) }} />
-        </button> : <div className="editor-note-button-slot" key={action}>
-          <div className="original-prefab-origin" style={{ left: -bounds.x, top: -bounds.y }}>
-            <OriginalSquareRadioButton label={label} selected={selected} disabled={!editor.score} onClick={() => editor.arm(action)} />
+        return <div className="editor-note-button-slot" key={action} title={label}
+          style={colors ? { width: size, height: size } : undefined}>
+          <div className="original-prefab-origin" style={colors
+            ? { left: size / 2, top: size / 2, transform: `scale(${size / bounds.width})` }
+            : { left: -bounds.x, top: -bounds.y }}>
+            <OriginalSquareRadioButton label={label} selected={selected} onClick={() => editor.arm(action)}
+              content={colors ? <span className="stage-swatch" style={{ background: swatch(action) }} /> : undefined} />
           </div>
         </div>;
       })}

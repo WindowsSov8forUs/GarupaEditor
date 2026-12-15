@@ -1,4 +1,6 @@
+import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import type { StageScore } from "../../app/stageCommandEdits";
+import { GRID_KIND_COLOR } from "../../app/editorGridWindow";
 import { sectionRanges, type StageAxis } from "./StageBoard";
 import { editorSlideLineWidth } from "../../app/editorNoteMetrics";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -61,7 +63,8 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
     ctx.save(); ctx.beginPath(); ctx.rect(2, 0, width - 4, height); ctx.clip();
     if (stage) {
       const position = (beat: number) => y(stage.axis.beatToTime(beat));
-      ctx.fillStyle = "#ffd27766";
+      ctx.fillStyle = DIFFICULTY_STYLE_MAP.HARD.fill;
+      ctx.globalAlpha = 0.4;
       for (const [start, end] of sectionRanges(stage.score, stage.axis.totalBeats)) {
         ctx.fillRect(0, position(end), width, position(start) - position(end));
       }
@@ -70,7 +73,8 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
         const row = Math.floor(position(command.beat));
         density.set(row, (density.get(row) ?? 0) + 1);
       }
-      ctx.fillStyle = "#a3f4ff";
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = GRID_KIND_COLOR.measure;
       for (const [row, count] of density) ctx.fillRect(2, row, (width - 4) * Math.min(1, count / 7), 1);
       ctx.restore();
       return;

@@ -23,15 +23,16 @@ export function StageBatchDialog({ editor, axis, currentBeat, close }: {
   const [tracks, setTracks] = useState<CharacterTrack[]>(editor.score && editor.expanded && editor.targets.length ? editor.targets : [...characterTracks]);
   const [action, setAction] = useState<CharacterAction>("zun");
   const [fields, setFields] = useState(() => [measure(Math.max(0, first)),
-    measure(notes.length ? maxNoteBeat : Math.max(0, first)) + beatsPerMeasure, 2].map(String));
+    Math.min(axis.totalBeats, measure(notes.length ? maxNoteBeat : Math.max(0, first)) + beatsPerMeasure), 2].map(String));
   const [start, end, interval] = fields.map(v => /^\d*\.?\d+$/.test(v.trim()) ? Math.round(Number(v) * beatDivision) : NaN);
+  const endBeat = Number(fields[1]);
   const cells = useMemo(() => new Set(editor.score?.map(stageCell)), [editor.score]);
   const preview = useMemo(() => {
     if (!tracks.length) return "请至少选择一名角色";
+    if (endBeat > axis.totalBeats) return "结束拍超出谱面范围";
     if (![start, end, interval].every(Number.isSafeInteger) || start < 0 || end <= start || interval < 1)
       return "请检查起止拍与间隔，间隔至少为一个细分格";
     const count = Math.ceil((end - start) / interval);
-    if (count * tracks.length > 100000) return "一次生成的指令过多，请缩短范围或增大间隔";
     const placements: StagePlacement[] = [];
     let replaced = 0;
     for (let i = 0; i < count; i++) {
@@ -43,7 +44,7 @@ export function StageBatchDialog({ editor, axis, currentBeat, close }: {
       }
     }
     return { placements, replaced };
-  }, [action, tracks, start, end, interval, beatDivision, cells]);
+  }, [action, tracks, start, end, interval, beatDivision, cells, endBeat, axis.totalBeats]);
 
   return <OriginalTransferDialog open title="批量生成" onClose={close}>
     <div className="transfer-body">

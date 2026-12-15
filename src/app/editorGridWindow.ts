@@ -7,6 +7,12 @@ type GridWindow = {
 };
 
 export type GridLineKind = "measure" | "beat" | "subdivision";
+export const GRID_LINE_WIDTH = 2;
+export const GRID_KIND_COLOR: Record<GridLineKind, string> = {
+  measure: "rgb(255, 255, 255)",
+  beat: "rgb(190, 190, 190)",
+  subdivision: "rgb(125, 125, 125)",
+};
 export type GridLine = { step: number; y: number; kind: GridLineKind };
 
 /** Below this vertical zoom the subdivision lines (分音线) are too dense to read, so they are not drawn. */

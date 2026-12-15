@@ -38,7 +38,15 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
       setPasting(false);
     }
   };
-  useEffect(() => { select(new Set()); setPasting(false); }, [score, active]);
+  // Moving or repainting a command keeps its id. Only prune rows removed by the edit.
+  useEffect(() => {
+    if (selected.size !== selection.length) select(new Set(selection.map(note => note.id)));
+  }, [selected.size, selection]);
+  useEffect(() => { select(new Set()); }, [projectId, active]);
+  useEffect(() => {
+    if (score === undefined) setTool(null);
+    setPasting(false);
+  }, [score, active]);
   useEffect(() => {
     setActive(false);
     setExpanded(false);
@@ -50,6 +58,7 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   }, [projectId]);
 
   return { active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
+    showBoard: score !== undefined || tool !== null,
     multi, setMulti, marquee, targets, setTargets, clipboard, pointer, pasting, paste,
     copy() { if (selection.length) setClipboard(selection); },
     toggleMarquee() { setMarquee(!marquee); setTool(null); setPasting(false); },
@@ -66,7 +75,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
       setTool(tool === action ? null : action);
       setMarquee(false);
       setPasting(false);
-      select(new Set());
     },
   };
 }
