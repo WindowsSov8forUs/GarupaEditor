@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
-import { editorGridWindow, GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { quantizeBeat, type ChartNote } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
@@ -18,14 +17,11 @@ export interface StageAxis {
   notes: ChartNote[];
   maxNoteBeat: number;
   totalBeats: number;
-  totalSteps: number;
-  verticalZoom: number;
 }
-// Use the editor's difficulty badges for blue, amber and green. Pink and teal come from App.css.
+// Use the same blue and amber as the editor's difficulty badges.
 const stageColors = {
   "--stage-light": DIFFICULTY_STYLE_MAP.EASY.fill,
   "--stage-section": DIFFICULTY_STYLE_MAP.HARD.fill,
-  "--stage-hold": DIFFICULTY_STYLE_MAP.NORMAL.fill,
 } as CSSProperties;
 
 const emptyScore: StageScore = [];
@@ -67,9 +63,9 @@ export function sectionRanges(score: StageScore, endBeat: number) {
   return result;
 }
 
-export function StageHeader({ editor, top }: { editor: StageEditor; top: number }) {
+export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
   const { expanded } = editor;
-  return <div className="stage-columns stage-header" data-expanded={expanded} style={{ top }}>
+  return <div className="stage-columns stage-header" data-expanded={expanded} style={style}>
     <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.toggleExpanded()}
       style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▴" : "▾"}</button>
     <span style={{ gridColumn: "span 2" }}>荧光棒</span>
@@ -81,21 +77,10 @@ export function StageHeader({ editor, top }: { editor: StageEditor; top: number 
   </div>;
 }
 
-function StageGrid({ axis, score, top, bottom }: { axis: StageAxis; score: StageScore; top: number; bottom: number }) {
-  const { beatToY, beatDivision, beatsPerMeasure } = axis;
+function StageSections({ axis, score }: { axis: StageAxis; score: StageScore }) {
   const ranges = useMemo(() => sectionRanges(score, axis.totalBeats), [score, axis.totalBeats]);
-  const lines = editorGridWindow({ ...axis, top, bottom, fullScan: false });
-  return <div className="stage-grid" aria-hidden="true">
-    {ranges.map(([a, b]) => <i key={a} style={{ top: beatToY(b), height: beatToY(a) - beatToY(b) }} />)}
-    {lines.map(({ y, kind, step }) => <div key={step} style={{ top: y, borderTopWidth: GRID_LINE_WIDTH, color: GRID_KIND_COLOR[kind] }}>
-      {kind === "measure" && step >= 0 && <b>{step / beatDivision / beatsPerMeasure + 1}</b>}
-    </div>)}
-    {axis.notes.map(note => {
-      const start = beatToY(note.beat), end = note.endBeat === undefined ? start : beatToY(note.endBeat);
-      if (start < top || end > bottom) return null;
-      return <span key={note.id} className={start !== end ? "hold" : note.type.includes("flick") ? "flick" : "tap"}
-        style={{ top: end, height: Math.max(2, start - end) }} />;
-    })}
+  return <div className="stage-sections" aria-hidden="true">
+    {ranges.map(([a, b]) => <i key={a} style={{ top: axis.beatToY(b), height: axis.beatToY(a) - axis.beatToY(b) }} />)}
   </div>;
 }
 
@@ -113,7 +98,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
   const blocks = useMemo(() => projectBlocks(score, expanded), [score, expanded]);
 
   useLayoutEffect(() => {
-    const root = board.current!, viewport = root.parentElement!;
+    const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
     const update = () => {
       const top = viewport.scrollTop, h = viewport.clientHeight;
       setView({ top: Math.max(0, top - h / 2), bottom: top + 1.5 * h });
@@ -215,8 +200,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
   return <div className="stage-surface" ref={board} style={{ ...stageColors, height }} onPointerDown={down} onPointerMove={move}
     onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
-    <div className="editor-track-zone-background stage-background" />
-    <StageGrid axis={axis} score={score} {...view} />
+    <StageSections axis={axis} score={score} />
     <div className="stage-columns stage-lanes" data-expanded={expanded}>
       {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} />)}
       {blocks.map((block, index) => {

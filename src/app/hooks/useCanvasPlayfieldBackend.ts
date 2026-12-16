@@ -471,6 +471,7 @@ export function useCanvasPlayfieldBackend(params: {
   slideBuildFollowStart: { x: number; y: number; spanLanes: number; textureKind: "long" | "curveSlide"; opacity: number } | null;
   slideBuildCursorRef: RefObject<{ x: number; y: number } | null>;
   selectionDrag: { isDragging: boolean; startX: number; startY: number; currentX: number; currentY: number } | null;
+  fullWidthGrid: boolean;
   useFullGridScan: boolean;
   verticalZoom: number;
   bubbleEdgeInset: number;
@@ -513,6 +514,7 @@ export function useCanvasPlayfieldBackend(params: {
     slideBuildFollowStart,
     slideBuildCursorRef,
     selectionDrag,
+    fullWidthGrid,
     useFullGridScan,
     verticalZoom,
     bubbleEdgeInset,
@@ -554,6 +556,7 @@ export function useCanvasPlayfieldBackend(params: {
     slideBuildFollowStart: { x: number; y: number; spanLanes: number; textureKind: "long" | "curveSlide"; opacity: number } | null;
     slideBuildCursorRef: RefObject<{ x: number; y: number } | null>;
     selectionDrag: { isDragging: boolean; startX: number; startY: number; currentX: number; currentY: number } | null;
+    fullWidthGrid: boolean;
     useFullGridScan: boolean;
     verticalZoom: number;
     bubbleEdgeInset: number;
@@ -578,6 +581,7 @@ export function useCanvasPlayfieldBackend(params: {
     beatDivision: number;
     beatsPerMeasure: number;
     beatToYRef: (beat: number) => number;
+    fullWidthGrid: boolean;
     useFullGridScan: boolean;
     hideSubdivisionLines: boolean;
     bubbleLeftLimit: number;
@@ -652,6 +656,7 @@ export function useCanvasPlayfieldBackend(params: {
     slideBuildFollowStart,
     slideBuildCursorRef,
     selectionDrag,
+    fullWidthGrid,
     useFullGridScan,
     verticalZoom,
     bubbleEdgeInset,
@@ -753,6 +758,7 @@ export function useCanvasPlayfieldBackend(params: {
         beatDivision: snapshot.beatDivision,
         beatsPerMeasure: snapshot.beatsPerMeasure,
         beatToYRef: snapshot.beatToY,
+        fullWidthGrid: snapshot.fullWidthGrid,
         useFullGridScan: snapshot.useFullGridScan,
         hideSubdivisionLines: isSubdivisionLineHidden(snapshot.verticalZoom),
         bubbleLeftLimit,
@@ -782,6 +788,7 @@ export function useCanvasPlayfieldBackend(params: {
         || previousTrackMemo.beatDivision !== trackMemo.beatDivision
         || previousTrackMemo.beatsPerMeasure !== trackMemo.beatsPerMeasure
         || previousTrackMemo.beatToYRef !== trackMemo.beatToYRef
+        || previousTrackMemo.fullWidthGrid !== trackMemo.fullWidthGrid
         || previousTrackMemo.useFullGridScan !== trackMemo.useFullGridScan
         || previousTrackMemo.hideSubdivisionLines !== trackMemo.hideSubdivisionLines
         || previousTrackMemo.bubbleLeftLimit !== trackMemo.bubbleLeftLimit
@@ -896,8 +903,12 @@ export function useCanvasPlayfieldBackend(params: {
 
       if (shouldDrawTrack) {
         const context = prepareCanvas(trackCanvas);
-        const gridLeft = boardXOffset + (logicalBoardWidth - GRID_SPAN_LANES * snapshot.laneWidth) / 2;
-        const gridRight = gridLeft + GRID_SPAN_LANES * snapshot.laneWidth;
+        // Commands fill the same track zone as event lines, including the outer lanes.
+        const eventLineLeft = boardXOffset;
+        const eventLineWidth = logicalBoardWidth;
+        const gridWidth = snapshot.fullWidthGrid ? eventLineWidth : GRID_SPAN_LANES * snapshot.laneWidth;
+        const gridLeft = eventLineLeft + (eventLineWidth - gridWidth) / 2;
+        const gridRight = gridLeft + gridWidth;
         if (!context) {
           return;
         }
@@ -924,9 +935,6 @@ export function useCanvasPlayfieldBackend(params: {
           context.stroke();
         }
 
-        // Event lines span the track zone, which the board always fills.
-        const eventLineWidth = logicalBoardWidth;
-        const eventLineLeft = (width - eventLineWidth) / 2;
         // Events are collected first, then merged per beat value (not per time: equal times at different beats stay
         // apart). Each beat gets one line and one bubble listing its events in BPM, SV, lane-change order.
         // Colour priority for the shared line and border: normal, then inactive.
