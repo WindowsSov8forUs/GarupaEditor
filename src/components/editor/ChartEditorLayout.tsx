@@ -55,6 +55,8 @@ import type { SimulatorWindowExit } from "../../app/simulator/transportContracts
 import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
+import { MusicSourceChoiceDialog } from "../MusicSourceChoiceDialog";
+import { useMusicListEntry } from "./useMusicListEntry";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
 import { DownloadProgressModal } from "../DownloadProgressModal";
 import { OverlayDialogModal } from "../OverlayDialogModal";
@@ -527,6 +529,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const musicSelectionOpen = pageStack.includes("search");
   // The requested page can still be preparing offscreen. null denotes the editor once shown.
   const [backgroundPage, setBackgroundPage] = useState<string | null>();
+  const listEntry = useMusicListEntry(source => {
+    if (source !== appOptionSettings.musicSelectionSource) vm.setMusicSelectionSource(source);
+    if (page === "entrance") setPageStack(stack => pushPage(stack, "search"));
+  });
   const shownPage = backgroundPage === undefined ? "entrance" : backgroundPage;
   const handleReturnToTitle = () => {
     if (isPlayToolSelected) onTogglePlayTool();
@@ -1607,7 +1613,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       />
 
       <OriginalPageSwitch workspaceReady={vm.workspaceReady} open={page !== "editor"}
-        onPageShown={setBackgroundPage}
+        onPageShown={shown => {
+          setBackgroundPage(shown);
+          if (shown === "search" && appOptionSettings.musicSelectionSource === "official") listEntry.shown();
+        }}
         onRestorePage={(shown, key) => {
           // A cancelled or failed preparation returns to the page still shown (null is the editor).
           setPageStack(stack => returnToPage(stack, (shown ?? "editor") as AppPage));
@@ -1637,9 +1646,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         resourcesReady={vm.settingsResourcesReady} onStart={startLive}
         recordMode={recordMode} onRecordModeChange={setRecordMode} recordingQuality={recordingQualityName(recordingSettings.resolution)}
         onRecordingSettings={() => setRecordingSettingsOpening(Date.now())} /> : page === "search" ?
-      <MusicSelectionPage source={appOptionSettings.musicSelectionSource} onSourceChange={vm.setMusicSelectionSource}
+      <MusicSelectionPage source={appOptionSettings.musicSelectionSource} onSourceChange={listEntry.open}
         persisted={appOptionSettings.officialMusicSelection} onPersist={vm.setOfficialMusicSelection}
-        onResourceWarning={message => vm.showDialog(message, "info")} onPreview={(request, paused) => setPreview(current => current.request?.key === request?.key && current.paused === paused ? current : { request, paused })} onLoad={(source, id, progress, _destination, difficulty) => {
+        onPreview={(request, paused) => setPreview(current => current.request?.key === request?.key && current.paused === paused ? current : { request, paused })} onLoad={(source, id, progress, _destination, difficulty) => {
           vm.endPlaySession(); loadedPlay.current = null;
           return source === "official"
             ? vm.loadOfficialChart({ id, difficulty: difficulty!, preserveForPlay: false, progress }).then(Boolean) : source === "bestdori"
@@ -1656,7 +1665,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           else setConfirmingCreate(true);
         }}
         onImportProject={() => vm.projectFiles.choose(() => setPageStack(EDITOR_STACK))}
-        onSearchCharts={() => setPageStack(stack => pushPage(stack, "search"))} /> : <SongInformationEditPage
+        onSearchCharts={() => { void listEntry.open(appOptionSettings.musicSelectionSource); }} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
         durationSec={vm.playbackClockTotalSec}
@@ -2208,6 +2217,26 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onClose={() => setRecordingSettingsOpening(null)} fps={vm.videoExportFps} encoder={recordingEncoder} settings={recordingSettings}
         onConfirm={setRecordingSettings} />
       {recording.dialog}
+      <OriginalChoiceDialog open={listEntry.step === "partial"} title="错误"
+        message={"官方曲库未能完全更新，部分曲目可能不是最新。\n可重试获取，或点击「忽略」使用已有数据进入。"}
+        onClose={listEntry.cancelFailure} choices={[
+          { label: "取消", action: listEntry.cancelFailure },
+          { label: "忽略", action: listEntry.ignore },
+          { label: "重试", tone: "pink", action: listEntry.retry },
+        ]} />
+      <OriginalChoiceDialog open={listEntry.step === "unavailable"} title="错误"
+        message={"无法加载官方曲库数据。\n请检查网络连接后重试。"}
+        onClose={listEntry.cancelFailure} choices={[
+          { label: "取消", action: listEntry.cancelFailure },
+          { label: "重试", tone: "pink", action: listEntry.retry },
+        ]} />
+      <OriginalChoiceDialog open={listEntry.step === "ask"} title="提示" message="是否切换为其他谱面来源？"
+        onClose={listEntry.close} choices={[
+          { label: "取消", action: listEntry.close },
+          { label: "确定", tone: "pink", action: listEntry.choose },
+        ]} />
+      <MusicSourceChoiceDialog open={listEntry.step === "choose"} source={appOptionSettings.musicSelectionSource}
+        onSelect={listEntry.open} onClose={listEntry.close} />
       <OriginalChoiceDialog open={confirmingCreate} title="创建工程" message="是否创建新的谱面工程？"
         onClose={() => setConfirmingCreate(false)} choices={[
           { label: "取消", action: () => setConfirmingCreate(false) },

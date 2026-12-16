@@ -28,15 +28,14 @@ const sourceModel = (source: MusicSource) => new OriginalPrefabModel(prefab as u
 export function MusicSourceChoiceDialog({ open, source, onSelect, onClose }: {
   open: boolean; source: MusicSource; onSelect(source: MusicSource): void; onClose(): void;
 }) {
-  const select = (next: MusicSource) => { onSelect(next); onClose(); };
   const official = new OriginalPrefabModel(prefab as unknown as OriginalPrefab, {
     nodes: { 3: { x: 0, y: -65 }, 6: { active: false }, 18: { x: 88, y: -26, active: source === "official" } },
     components: { 51: { mText: "官方源" }, 52: { pressedSpriteElement: absentCover, disableSpriteElement: absentCover },
       77: { mText: "当前来源" } },
   });
   return <OriginalAuthoredDialog open={open} model={sourceModel(source)} onClose={onClose}
-    bindings={{ buttons: { 52: { action: () => select("bestdori") }, 56: { action: () => select("ayachan") }, 53: { action: onClose } } }}>
-    <OriginalPrefabView model={official} root={3} bindings={{ buttons: { 52: { action: () => select("official") } } }} />
+    bindings={{ buttons: { 52: { action: () => onSelect("bestdori") }, 56: { action: () => onSelect("ayachan") }, 53: { action: onClose } } }}>
+    <OriginalPrefabView model={official} root={3} bindings={{ buttons: { 52: { action: () => onSelect("official") } } }} />
     <OriginalPrefabView model={official} root={18} />
   </OriginalAuthoredDialog>;
 }

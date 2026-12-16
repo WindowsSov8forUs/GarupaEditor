@@ -18,7 +18,7 @@ import { createResourceRef, resourceAccepted, resourceRejected, type NetworkReso
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
-import { isNetworkUnreachable, networkFailureKind, withCommonCause } from "./downloadError";
+import { networkFailureKind, withCommonCause } from "./downloadError";
 import { UserFacingError, describeFailure, userFacingReason } from "./userFacingError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
@@ -51,12 +51,10 @@ export interface OfficialLibrary {
   media: ReadonlyMap<string, readonly NetworkResourceDescriptor[]>;
   failedServers?: readonly MasterServer[];
   error: string; mediaFailures: readonly string[];
-  /** Whether `error` is the network or a server not being reached. */
-  unreachable?: boolean;
 }
 const owner = "official-music";
-/** The library's failure as the user reads it when the error carries no reason written for the user. */
-const OFFICIAL_LIBRARY_UNAVAILABLE = "官方曲库暂时无法加载，请检查网络或稍后重试。";
+// Diagnostic only. The entry dialog uses the availability of the merged catalog.
+const OFFICIAL_LIBRARY_UNAVAILABLE = "official.catalog-unavailable";
 /**
  * The stored library, read with its full model. Older stores lack masters, songServers,
  * difficultyServers, jacketUrls or sourceMedia; those are earlier formats, not damage. Anything
@@ -213,17 +211,11 @@ export function subscribeOfficialMusicLibrary(listener: () => void): () => void 
 export function getOfficialMusicLibraryState(): OfficialLibraryState {
   return libraryState;
 }
-/** Whether a background revalidation is in flight; its result may still replace the library. */
-export function isOfficialMusicLibraryRevalidating(): boolean {
-  return pending !== undefined && library.metadata !== null;
-}
-
 /** Startup, entry and manual retry share one operation through the final merged snapshot. */
 function trackRefresh(task: () => Promise<void>): Promise<OfficialLibrary> {
   const run = task().catch(error => {
     appLog("error", "official.startup-failed", { error });
-    library = { ...library, error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE,
-      unreachable: isNetworkUnreachable(error) };
+    library = { ...library, error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
     libraryState = loadedState(library);
   }).then(() => library).finally(() => {
     if (pending === run) pending = undefined;
@@ -414,7 +406,7 @@ async function initialize(
             if (!prefetched) return counted(refreshOfficialMaster(stored, server));
             standaloneMaster = undefined;
             return counted(prefetched.then(value => {
-              if (!value) throw new UserFacingError(OFFICIAL_LIBRARY_UNAVAILABLE);
+              if (!value) throw new Error(OFFICIAL_LIBRARY_UNAVAILABLE);
               return value;
             }));
           }));
@@ -446,7 +438,7 @@ async function initialize(
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
           if (!base) {
             appLog("error", "official.master-none", { failures });
-            throw withCommonCause(new UserFacingError(OFFICIAL_LIBRARY_UNAVAILABLE), failures);
+            throw withCommonCause(new Error(OFFICIAL_LIBRARY_UNAVAILABLE), failures);
           }
           if (indexResult.status === "rejected") throw indexResult.reason;
           if (bandsResult.status === "rejected") throw bandsResult.reason;
@@ -563,16 +555,16 @@ async function initialize(
     } catch (error) { appLog("warn", "official.catalog-cache-invalid", { error }); }
   }
   /** One network revalidation through the provider; offline falls back to the cache it started from. */
-  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string; unreachable?: boolean; failedServers?: readonly MasterServer[] }> => {
+  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string; failedServers?: readonly MasterServer[] }> => {
     const before = session.installed;
     try {
       accepted(await manager.ensureAvailable(metadataDescriptor.ref, { refresh: true }));
       const installed = session.installed;
-      if (!installed || installed === before) throw new UserFacingError(OFFICIAL_LIBRARY_UNAVAILABLE);
+      if (!installed || installed === before) throw new Error(OFFICIAL_LIBRARY_UNAVAILABLE);
       return { metadata: installed.metadata, error: installed.failure, failedServers: installed.failedServers };
     } catch (failure) {
       appLog("warn", "official.catalog-offline", { error: failure });
-      return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE, unreachable: isNetworkUnreachable(failure) };
+      return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
     }
   };
   if (options.cacheOnly && !previous) {
@@ -594,7 +586,7 @@ async function initialize(
           finish(undefined, { changed: false, error: refreshed.error });
           return;
         }
-        const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {}, false, refreshed.failedServers);
+        const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {}, refreshed.failedServers);
         library = next;
         // A failed revalidation (offline) keeps the cached state so opening the selection page later tries again.
         libraryState = loadedState(next);
@@ -604,16 +596,16 @@ async function initialize(
     }) };
   }
   const refreshed = await refresh();
-  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress, refreshed.unreachable, refreshed.failedServers) };
+  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress, refreshed.failedServers) };
 }
 
 /** Songs, media bindings and the limited skin list built from one library metadata. */
 async function buildLibrary(manager: ApplicationResourceManager, metadata: LibraryMetadata | undefined, error: string,
-  progress: (ratio: number) => void, unreachable = false, failedServers?: readonly MasterServer[]): Promise<OfficialLibrary> {
+  progress: (ratio: number) => void, failedServers?: readonly MasterServer[]): Promise<OfficialLibrary> {
   // The limited skin list is read from the same masters the library carries, online or from the cache.
   setOfficialLimitedSkins(limitedSkinsFromMasters(metadata?.masters ?? {}));
   mediaManager = manager;
-  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [], unreachable };
+  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [] };
   for (const failure of metadata.sourceMedia?.failures ?? []) {
     appLog("warn", "official.media-catalog-incomplete", { failure });
   }
