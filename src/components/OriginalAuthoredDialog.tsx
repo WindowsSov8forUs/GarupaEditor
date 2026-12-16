@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useApplicationPresentation } from "../app/titleNavigation";
 import { UiAuthoredSurface, useUiProjectionStyle } from "./UiViewport";
 import { UiProjectionProvider } from "./useUiViewport";
 export { useOriginalUiScale } from "./useUiViewport";
@@ -44,9 +45,10 @@ function OriginalAuthoredDialogInner({ open, model, bindings, onClose, onClosed,
   const title = [...model.components.values()].find(item => item.kind === "UILabel" && model.nodes.get(item.node)?.name === "Title");
   // A dialog is the pages' StarUI, wherever it is opened from (the editor workspace included).
   const pageStyle = useUiProjectionStyle("page");
+  const presentation = useApplicationPresentation();
   if (!transition.mounted) return null;
   const ownsInput = transition.shown && !busy && layer.pointerEvents !== "none";
-  return <UiProjectionProvider value="page"><div id={dialogId} ref={transition.transitionRef} className="modal-mask modal-transition-mask original-authored-mask"
+  const dialog = <UiProjectionProvider value="page"><div id={dialogId} ref={transition.transitionRef} className="modal-mask modal-transition-mask original-authored-mask"
     style={{ ...pageStyle, ...layer, ...transition.transitionStyle, ...(motion === "none" && coverAlpha !== undefined
       ? { "--original-dialog-alpha": open ? coverAlpha : 0 } : {}) } as CSSProperties} tabIndex={-1}>
     <div role="dialog" aria-modal="true"
@@ -67,6 +69,8 @@ function OriginalAuthoredDialogInner({ open, model, bindings, onClose, onClosed,
       style={{ position: "fixed", inset: 0, zIndex: Number(layer.zIndex) + 1, pointerEvents: "none",
         mixBlendMode: "plus-lighter" }}>{cameraOverlay}</div>, document.body)}
   </UiProjectionProvider>;
+  // A translated page bounds even fixed masks. Keep title dialogs inside the title's keyboard scope.
+  return presentation?.visible ? createPortal(dialog, document.body) : dialog;
 }
 
 export const OriginalAuthoredDialog = memo(OriginalAuthoredDialogInner);

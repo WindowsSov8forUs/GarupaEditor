@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useUiViewport } from "./useUiViewport";
+import { useModalLayer } from "./useModalLayer";
 import { OriginalSprite } from "./OriginalUi";
 import { OriginalSearchButton } from "./OriginalSearchButton";
 import "./BestdoriMusicFilterDialog.css";
@@ -204,6 +205,7 @@ export function OriginalMusicFilterDialog({ open, value, onChange, onSearch, onC
     previousSearch.current = { id: value.id, keyword: value.keyword, artist: value.artist, open };
   }, [open, value.id, value.keyword, value.artist]);
   const [mounted, setMounted] = useState(open);
+  const layer = useModalLayer(open, mounted);
   const [shown, setShown] = useState(false);
   const [scroll, setScroll] = useState({ top: 0, height: 1, viewport: 1 });
   const scroller = useRef<HTMLDivElement>(null);
@@ -251,7 +253,7 @@ export function OriginalMusicFilterDialog({ open, value, onChange, onSearch, onC
       163: { mText: displayedTitle, mWidth: 350 }, 189: { mText: custom?.resetLabel ?? "恢复默认" },
     } });
   return createPortal(<div className="music-filter-drawer-projection" style={{
-    width: (640 + safeRight) * view.scale, height: view.height,
+    width: (640 + safeRight) * view.scale, height: view.height, zIndex: layer.zIndex,
   }}>
     <section className="music-filter-drawer" role="dialog" aria-label={displayedTitle}
       style={{ width: 640 + safeRight, height, scale: view.scale, transform: `translateX(${shown ? 0 : 640 + safeRight}px)` }}

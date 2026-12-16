@@ -40,8 +40,6 @@ function OverlayDialogModalInner({
       value={dialog}
       title={(renderedDialog) => OVERLAY_DIALOG_TITLES[renderedDialog.tone]}
       maskClassName="overlay-dialog-mask"
-      // Confirmations may be raised from a drawer (fixed at z-index 100); keep them above it.
-      layerOffset={100}
       cardClassName="overlay-dialog-card"
       hideCloseAction
       // Esc (and the Android back key) is the dialog's way out: 关闭 where it has one, 确定 where that is its only button.
