@@ -3,14 +3,10 @@ import { useContext } from "react";
 import { OriginalPageExiting, OriginalPageVisible } from "./OriginalPrefabView";
 import { OfficialMusicFolders } from "./OfficialMusicFolders";
 import {
-  ensureOfficialMusicLibrary,
   getOfficialMusicLibrary,
-  getOfficialMusicLibraryState,
-  isOfficialMusicLibraryRevalidating,
   subscribeOfficialMusicLibrary,
   type OfficialDifficulty,
 } from "../services/officialMusicLibrary";
-import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 import { DEFAULT_OFFICIAL_FILTER, officialLevelBounds, resetOfficialFilter, selectOfficialMusic, type OfficialMusicFilter } from "./officialMusicSelection";
 import type { OfficialMusicSelectionCache } from "../chartCore";
 import { OfficialMusicFilterDialog } from "./OfficialMusicFilterDialog";
@@ -399,9 +395,8 @@ function officialCache(filter: OfficialMusicFilter): OfficialMusicSelectionCache
     all: rememberedSelections.official ?? null, other: rememberedSelections["official-other"] ?? null };
 }
 
-export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, onReady, onPlay, onPreview, onResourceWarning, persisted, onPersist }: {
+export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, onReady, onPlay, onPreview, persisted, onPersist }: {
   source: MusicSource; onSourceChange(source: MusicSource): void;
-  onResourceWarning(message: string): void;
   /** The sample cue is owned above this page so live preparation keeps it playing. */
   onPreview(request: MusicPreviewRequest | null, paused: boolean): void;
   onLoad(source: "bestdori" | "test" | "official", id: string, progress: (ratio: number) => void, destination: SelectionDestination, difficulty?: OfficialDifficulty): Promise<boolean>;
@@ -413,14 +408,11 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   onPersist(cache: OfficialMusicSelectionCache): void;
 }) {
   const { scale, safeInsets } = useUiViewport();
-  const resourceManager = useApplicationResourceManager();
   // The list may reset for a filter/difficulty change; its jacket lease must not.
   const [jacketEntry, setJacketEntry] = useState<MusicSelectionEntry>();
   const jacket = useMusicJacket(jacketEntry);
   const selectionMemory = useRef(rememberedSelections);
   const officialLibrary = useSyncExternalStore(subscribeOfficialMusicLibrary, getOfficialMusicLibrary);
-  const officialLibraryState = useSyncExternalStore(subscribeOfficialMusicLibrary, getOfficialMusicLibraryState);
-  const officialLibraryRevalidating = useSyncExternalStore(subscribeOfficialMusicLibrary, isOfficialMusicLibraryRevalidating);
   if (!sessionFilters.seeded) {
     sessionFilters.seeded = true;
     if (persisted?.all) rememberedSelections.official = persisted.all;
@@ -435,33 +427,10 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
     }
   }, [officialLibrary, persisted]);
   useEffect(() => { sessionFilters.official = officialFilter; }, [officialFilter]);
-  useEffect(() => {
-    if (source !== "official") return;
-    if (officialLibraryState === "idle" || officialLibraryState === "cached") {
-      void ensureOfficialMusicLibrary(resourceManager);
-    }
-  }, [source, officialLibraryState, resourceManager]);
+  const pageVisible = useContext(OriginalPageVisible);
   // OnExiting saveSortFilterData and OnExit SaveSelectedDifficulty / selector state; next and back
   // also leave through here after saving the carousel selection.
   const persist = useRef(() => {}); persist.current = () => onPersist(officialCache(officialFilter));
-  const warning = useRef(onResourceWarning); warning.current = onResourceWarning;
-  const lastOfficialWarning = useRef("");
-  useEffect(() => {
-    // Wait for a refresh in flight: its result replaces the library, and the page reports once on the outcome.
-    if (source !== "official" || officialLibraryState === "loading" || officialLibraryRevalidating) return;
-    const catalogFailures = officialLibrary.metadata?.sourceMedia?.failures?.length ?? 0;
-    // Covers and previews the asset site does not list are only logged (official.media-not-listed), not reported.
-    const updateFailed = !!(officialLibrary.error && officialLibrary.songs.length > 0);
-    const message = updateFailed && catalogFailures
-      ? "官方曲库未能完整更新，当前使用已有数据。"
-      : updateFailed
-        ? "官方曲库更新失败，当前使用已有数据。"
-        : catalogFailures
-          ? `官方曲库有 ${catalogFailures} 项未更新，当前使用已有数据。`
-          : "";
-    if (message && message !== lastOfficialWarning.current) warning.current(message);
-    lastOfficialWarning.current = message;
-  }, [source, officialLibrary, officialLibraryState, officialLibraryRevalidating]);
   const officialEntries = useMemo(() => selectOfficialMusic(officialLibrary, officialFilter), [officialLibrary, officialFilter]);
   // undefined until the carousel decides a song; null when the decided song has no preview.
   const [preview, setPreview] = useState<MusicPreviewRequest | null | undefined>(undefined);
@@ -492,11 +461,9 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   const [ayachanRevision, setAyachanRevision] = useState(0);
   const [ayachanSearch, setAyachanSearch] = useState<AyachanSearchState>({ entries: [], page: 0, hasMore: true, loading: false, error: "" });
   const ayachanSession = useMemo(() => new AyachanMusicSearch(setAyachanSearch), []);
-  const officialLoading = source === "official" && (officialLibraryState === "loading" || (officialLibraryState === "idle" && officialLibrary.songs.length === 0));
-  const search = source === "official" ? { entries: officialEntries, loading: officialLoading, error: officialLibrary.songs.length ? "" : officialLibrary.error, unreachable: officialLibrary.unreachable } : source === "bestdori" ? bestdoriSearch : ayachanSearch;
-  const pageVisible = useContext(OriginalPageVisible);
-  // A list that fails to load (offline) still opens the page: the failure dialog below offers a retry, and the
-  // source button stays usable to switch to another source.
+  // The official catalog is checked before the source or page changes.
+  const search = source === "official" ? { entries: officialEntries, loading: false, error: "", unreachable: false }
+    : source === "bestdori" ? bestdoriSearch : ayachanSearch;
   usePreparationPending(search.loading || (search.entries.length > 0 && !jacketEntry));
   const entries = search.entries;
   const memoryKey = source === "official" && officialFilter.category !== 0 ? "official-other" : source;
@@ -525,11 +492,9 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
   const [error, setError] = useState("");
   const [searchError, setSearchError] = useState("");
   useEffect(() => {
-    const unreachableMessage = source === "official"
-      ? "无法连接官方曲库，请检查网络后重试。"
-      : source === "bestdori"
-        ? "无法连接 Bestdori 社区，请检查网络后重试。"
-        : "无法连接 Ayachan 测试服，请检查网络后重试。";
+    const unreachableMessage = source === "bestdori"
+      ? "无法连接 Bestdori 社区，请检查网络后重试。"
+      : "无法连接 Ayachan 测试服，请检查网络后重试。";
     setSearchError(!pageVisible || search.loading || !search.error ? "" : search.unreachable
       ? unreachableMessage : search.error);
   }, [source, search.loading, search.error, search.unreachable, pageVisible]);
@@ -594,8 +559,7 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
         { label: "关闭", action: () => setSearchError("") },
         { label: "重试", tone: "pink", action: () => {
           setSearchError("");
-          if (source === "official") void ensureOfficialMusicLibrary(resourceManager, { force: true });
-          else nextPage();
+          nextPage();
         } },
       ]} />
     {(["search", "filter"] as const).map(mode => source === "official" ? <OfficialMusicFilterDialog key={mode} mode={mode} open={mode === "search" ? searchOpen : filterOpen} value={officialFilter} library={officialLibrary} onChange={setOfficialFilter} onClose={() => mode === "search" ? setSearchOpen(false) : setFilterOpen(false)} /> : source === "bestdori" ? <BestdoriMusicFilterDialog key={mode} mode={mode} open={mode === "search" ? searchOpen : filterOpen} value={filter} onChange={setFilter}
@@ -607,7 +571,10 @@ export function MusicSelectionPage({ source, onSourceChange: setSource, onLoad, 
         onSearch={next => { setAyachanFilter(next); setAyachanRevision(revision => revision + 1); }}
         onClose={() => mode === "search" ? setSearchOpen(false) : setFilterOpen(false)} />)}
     <MusicSourceChoiceDialog open={sourceChoiceOpen} source={source}
-      onSelect={next => { if (next !== source) { setSource(next); setFilterOpen(false); setSearchOpen(false); setError(""); } }}
+      onSelect={next => {
+        setSourceChoiceOpen(false);
+        if (next !== source) { setSource(next); setFilterOpen(false); setSearchOpen(false); setError(""); }
+      }}
       onClose={() => setSourceChoiceOpen(false)} />
   </>;
 }

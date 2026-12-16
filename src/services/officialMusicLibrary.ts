@@ -1,3 +1,4 @@
+import { officialMusicSession } from "./officialMusicSession";
 import { mergeOfficialMusic, type OfficialMasterSources, type MasterServer } from "./mergeOfficialMusic";
 import { fetchOfficialSourceMedia, OFFICIAL_SERVER_ORDER, isOfficialServer, availableOfficialMedia, OFFICIAL_SERVER_INDEX, type OfficialSourceMedia } from "./officialMusicSources";
 import { fetchBestdoriSongIndex, revalidateBestdoriBandsAll1, fetchBestdoriFileBlob, buildBestdoriSongJacketUrl, type StoredBestdoriJson,
@@ -17,7 +18,7 @@ import { createResourceRef, resourceAccepted, resourceRejected, type NetworkReso
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { inBackgroundNetwork } from "./bestdori/transport";
 import { detectUserMediaType } from "../resources/userMediaFormat";
-import { isNetworkUnreachable, networkFailureKind, withCommonCause } from "./downloadError";
+import { networkFailureKind, withCommonCause } from "./downloadError";
 import { UserFacingError, describeFailure, userFacingReason } from "./userFacingError";
 
 export const OFFICIAL_DIFFICULTIES = ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"] as const;
@@ -37,7 +38,7 @@ export interface OfficialSong {
   jacketSlot: string; previewSlot: string | null;
   master: MasterSong; hasMv: boolean; has3d: boolean; specialNotes: readonly OfficialDifficulty[];
 }
-interface LibraryMetadata {
+export interface LibraryMetadata {
   masters?: OfficialMasterSources; songServers?: Record<string, MasterServer>; difficultyServers?: Record<string, MasterServer>;
   version: 2; official: OfficialMasterSnapshot; index: BestdoriSongIndex; songs: Record<string, OfficialSongInfo>;
   /** ETag of index (songs/all.8) and Bestdori's own bands/all.1 with its ETag; bands holds them merged with the masters. */
@@ -49,12 +50,10 @@ export interface OfficialLibrary {
   /** Each jacket and preview slot's sources, in preference order: downloaded when first read (readOfficialMedia). */
   media: ReadonlyMap<string, readonly NetworkResourceDescriptor[]>;
   error: string; mediaFailures: readonly string[];
-  /** Whether `error` is the network or a server not being reached. */
-  unreachable?: boolean;
 }
 const owner = "official-music";
-/** The library's failure as the user reads it when the error carries no reason written for the user. */
-const OFFICIAL_LIBRARY_UNAVAILABLE = "官方曲库暂时无法加载，请检查网络或稍后重试。";
+// Diagnostic only. The entry dialog uses the availability of the merged catalog.
+const OFFICIAL_LIBRARY_UNAVAILABLE = "official.catalog-unavailable";
 /**
  * The stored library, read with its full model. Older stores lack masters, songServers,
  * difficultyServers, jacketUrls or sourceMedia; those are earlier formats, not damage. Anything
@@ -198,12 +197,8 @@ const EMPTY_OFFICIAL_LIBRARY: OfficialLibrary = Object.freeze({
 let library: OfficialLibrary = EMPTY_OFFICIAL_LIBRARY;
 let libraryState: OfficialLibraryState = "idle";
 let pending: Promise<OfficialLibrary> | undefined;
-let revalidating: Promise<void> | undefined;
 /** Background revalidation of the cache restored at startup; started once the application is entered. */
 let cachedRevalidate: (() => Promise<void>) | undefined;
-/** When the last revalidation failed (offline); the selection page does not retry it again right away. */
-let revalidationFailedAt = 0;
-const REVALIDATION_RETRY_DELAY_MS = 60_000;
 const libraryListeners = new Set<() => void>();
 function emitLibraryChanged() {
   for (const listener of libraryListeners) listener();
@@ -215,20 +210,19 @@ export function subscribeOfficialMusicLibrary(listener: () => void): () => void 
 export function getOfficialMusicLibraryState(): OfficialLibraryState {
   return libraryState;
 }
-/** Whether a background revalidation is in flight; its result may still replace the library. */
-export function isOfficialMusicLibraryRevalidating(): boolean {
-  return revalidating !== undefined;
-}
-/** Runs one background revalidation at a time; subscribers hear when it starts and ends. */
-function trackRevalidation(task: () => Promise<void>): void {
-  if (revalidating) return;
-  const run: Promise<void> = task().catch(error => {
-    appLog("warn", "official.background-refresh-failed", { error });
-  }).finally(() => {
-    if (revalidating === run) { revalidating = undefined; emitLibraryChanged(); }
+/** Startup, entry and manual retry share one operation through the final merged snapshot. */
+function trackRefresh(task: () => Promise<void>): Promise<OfficialLibrary> {
+  const run = task().catch(error => {
+    appLog("error", "official.refresh-failed", { error });
+    library = { ...library, error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
+    libraryState = loadedState(library);
+  }).then(() => library).finally(() => {
+    if (pending === run) pending = undefined;
+    emitLibraryChanged();
   });
-  revalidating = run;
+  pending = run;
   emitLibraryChanged();
+  return run;
 }
 /**
  * Whether the original master marks a song full-length (musicDataType "full"), from the loaded
@@ -343,83 +337,46 @@ export async function restoreCachedOfficialMusic(
     return library;
   }
 }
-/**
- * Revalidates the cached library without blocking; offline it only logs. Returns false when there is no cached
- * library to revalidate (nothing was restored, or it already ran).
- */
-export function refreshCachedOfficialMusicInBackground(): boolean {
+/** Start the check prepared by cache restoration once. Entry may already have started it. */
+export function refreshCachedOfficialMusicInBackground(): Promise<OfficialLibrary> | undefined {
+  if (pending) return pending;
+  if (!cachedRevalidate || libraryState !== "cached") return undefined;
   const run = cachedRevalidate;
-  if (!run || libraryState !== "cached") return false;
   cachedRevalidate = undefined;
-  trackRevalidation(run);
-  return true;
+  return trackRefresh(run);
 }
-/** Ensure the official library is loaded (or revalidate a cached snapshot silently in background). */
+
+/** Await the current round, including a background refresh already started at startup. */
 export function ensureOfficialMusicLibrary(
   manager: ApplicationResourceManager,
-  options: { readonly force?: boolean; readonly progress?: (ratio: number) => void } = {},
+  options: { readonly progress?: (ratio: number) => void } = {},
 ): Promise<OfficialLibrary> {
-  const progress = options.progress ?? (() => {});
-  if (!options.force && libraryState === "ready") return Promise.resolve(library);
-  if (!options.force && libraryState === "cached" && library.metadata !== null) {
-    if (!revalidating && !refreshCachedOfficialMusicInBackground() &&
-      Date.now() - revalidationFailedAt >= REVALIDATION_RETRY_DELAY_MS) {
-      trackRevalidation(() => initialize(manager, () => {}, { cacheOnly: false }).then(({ revalidate }) => revalidate?.()));
-    }
-    return Promise.resolve(library);
-  }
-  if (pending) return pending;
-  libraryState = "loading";
-  emitLibraryChanged();
-  const run = initialize(manager, progress, { cacheOnly: false, forceRefresh: options.force === true }).catch((error): Initialized => {
-    appLog("error", "official.startup-failed", { error });
-    return { library: { songs: [], metadata: null, media: new Map(), error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE, mediaFailures: [],
-      unreachable: isNetworkUnreachable(error) } };
-  }).then(async ({ library: result, revalidate }) => {
-    library = result;
-    libraryState = result.songs.length > 0 ? (revalidate ? "cached" : "ready") : result.error ? "error" : "ready";
-    emitLibraryChanged();
-    if (revalidate) trackRevalidation(revalidate);
-    return result;
-  }).finally(() => {
-    if (pending === run) pending = undefined;
+  const current = refreshCachedOfficialMusicInBackground();
+  if (current) return current;
+  if (libraryState === "ready") return Promise.resolve(library);
+  if (!library.metadata) libraryState = "loading";
+  return trackRefresh(async () => {
+    const result = await initialize(manager, options.progress ?? (() => {}));
+    library = result.library;
+    libraryState = result.revalidate ? "cached" : loadedState(library);
+    await result.revalidate?.();
   });
-  pending = run;
-  return run;
 }
 /** The startup library, and for a cached one the background revalidation that may replace it. */
 interface Initialized { library: OfficialLibrary; revalidate?: () => Promise<void> }
-/**
- * A manager takes one provider per name for good, but each startup attempt (a retry after a failed or incomplete
- * library included) builds its own around that attempt's state: the manager keeps one that hands every call to the
- * latest attempt's.
- */
-const catalogProviders = new WeakMap<ApplicationResourceManager, { current: ResourceCatalogProvider }>();
-function useCatalogProvider(manager: ApplicationResourceManager, provider: ResourceCatalogProvider): void {
-  const registered = catalogProviders.get(manager);
-  if (registered) { registered.current = provider; return; }
-  const slot = { current: provider };
-  catalogProviders.set(manager, slot);
-  accepted(manager.registerCatalogProvider({
-    provider: provider.provider,
-    refresh: previous => slot.current.refresh(previous),
-    validatePackageFiles: (descriptor, paths) => slot.current.validatePackageFiles!(descriptor, paths),
-    install: descriptor => slot.current.install(descriptor),
-  }));
+function loadedState(result: OfficialLibrary): OfficialLibraryState {
+  if (!result.songs.length && result.error) return "error";
+  return result.error || result.metadata?.sourceMedia?.failures?.length ? "cached" : "ready";
 }
-/**
- * The metadata the catalog install last produced. The manager's one provider slot serves every startup attempt, so
- * an attempt's refresh may be answered by a later attempt's install; it reads the result here, not from its own
- * closure, which that install never writes.
- */
-let lastMetadataInstall: { readonly seq: number; readonly metadata: LibraryMetadata | undefined; readonly failure: string } =
-  { seq: 0, metadata: undefined, failure: "" };
+
 async function initialize(
   manager: ApplicationResourceManager,
   progress: (ratio: number) => void,
-  options: { readonly cacheOnly?: boolean; readonly forceRefresh?: boolean } = {},
+  options: { readonly cacheOnly?: boolean } = {},
 ): Promise<Initialized> {
-  let previous: LibraryMetadata | undefined;
+  let previous = !options.cacheOnly && manager === mediaManager ? library.metadata ?? undefined : undefined;
+  const storedMaster = (server: MasterServer) => previous?.masters?.[server]
+    ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
   const metadataDescriptor = descriptor("catalog-v3", "https://api.garupa.jp/api/application", "json");
   const provider: ResourceCatalogProvider = {
     provider: owner,
@@ -428,62 +385,70 @@ async function initialize(
       ? resourceAccepted(undefined) : resourceRejected("invalid-resource-request", "official.incomplete-cache", "Expected one payload."),
     install: async resource => {
       let mediaScan: Promise<OfficialSourceMedia> | undefined;
-      let metadata: LibraryMetadata | undefined;
-      let refreshFailure = "";
-      const publish = () => { lastMetadataInstall = { seq: lastMetadataInstall.seq + 1, metadata, failure: refreshFailure }; };
+      const failedServers: MasterServer[] = [];
       try {
         let bytes: Uint8Array, mediaType: string;
         if (resource.ref.id === metadataDescriptor.ref.id) {
           // The library's progress (the startup download screen) moves as each of these downloads ends: the masters
           // take minutes on a slow link, and nothing else reports meanwhile.
-          const downloads = OFFICIAL_SERVER_ORDER.length + 3;
+          const servers = OFFICIAL_SERVER_ORDER.filter(server => !session.masters[server]);
+          const scan = !session.media || !!session.media.failures?.length;
+          const downloads = servers.length + Number(!session.index) + Number(!session.bands) + Number(scan);
           let downloaded = 0;
           const counted = <T,>(task: Promise<T>): Promise<T> => task.finally(() => progress(0.9 * ++downloaded / downloads));
-          mediaScan = counted(fetchOfficialSourceMedia(cachedSourceMedia(previous)));
-          // Drain every independent task before publishing or falling back, so
-          // failed metadata cannot leave a second scan running in the background.
-          // A server whose master does not download keeps its stored one, or is left out (its own songs missing this
-          // run); the library fails only when no server has one.
-          const masterFailures: string[] = [], masterFailureCauses: unknown[] = [];
-          const masterRequests = Promise.all(OFFICIAL_SERVER_ORDER.map(async server => {
-            const stored = previous?.masters?.[server] ?? (server === "jp" && !previous?.masters ? previous?.official : undefined);
-            // A fresh install's jp master may already be on its way (prefetched for full-length marks): that same
-            // request is awaited rather than sent again, and then let go.
+
+          // Start independent requests before awaiting any result. Only a server's own version
+          // negotiation must precede downloading its master.
+          const masterRequests = Promise.allSettled(servers.map(server => {
+            const stored = storedMaster(server);
             const prefetched = server === "jp" && !stored ? standaloneMaster : undefined;
-            const fetched = prefetched === undefined ? refreshOfficialMaster(stored, server)
-              : prefetched.then(master => master ?? refreshOfficialMaster(stored, server))
-                .finally(() => { if (standaloneMaster === prefetched) standaloneMaster = undefined; });
-            try { return [server, await counted(fetched)] as const; }
-            catch (failure) {
-              masterFailures.push(describeFailure(`${server} 主表下载失败`, failure, "line"));
-              masterFailureCauses.push(failure);
-              appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: failure });
-              return [server, stored] as const;
-            }
+            if (!prefetched) return counted(refreshOfficialMaster(stored, server));
+            standaloneMaster = undefined;
+            return counted(prefetched.then(value => {
+              if (!value) throw new Error(OFFICIAL_LIBRARY_UNAVAILABLE);
+              return value;
+            }));
           }));
-          const results = await Promise.allSettled([
-            masterRequests,
-            // Revalidated every start: Bestdori corrects these files between master updates.
-            counted(fetchBestdoriSongIndex(previous?.index && previous.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined)),
-            counted(revalidateBestdoriBandsAll1(previous?.bandsSource)),
+          mediaScan = scan ? counted(fetchOfficialSourceMedia(session.media ?? cachedSourceMedia(previous), !!session.media))
+            : Promise.resolve(session.media!);
+          const shared = Promise.allSettled([
+            session.index ?? counted(fetchBestdoriSongIndex(previous?.indexEtag ? { etag: previous.indexEtag, value: previous.index } : undefined)),
+            session.bands ?? counted(revalidateBestdoriBandsAll1(previous?.bandsSource)),
             mediaScan,
           ] as const);
-          const unwrap = <T,>(result: PromiseSettledResult<T>): T => {
-            if (result.status === "rejected") throw result.reason;
-            return result.value;
-          };
-          const masters = Object.fromEntries(unwrap(results[0]).flatMap(([server, snapshot]) =>
-            snapshot ? [[server, snapshot]] : [])) as Partial<Record<MasterServer, OfficialMasterSnapshot>>;
-          const indexSource = unwrap(results[1]), bandsSource = unwrap(results[2]), sourceMedia = unwrap(results[3]);
-          appLog("info", "official.bestdori-revalidated", { indexNotModified: indexSource.notModified, bandsNotModified: bandsSource.notModified });
-          const index = indexSource.value, bands = structuredClone(bandsSource.value);
-          const { cn } = masters;
+          const [results, [indexResult, bandsResult, mediaResult]] = await Promise.all([masterRequests, shared]);
+          const failures: unknown[] = [];
+          const masters: OfficialMasterSources = { ...session.masters };
+          for (const [i, result] of results.entries()) {
+            const server = servers[i]!;
+            if (result.status === "fulfilled") {
+              masters[server] = session.masters[server] = result.value;
+              continue;
+            }
+            const stored = storedMaster(server);
+            if (stored) masters[server] = stored;
+            failedServers.push(server);
+            failures.push(result.reason);
+            appLog("warn", "official.master-unavailable", { server, cached: !!stored, error: result.reason });
+          }
+          if (indexResult.status === "fulfilled") session.index = indexResult.value;
+          if (bandsResult.status === "fulfilled") session.bands = bandsResult.value;
+          if (mediaResult.status === "fulfilled") session.media = mediaResult.value;
           const base = OFFICIAL_SERVER_ORDER.map(server => masters[server]).find(snapshot => snapshot !== undefined);
           if (!base) {
-            appLog("error", "official.master-none", { failures: masterFailures });
-            throw withCommonCause(new UserFacingError(OFFICIAL_LIBRARY_UNAVAILABLE), masterFailureCauses);
+            appLog("error", "official.master-none", { failures });
+            throw withCommonCause(new Error(OFFICIAL_LIBRARY_UNAVAILABLE), failures);
           }
-          if (masterFailures.length) refreshFailure = masterFailures.join("；");
+          if (indexResult.status === "rejected") throw indexResult.reason;
+          if (bandsResult.status === "rejected") throw bandsResult.reason;
+          if (mediaResult.status === "rejected") throw mediaResult.reason;
+          const indexSource = indexResult.value, bandsSource = bandsResult.value, sourceMedia = mediaResult.value;
+          appLog("info", "official.bestdori-revalidated", { failedServers,
+            indexNotModified: indexSource.notModified, bandsNotModified: bandsSource.notModified });
+          const index = indexSource.value, bands = structuredClone(bandsSource.value);
+          const { cn } = masters;
+          const refreshFailure = failures.map((failure, i) =>
+            describeFailure(`${failedServers[i]} 主表下载失败`, failure, "line")).join("；");
           const capturedAt = Date.now();
           const merged = mergeOfficialMusic(masters, capturedAt);
           const official = { ...base, master: merged.master };
@@ -541,10 +506,10 @@ async function initialize(
           progress(0.9);
           const previewUrls = Object.fromEntries(Object.entries(sourceMedia.previews).map(([key, values]) => [key, values[0]!.url]));
           const jacketUrls = Object.fromEntries(Object.entries(sourceMedia.jackets).map(([key, values]) => [key, values[0]!.url]));
-          metadata = { version: 2, official, masters, indexEtag: indexSource.etag,
+          const metadata: LibraryMetadata = { version: 2, official, masters, indexEtag: indexSource.etag,
             bandsSource: { etag: bandsSource.etag, value: bandsSource.value }, songServers: merged.songServers, difficultyServers: merged.difficultyServers, index, songs, bands, previewUrls, jacketUrls, sourceMedia, capturedAt };
-          publish();
           bytes = new TextEncoder().encode(JSON.stringify(metadata)); mediaType = "application/json";
+          session.installed = { metadata, failure: refreshFailure };
         } else {
           const blob = await fetchBestdoriFileBlob(resource.source.assetBaseUrl,
             resource.kind === "audio" ? "audio/mpeg" : "image/png", "官方选曲资源");
@@ -557,12 +522,12 @@ async function initialize(
       } catch (error) {
         // Keep the complete old master while reusing this attempt's media scan.
         if (resource.ref.id === metadataDescriptor.ref.id && previous) {
-          refreshFailure = userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE;
+          const refreshFailure = userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE;
           appLog("warn", "official.catalog-offline", { error });
           try {
             const sourceMedia = await (mediaScan ?? fetchOfficialSourceMedia(cachedSourceMedia(previous)));
-            metadata = { ...previous, sourceMedia };
-            publish();
+            const metadata = { ...previous, sourceMedia };
+            session.installed = { metadata, failure: refreshFailure };
             return resourceAccepted({ descriptor: resource, files: [{ logicalPath: "payload", mediaType: "application/json",
               bytes: new TextEncoder().encode(JSON.stringify(metadata)) }] });
           } catch (repairError) {
@@ -574,10 +539,10 @@ async function initialize(
       }
     },
   };
-  useCatalogProvider(manager, provider);
+  const session = accepted(officialMusicSession(manager, provider));
   accepted(manager.registerNetworkResource(metadataDescriptor));
   // Read an installed record without initiating an implicit network refresh.
-  const cached = accepted(await manager.listResources({ provider: owner })).find(item => item.ref.id === metadataDescriptor.ref.id && item.files !== null);
+  const cached = !previous && accepted(await manager.listResources({ provider: owner })).find(item => item.ref.id === metadataDescriptor.ref.id && item.files !== null);
   if (cached) {
     try {
       const receipt = accepted(await manager.createSnapshotFromRefs({ catalog: cached.ref }));
@@ -589,55 +554,57 @@ async function initialize(
     } catch (error) { appLog("warn", "official.catalog-cache-invalid", { error }); }
   }
   /** One network revalidation through the provider; offline falls back to the cache it started from. */
-  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string; unreachable?: boolean }> => {
-    const before = lastMetadataInstall.seq;
+  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string }> => {
+    const before = session.installed;
     try {
       accepted(await manager.ensureAvailable(metadataDescriptor.ref, { refresh: true }));
-      const installed = lastMetadataInstall;
-      return installed.seq === before ? { metadata: undefined, error: "" } : { metadata: installed.metadata, error: installed.failure };
+      const installed = session.installed;
+      if (!installed || installed === before) throw new Error(OFFICIAL_LIBRARY_UNAVAILABLE);
+      return { metadata: installed.metadata, error: installed.failure };
     } catch (failure) {
       appLog("warn", "official.catalog-offline", { error: failure });
-      return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE, unreachable: isNetworkUnreachable(failure) };
+      return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
     }
   };
   if (options.cacheOnly && !previous) {
     return { library: await buildLibrary(manager, undefined, "", progress) };
   }
-  if (previous && !options.forceRefresh) {
+  if (previous) {
     // The cached library opens at once. Revalidation runs as background transfers (no download screen) and
     // replaces the library when it finishes; pages opened after that read the new one.
     const cachedPrevious = previous;
-    const opened = await buildLibrary(manager, cachedPrevious, "", progress);
+    const opened = library.metadata === cachedPrevious ? library : await buildLibrary(manager, cachedPrevious, "", progress);
     return { library: opened, revalidate: () => inBackgroundNetwork(async () => {
       const finish = startOperation("official.background-refresh");
       try {
         const refreshed = await refresh();
-        revalidationFailedAt = refreshed.error ? Date.now() : 0;
         if (!refreshed.metadata || refreshed.metadata === cachedPrevious) {
-          if (!refreshed.error) { libraryState = "ready"; emitLibraryChanged(); }
+          library = { ...opened, error: refreshed.error };
+          libraryState = loadedState(library);
+          emitLibraryChanged();
           finish(undefined, { changed: false, error: refreshed.error });
           return;
         }
         const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {});
         library = next;
         // A failed revalidation (offline) keeps the cached state so opening the selection page later tries again.
-        libraryState = refreshed.error ? "cached" : "ready";
+        libraryState = loadedState(next);
         emitLibraryChanged();
         finish(undefined, { changed: true, songs: next.songs.length, error: refreshed.error });
-      } catch (error) { finish(error); }
+      } catch (error) { finish(error); throw error; }
     }) };
   }
   const refreshed = await refresh();
-  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress, refreshed.unreachable) };
+  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress) };
 }
 
 /** Songs, media bindings and the limited skin list built from one library metadata. */
 async function buildLibrary(manager: ApplicationResourceManager, metadata: LibraryMetadata | undefined, error: string,
-  progress: (ratio: number) => void, unreachable = false): Promise<OfficialLibrary> {
+  progress: (ratio: number) => void): Promise<OfficialLibrary> {
   // The limited skin list is read from the same masters the library carries, online or from the cache.
   setOfficialLimitedSkins(limitedSkinsFromMasters(metadata?.masters ?? {}));
   mediaManager = manager;
-  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [], unreachable };
+  if (!metadata) return { songs: [], metadata: null, media: new Map(), error, mediaFailures: [] };
   for (const failure of metadata.sourceMedia?.failures ?? []) {
     appLog("warn", "official.media-catalog-incomplete", { failure });
   }

@@ -4,6 +4,9 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::time::Duration;
 
+// Total timeout for the small application and App Store version responses only.
+const VERSION_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn regional_schema(server: &str) -> Result<&'static str, String> {
     match server {
         "jp" => Ok(include_str!("../../src/data/official/schema-jp.json")),
@@ -44,12 +47,16 @@ pub async fn official_music_request(client_version: String, data_version: Option
     let mut url = reqwest::Url::parse(base).and_then(|base| base.join(if master { "suite/master" } else { "application" })).map_err(|e| e.to_string())?;
     url.query_pairs_mut().append_pair("appVersion", &client_version);
     if let Some(value) = data_version { url.query_pairs_mut().append_pair("dataVersion", &value); }
-    let client = crate::system_proxy::apply(reqwest::Client::builder()).default_headers(headers)
-        // Idle, not total: a master downloads for minutes on a slow link while data keeps arriving.
-        .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
-        .build().map_err(|e| e.to_string())?;
-    let bytes = super::download::get_in(&client, url.as_str(), None, || Ok(Vec::new()), background.unwrap_or(false))
-        .await?;
+    let builder = crate::system_proxy::apply(reqwest::Client::builder()).default_headers(headers);
+    let client = if master {
+        // A master can download for minutes on a slow link while data keeps arriving.
+        builder.connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(60))
+    } else {
+        builder.timeout(VERSION_REQUEST_TIMEOUT)
+    }.build().map_err(|e| e.to_string())?;
+    // Failed regions retry on the next visit to song selection.
+    let bytes = super::download::receive(&client, url.as_str(), None, || Ok(Vec::new()),
+        background.unwrap_or(false), None, 1).await?;
     let server = server.to_owned();
     Ok(tauri::async_runtime::spawn_blocking(move || decode_response(bytes, master, &protocol, &server)).await.map_err(|e| e.to_string())??)
 }
@@ -66,7 +73,7 @@ pub async fn official_store_version(server: String) -> Result<String, String> {
         _ => return Err("不支持的官方服务器".to_string()),
     };
     let client = crate::system_proxy::apply(reqwest::Client::builder())
-        .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
+        .timeout(VERSION_REQUEST_TIMEOUT)
         .build().map_err(|e| e.to_string())?;
     let url = format!("https://itunes.apple.com/lookup?bundleId={bundle_id}&country={country}");
     let response = client.get(&url).send().await.map_err(|e| format!("商店版本查询失败：{e}"))?;

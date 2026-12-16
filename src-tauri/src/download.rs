@@ -135,7 +135,7 @@ pub async fn get<W: Write>(
     cookie: Option<&str>,
     destination: impl FnMut() -> std::io::Result<W>,
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, false, None).await
+    receive(client, url, cookie, destination, false, None, ATTEMPTS).await
 }
 
 /// `get`, reported as a background transfer when `background`: progress only, never the download screen.
@@ -146,7 +146,7 @@ pub async fn get_in<W: Write>(
     destination: impl FnMut() -> std::io::Result<W>,
     background: bool,
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, background, None).await
+    receive(client, url, cookie, destination, background, None, ATTEMPTS).await
 }
 
 /// A conditional GET: with the ETag of a stored copy, the server answers 304 when it still holds.
@@ -160,19 +160,20 @@ pub async fn get_conditional_in<W: Write>(
     destination: impl FnMut() -> std::io::Result<W>,
     background: bool,
 ) -> Result<W, DownloadError> {
-    receive(client, url, cookie, destination, background, Some(conditional)).await
+    receive(client, url, cookie, destination, background, Some(conditional), ATTEMPTS).await
 }
 
-async fn receive<W: Write>(
+pub(super) async fn receive<W: Write>(
     client: &reqwest::Client,
     url: &str,
     cookie: Option<&str>,
     mut destination: impl FnMut() -> std::io::Result<W>,
     background: bool,
     mut conditional: Option<&mut Conditional<'_>>,
+    attempts: usize,
 ) -> Result<W, DownloadError> {
     let mut activity = if background { ActiveTransfer::begin_background() } else { ActiveTransfer::begin() };
-    for attempt in 1..=ATTEMPTS {
+    for attempt in 1..=attempts {
         activity.progress(0, None);
         let result = async {
             let mut request = super::with_optional_cookie_header(client.get(url), cookie);
@@ -196,7 +197,7 @@ async fn receive<W: Write>(
                             .map(|time| time.duration_since(std::time::SystemTime::now()).unwrap_or_default())));
                 let retryable = matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504);
                 // The server asked for a wait longer than this action waits (see the retry below).
-                let busy = retryable && attempt < ATTEMPTS && retry_after.is_some_and(|delay| delay > Duration::from_secs(30));
+                let busy = retryable && attempt < attempts && retry_after.is_some_and(|delay| delay > Duration::from_secs(30));
                 let summary = if busy { format!("服务器繁忙（HTTP {}），请稍后再试。", status.as_u16()) }
                     else { format!("服务器返回异常（HTTP {}），请稍后重试。", status.as_u16()) };
                 return Err(DownloadError { message: format!("http status {status} at {}", endpoint(url)),
@@ -216,18 +217,18 @@ async fn receive<W: Write>(
         }.await;
         match result {
             Ok(output) => {
-                if attempt > 1 { log::info!(target: "garupa::download", "recovered attempt={attempt}/{ATTEMPTS} endpoint={}", endpoint(url)); }
+                if attempt > 1 { log::info!(target: "garupa::download", "recovered attempt={attempt}/{attempts} endpoint={}", endpoint(url)); }
                 return Ok(output);
             }
             Err(mut error) => {
                 let delay = error.retry_after.unwrap_or(Duration::from_secs(1 << (attempt - 1)));
                 // Do not retry before Retry-After, or keep an action waiting indefinitely.
-                if !error.retryable || attempt == ATTEMPTS || delay > Duration::from_secs(30) {
-                    error.message = format!("{}; attempts={attempt}/{ATTEMPTS}", error.message);
+                if !error.retryable || attempt == attempts || delay > Duration::from_secs(30) {
+                    error.message = format!("{}; attempts={attempt}/{attempts}", error.message);
                     log::error!(target: "garupa::download", "failed endpoint={} {}", endpoint(url), error.message);
                     return Err(error);
                 }
-                log::warn!(target: "garupa::download", "retry attempt={attempt}/{ATTEMPTS} delay_ms={} endpoint={} reason={}", delay.as_millis(), endpoint(url), error.message);
+                log::warn!(target: "garupa::download", "retry attempt={attempt}/{attempts} delay_ms={} endpoint={} reason={}", delay.as_millis(), endpoint(url), error.message);
                 tokio::time::sleep(delay).await;
             }
         }

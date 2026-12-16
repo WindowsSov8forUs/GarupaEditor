@@ -30,7 +30,7 @@ export interface OfficialSourceMedia {
 
 /** Resolve provider filenames independently in each region; never derive jacket
  * bundles from song IDs or let a later region overwrite a higher-priority one. */
-export async function fetchOfficialSourceMedia(previous?: OfficialSourceMedia): Promise<OfficialSourceMedia> {
+export async function fetchOfficialSourceMedia(previous?: OfficialSourceMedia, retryFailed = false): Promise<OfficialSourceMedia> {
   const result: OfficialSourceMedia = { jackets: {}, previews: {}, audio: {}, failures: [], folders: { ...previous?.folders }, infoEtags: {} };
   const retain = (server: OfficialServer, prefix = "") => {
     for (const family of ["jackets", "previews", "audio"] as const) {
@@ -49,8 +49,14 @@ export async function fetchOfficialSourceMedia(previous?: OfficialSourceMedia): 
       const endpoint = `/api/explorer/${server}/assets/_info.json`;
       try {
         // Only a region whose earlier scan completed may reuse it on 304; one with failures scans again.
-        const reusable = previous?.infoEtags?.[server] !== undefined && !(previous.failures ?? []).some(value => value.includes(`/api/explorer/${server}/`));
-        const info = await fetchBestdoriJsonIfChanged(endpoint, reusable ? previous!.infoEtags![server] : undefined, `bestdori ${server} assets info`);
+        const failed = previous?.failures?.some(value => value.startsWith(`/api/explorer/${server}/`));
+        const etag = previous?.infoEtags?.[server];
+        if (retryFailed && !failed) {
+          retain(server);
+          if (etag) result.infoEtags![server] = etag;
+          return;
+        }
+        const info = await fetchBestdoriJsonIfChanged(endpoint, failed ? undefined : etag, `bestdori ${server} assets info`);
         if (info.notModified) {
           retain(server);
           result.infoEtags![server] = info.etag;

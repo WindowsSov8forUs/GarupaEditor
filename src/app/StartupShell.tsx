@@ -164,8 +164,9 @@ export default function StartupShell() {
   // cached library (a fresh install) only the jp master is fetched, for full-length marks on community imports.
   useEffect(() => {
     if (phase !== "ready" || !manager) return;
-    void import("../services/officialMusicLibrary").then(module =>
-      module.refreshCachedOfficialMusicInBackground() || module.prefetchStandaloneOfficialMaster());
+    void import("../services/officialMusicLibrary").then(module => {
+      if (!module.refreshCachedOfficialMusicInBackground()) module.prefetchStandaloneOfficialMaster();
+    });
   }, [phase, manager]);
   // Blobs no record, workspace record or snapshot refers to any more (revisions replaced since, removed resources)
   // are removed once a run, a while after startup so the home page is not held behind the resource lock.
