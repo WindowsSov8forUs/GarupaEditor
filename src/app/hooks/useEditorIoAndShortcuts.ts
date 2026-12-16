@@ -1,3 +1,4 @@
+import { encodeStageFile, decodeStageFile } from "../../project/stageCommandFile";
 import type { ProjectStageCommand } from "../../project/chartProject";
 import { describeJsonItem } from "../../chart/conversion";
 import { isRecord } from "../../isRecord";
@@ -154,7 +155,7 @@ function formatChartCode(jsonText: string): string {
 export function useEditorIoAndShortcuts(params: any) {
   const {
     project,
-    onNewProject,
+    onNewProject, editStageCommands, stageEditor,
     metadata,
     settings,
     appOptionSettings,
@@ -385,6 +386,7 @@ export function useEditorIoAndShortcuts(params: any) {
   };
   const [isImportJsonModalOpen, setIsImportJsonModalOpen] = useState(false);
   const [importJsonModalLevel, setImportJsonModalLevel] = useState<ImportJsonModalLevel>("chart");
+  const editingCurrentChart = useRef(false);
   const [importJsonText, setImportJsonText] = useState("");
   const [importOfficialChartId, setImportOfficialChartId] = useState("");
   const [importOfficialChartDifficulty, setImportOfficialChartDifficulty] = useState<OfficialChartDifficulty>("EASY");
@@ -493,7 +495,7 @@ export function useEditorIoAndShortcuts(params: any) {
         target instanceof HTMLSelectElement ||
         target?.isContentEditable === true;
 
-      if (isTypingTarget) {
+      if (isTypingTarget || document.querySelector(".modal-transition-mask")) {
         return;
       }
 
@@ -522,6 +524,15 @@ export function useEditorIoAndShortcuts(params: any) {
         return;
       }
 
+      if (stageEditor.active) {
+        if (event.key === "Delete") { event.preventDefault(); stageEditor.remove(); }
+        if (event.key === "Escape" && stageEditor.pasting) stageEditor.paste(null);
+        if (primaryModifier && !event.altKey && !event.shiftKey) {
+          if (event.key.toLowerCase() === "c") { event.preventDefault(); stageEditor.copy(); }
+          if (event.key.toLowerCase() === "v") { event.preventDefault(); stageEditor.paste(stageEditor.pointer.current); }
+        }
+        return;
+      }
       if (
         primaryModifier &&
         !event.altKey &&
@@ -594,7 +605,7 @@ export function useEditorIoAndShortcuts(params: any) {
     NOTE_TYPES,
     appOptionSettings.spRhythmNoteEnabled,
     clearSelection,
-    confirmClearAllNotes,
+    confirmClearAllNotes, stageEditor,
     deleteSelectedNotes,
     selectedSegmentKeys,
     selectedNoteIds,
@@ -635,13 +646,28 @@ export function useEditorIoAndShortcuts(params: any) {
     setIsExportJsonModalOpen(false);
   };
 
-  /** 导出为 Bestdori V2: the chart as Bestdori V2 JSON, saved to a file the user picks. */
-  const exportBestdoriV2ToFile = async () => {
-    appLog("info", "editor.action", { action: "exportBestdoriV2ToFile" });
-    if (isExportJsonSaving || rejectUnprojectableChart()) return;
-    const fileName = `${sanitizeFileName(metadata.title).replace(/\.json$/i, "")}.bestdori.json`;
+  const stageFileInput = useRef<HTMLInputElement>(null);
+  const currentProject = useRef(project);
+  currentProject.current = project;
+  const importStageFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const before = project;
     try {
-      const jsonText = JSON.stringify(convertGarupaChartJsonToBestdoriV2(currentProjection().json));
+      const commands = decodeStageFile(await file.text());
+      if (currentProject.current !== before) throw new UserFacingError("读取期间工程已改动，请重新导入指令谱。");
+      editStageCommands(commands);
+    } catch (error) {
+      showDialog(failureText("指令谱导入失败", error, "editor.stage.import-failed"), "error");
+    }
+  };
+
+  const saveJsonFile = async (suffix: string, label: string, content: () => string) => {
+    if (isExportJsonSaving) return;
+    const fileName = `${sanitizeFileName(metadata.title).replace(/\.json$/i, "")}.${suffix}.json`;
+    try {
+      const jsonText = content();
       if (!isTauriRuntimeEnvironment()) {
         const url = URL.createObjectURL(new Blob([jsonText], { type: "application/json;charset=utf-8" }));
         const link = document.createElement("a");
@@ -657,12 +683,22 @@ export function useEditorIoAndShortcuts(params: any) {
       const savedPath = isMobileRuntime()
         ? await saveFileToDevice(fileName, "application/json", new TextEncoder().encode(jsonText))
         : await invoke<string | null>("save_chart_json_via_dialog", { defaultFileName: fileName, jsonText });
-      if (savedPath) showDialog(`Bestdori V2 谱面已导出到 ${savedPath.replace(/\\/g, "/")}`);
+      if (savedPath) showDialog(`${label}已导出到 ${savedPath.replace(/\\/g, "/")}`);
     } catch (error) {
-      showDialog(failureText("Bestdori V2 谱面导出失败", error, "editor.chart.export-bestdori-v2-failed"), "error");
+      showDialog(failureText(`${label}导出失败`, error, `editor.chart.export-${suffix}-failed`), "error");
     } finally {
       setIsExportJsonSaving(false);
     }
+  };
+
+  const exportBestdoriV2ToFile = async () => {
+    appLog("info", "editor.action", { action: "exportBestdoriV2ToFile" });
+    if (rejectUnprojectableChart()) return;
+    await saveJsonFile("bestdori", "Bestdori V2 谱面", () => JSON.stringify(convertGarupaChartJsonToBestdoriV2(currentProjection().json)));
+  };
+  const exportStageFile = async () => {
+    const commands = project.chart.stageCommands;
+    if (commands) await saveJsonFile("stage", "指令谱", () => encodeStageFile(commands));
   };
 
   const triggerJsonImport = () => {
@@ -674,6 +710,7 @@ export function useEditorIoAndShortcuts(params: any) {
   };
 
   const openImportJsonModal = () => {
+    editingCurrentChart.current = true;
     const projection = currentProjection();
     setImportJsonText(formatChartCode(projection.error === null ? JSON.stringify(projection.json) : ""));
     setImportJsonModalLevel("chart");
@@ -700,7 +737,7 @@ export function useEditorIoAndShortcuts(params: any) {
   };
 
   const applyParsedGarupaChartJson = (
-    parsed: unknown, preserveForPlay = false, commands?: readonly ProjectStageCommand[],
+    parsed: unknown, preserveForPlay = false, commands?: readonly ProjectStageCommand[], editCurrent = false,
   ): AppliedGarupaChartJsonSummary => {
     if (!Array.isArray(parsed)) {
       throw new UserFacingError("谱面代码最外层必须是数组（以 [ 开头、] 结尾）。");
@@ -987,7 +1024,7 @@ export function useEditorIoAndShortcuts(params: any) {
     const importedNotes = sortNotes(demotedTails.size === 0 ? widthAdjustedNotes
       : widthAdjustedNotes.map((note: ChartNote) => demotedTails.get(note.id) ?? note));
 
-    onNewProject(preserveForPlay, commands);
+    if (!editCurrent) onNewProject(preserveForPlay, commands);
     setMetadata(nextMetadata);
     setSettings((current: ChartSettings) => ({
       laneCount: current.laneCount,
@@ -1061,7 +1098,7 @@ export function useEditorIoAndShortcuts(params: any) {
     appLog("info", "editor.action", { action: "applyImportJsonText" });
     try {
       const parsed: unknown = parseChartJsonText(importJsonText, "谱面代码");
-      const summary = applyParsedGarupaChartJson(parsed);
+      const summary = applyParsedGarupaChartJson(parsed, false, undefined, editingCurrentChart.current);
       applyChartImportStatus("已应用 JSON 文本", summary);
       setImportJsonModalLevel("chart");
       setIsImportJsonModalOpen(false);
@@ -1670,6 +1707,7 @@ export function useEditorIoAndShortcuts(params: any) {
       const text = await file.text();
       const parsed: unknown = parseChartJsonText(text, "谱面文件");
       const converted = convertBestdoriV2ToGarupaChartJson(parsed);
+      editingCurrentChart.current = false;
       setImportJsonText(formatChartCode(JSON.stringify(converted)));
       setImportJsonModalLevel("chart");
     } catch (error) {
@@ -2099,7 +2137,7 @@ export function useEditorIoAndShortcuts(params: any) {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile,
+    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
     undoLastNote,
     redoLastNote,
     clearAllNotes,

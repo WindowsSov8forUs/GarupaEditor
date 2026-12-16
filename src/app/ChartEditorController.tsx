@@ -56,6 +56,8 @@ import { playbackAnchorFromBottom, useEditorGeometry } from "./hooks/useEditorGe
 import { useEditorIoAndShortcuts } from "./hooks/useEditorIoAndShortcuts";
 import { useEditorSessionCache } from "./hooks/useEditorSessionCache";
 import { buildConnectionSegments, buildSimultaneousSegments, useEditorRenderModel, type RenderConnectionSegment } from "./hooks/useEditorRenderModel";
+import { useStageEditor } from "./hooks/useStageEditor";
+import { sameStageCommands, type StageScore } from "./stageCommandEdits";
 import { useStableEvents } from "./hooks/useStableEvents";
 import { EDITOR_EDGE_SOFTNESS } from "./editorEdgeMask";
 import { DEFAULT_SLIDE_FIT_SETTINGS, type SlideFitSettings } from "./slideFitShapes";
@@ -274,6 +276,7 @@ type ResolvedPlaybackSeSources = {
 };
 
 type EditorUndoSnapshot = {
+  stageCommands?: StageScore;
   notes: ChartNote[];
   slideChains: SlideChain[];
   bpmEvents: ChartBpmEvent[];
@@ -334,7 +337,7 @@ function sameRows(a: readonly object[], b: readonly object[]): boolean {
 }
 /** Whether two edit states hold the same chart content, whatever their array identities. */
 function sameUndoContent(a: EditorUndoSnapshot, b: EditorUndoSnapshot): boolean {
-  return sameRows(a.notes, b.notes) && sameRows(a.slideChains, b.slideChains) && sameRows(a.bpmEvents, b.bpmEvents)
+  return sameStageCommands(a.stageCommands, b.stageCommands) && sameRows(a.notes, b.notes) && sameRows(a.slideChains, b.slideChains) && sameRows(a.bpmEvents, b.bpmEvents)
     && (a.timingGroups === b.timingGroups || JSON.stringify(a.timingGroups) === JSON.stringify(b.timingGroups))
     && JSON.stringify(undoLaneChanges(a)) === JSON.stringify(undoLaneChanges(b));
 }
@@ -403,7 +406,7 @@ function ChartEditorController() {
   const [selectedTimingGroupId, setSelectedTimingGroupId] = useState<ChartTimingGroupId>(GLOBAL_TIMING_GROUP_ID);
   const [isTimingGroupPanelOpen, setIsTimingGroupPanelOpen] = useState(false);
   const [isTimingGroupModeEnabled, setIsTimingGroupModeEnabled] = useState(false);
-  const [isSvPreviewEnabled, setIsSvPreviewEnabled] = useState(false);
+  const [svPreference, setIsSvPreviewEnabled] = useState(false);
   /** Multi-select mode: a press or a marquee toggles what it reaches instead of replacing the selection. Ctrl/Cmd
    * held is the same for that press. */
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
@@ -491,6 +494,7 @@ function ChartEditorController() {
   const timingGroupsRef = useRef(timingGroups);
   const svEventsRef = useRef(svEvents);
   const laneChangeBeats = useMemo(() => settings.laneChangeBeats ?? NO_LANE_CHANGES, [settings.laneChangeBeats]);
+  const stageCommandsRef = useRef(stageCommands);
   const laneChangeBeatsRef = useRef<number[]>(laneChangeBeats);
   const undoStackRef = useRef<EditorUndoSnapshot[]>([]);
   const redoStackRef = useRef<EditorUndoSnapshot[]>([]);
@@ -504,6 +508,7 @@ function ChartEditorController() {
     slideChains: snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })),
     bpmEvents: snapshot.bpmEvents.map((event) => ({ ...event })),
     timingGroups: ensureTimingGroups(snapshot.timingGroups),
+    stageCommands: snapshot.stageCommands,
     laneChangeBeats: [...undoLaneChanges(snapshot)],
   }), []);
 
@@ -513,6 +518,7 @@ function ChartEditorController() {
       slideChains: slideChainsRef.current,
       bpmEvents: bpmEventsRef.current,
       timingGroups: timingGroupsRef.current,
+      stageCommands: stageCommandsRef.current,
       laneChangeBeats: laneChangeBeatsRef.current,
     })
   ), [cloneUndoSnapshot]);
@@ -530,6 +536,7 @@ function ChartEditorController() {
       slideChains: slideChainsRef.current,
       bpmEvents: bpmEventsRef.current,
       timingGroups: timingGroupsRef.current,
+      stageCommands: stageCommandsRef.current,
       laneChangeBeats: laneChangeBeatsRef.current,
     };
   }, []);
@@ -540,6 +547,7 @@ function ChartEditorController() {
     bpmEventsRef.current = bpmEvents;
     timingGroupsRef.current = timingGroups;
     svEventsRef.current = svEvents;
+    stageCommandsRef.current = stageCommands;
     laneChangeBeatsRef.current = laneChangeBeats;
     // Every edit requested since the last commit is one step; edits that changed nothing record none.
     const sources = pendingUndoSourcesRef.current;
@@ -548,7 +556,7 @@ function ChartEditorController() {
     }
     // Derived updates (normalisations after an edit) may replace arrays without changing their content; such a
     // commit is not an edit, so the pending start state stays for the next real change.
-    if (sameUndoContent(sources, { notes, slideChains, bpmEvents, timingGroups, laneChangeBeats })) {
+    if (sameUndoContent(sources, { notes, slideChains, bpmEvents, timingGroups, laneChangeBeats, stageCommands })) {
       return;
     }
     pendingUndoSourcesRef.current = null;
@@ -565,7 +573,16 @@ function ChartEditorController() {
     }
     redoStackRef.current = [];
     setUndoVersion((previous) => previous + 1);
-  }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, svEvents, timingGroups]);
+  }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, stageCommands, svEvents, timingGroups]);
+
+  const editStageCommands = useCallback((commands: StageScore | undefined) => {
+    if (sameStageCommands(stageCommandsRef.current, commands)) return;
+    requestUndoCapture();
+    setStageCommands(commands);
+  }, [requestUndoCapture]);
+
+  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands);
+  const isSvPreviewEnabled = !stageEditor.active && svPreference;
 
   const resolveStateAction = useCallback(<T,>(
     action: SetStateAction<T>,
@@ -830,6 +847,7 @@ function ChartEditorController() {
     setSlideChainsState(snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })));
     setBpmEventsState(snapshot.bpmEvents.map((event) => ({ ...event })));
     setTimingGroupsState(ensureTimingGroups(snapshot.timingGroups));
+    setStageCommands(snapshot.stageCommands);
     restoreLaneChanges(undoLaneChanges(snapshot));
     setSelectedNoteIds([]);
     setUndoVersion((previous) => previous + 1);
@@ -867,6 +885,7 @@ function ChartEditorController() {
     setSlideChainsState(snapshot.slideChains.map((chain) => ({ ...chain, noteIds: [...chain.noteIds] })));
     setBpmEventsState(snapshot.bpmEvents.map((event) => ({ ...event })));
     setTimingGroupsState(ensureTimingGroups(snapshot.timingGroups));
+    setStageCommands(snapshot.stageCommands);
     restoreLaneChanges(undoLaneChanges(snapshot));
     setSelectedNoteIds([]);
     setUndoVersion((previous) => previous + 1);
@@ -1162,10 +1181,11 @@ function ChartEditorController() {
     const minimumBeats = beatsPerMeasure * 8;
     const fromAudio = audioBeatByAbsoluteTime;
     const fromNotes = maxNoteBeat + beatsPerMeasure;
-    const required = Math.max(minimumBeats, fromAudio, fromNotes);
+    const lastCommand = stageEditor.active && stageCommands?.length ? stageCommands[stageCommands.length - 1]!.beat : 0;
+    const required = Math.max(minimumBeats, fromAudio, fromNotes, lastCommand);
     const aligned = Math.ceil(required / beatsPerMeasure) * beatsPerMeasure;
     return aligned + beatsPerMeasure;
-  }, [audioBeatByAbsoluteTime, beatsPerMeasure, maxNoteBeat]);
+  }, [audioBeatByAbsoluteTime, beatsPerMeasure, maxNoteBeat, stageEditor.active, stageCommands]);
 
   const totalDurationSec = useMemo(() => {
     const durationFromTailBeat = beatToSeconds(totalBeats, bpmTimeline);
@@ -1214,6 +1234,17 @@ function ChartEditorController() {
     playbackLineModeRef.current = playbackLineMode;
   }, [playbackLineMode]);
   const noteById = useMemo(() => new Map(notes.map((note) => [note.id, note] as const)), [notes]);
+  const stageReference = useMemo(() => {
+    if (!stageEditor.active) return notes;
+    // Imported Longs are chains of two nodes. Show their duration even without a legacy endBeat.
+    const tails = new Map<string, number>();
+    for (const chain of slideChains) {
+      if (!chain.long) continue;
+      const end = noteById.get(chain.noteIds[chain.noteIds.length - 1]!)?.beat;
+      if (end !== undefined) tails.set(chain.noteIds[0]!, end);
+    }
+    return notes.map(n => tails.has(n.id) ? { ...n, endBeat: tails.get(n.id) } : n);
+  }, [stageEditor.active, notes, noteById, slideChains]);
   // While an edge of the selection frame is dragged, the notes are drawn as the drag would leave them. The
   // preview is render-only: the chart, its undo history and every interaction keep the committed notes.
   const [selectionWidthPreview, setSelectionWidthPreview] = useState<{
@@ -2439,7 +2470,7 @@ function ChartEditorController() {
     const kept = isFirstRestoreRef.current ? takeUndoHistory<EditorUndoSnapshot>(next.projectId, (present) =>
       sameUndoContent(present, { notes: next.chart.notes, slideChains: next.chart.slideChains,
         bpmEvents: next.chart.bpmEvents, timingGroups: ensureTimingGroups(next.chart.timingGroups),
-        laneChangeBeats: next.chart.settings.laneChangeBeats ?? [] })) : null;
+        stageCommands: next.chart.stageCommands, laneChangeBeats: next.chart.settings.laneChangeBeats ?? [] })) : null;
     isFirstRestoreRef.current = false;
     undoStackRef.current = kept?.undo ?? []; redoStackRef.current = kept?.redo ?? [];
     pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
@@ -2495,7 +2526,7 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile,
+    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
     handleJsonImport,
@@ -2511,8 +2542,12 @@ function ChartEditorController() {
     applyBestdoriSkinSelection,
     downloadProgress,
   } = useEditorIoAndShortcuts({
-    project,
+    project, editStageCommands, stageEditor,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
+      // Imported chart setters run together. Never record a step pointing into the previous song.
+      discardUndoHistory();
+      isUndoRestoringRef.current = true;
+      queueMicrotask(() => { isUndoRestoringRef.current = false; });
       setStageCommands(commands);
       if (preserveForPlay) skipProjectWidthAdjustmentRef.current = true;
       else restartTimelineAtStart();
@@ -4530,9 +4565,9 @@ function ChartEditorController() {
   // The SV view and the timing group view are for ExGarupa: leaving it closes them (the latter back to 全部).
   useEffect(() => {
     if (isExGarupaEnabled) return;
-    if (isSvPreviewEnabled) setIsSvPreviewEnabled(false);
+    if (svPreference) setIsSvPreviewEnabled(false);
     if (isTimingGroupModeEnabled) setIsTimingGroupModeEnabled(false);
-  }, [isExGarupaEnabled, isSvPreviewEnabled, isTimingGroupModeEnabled]);
+  }, [isExGarupaEnabled, svPreference, isTimingGroupModeEnabled]);
   /** 时间组视图: null for 全部, else the group whose notes alone are editable. */
   const timingGroupView = isTimingGroupModeActive ? selectedTimingGroupId : null;
   // A timing group view puts new SV events into its group: switching to a group (not 全部) switches the SV tool's
@@ -5553,7 +5588,7 @@ function ChartEditorController() {
     onCurveToolConnectionClick: applyCurveToolOnConnection,
   });
   useCanvasPlayfieldBackend({
-    enabled: isSkinReady && isCanvasResourceReady,
+    enabled: isSkinReady && isCanvasResourceReady && !stageEditor.active,
     trackCanvasRef: playfieldTrackCanvasRef,
     noteCanvasRef: playfieldNoteCanvasRef,
     playfieldRef,
@@ -6130,6 +6165,9 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
+        stageCommands, editStageCommands, stageEditor,
+        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
+          totalBeats, totalSteps, verticalZoom, notes: stageReference, maxNoteBeat },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
@@ -6180,7 +6218,7 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        exportBestdoriV2ToFile,
+        exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
         overlayDialog,
         confirmOverlayDialog,
         cancelOverlayDialog,

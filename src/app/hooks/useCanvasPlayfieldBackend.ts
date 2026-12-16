@@ -1,5 +1,5 @@
 import { MAX_RENDER_DPR } from "../editorDisplayAxis";
-import { editorGridWindow, isSubdivisionLineHidden, type GridLineKind } from "../editorGridWindow";
+import { editorGridWindow, isSubdivisionLineHidden, GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../editorGridWindow";
 import {
   editorDirectionalBackLineWidth,
   editorDirectionalHeadGeometry,
@@ -23,15 +23,7 @@ import { spriteMeanColor } from "../spriteOpaqueBox";
 import { useEditorMainLoop, type EditorMainLoopFrame } from "./useEditorMainLoop";
 import type { RenderConnectionSegment, RenderSimultaneousSegment } from "./useEditorRenderModel";
 
-const GRID_COLOR = "rgb(125, 125, 125)";
-const GRID_BEAT_COLOR = "rgb(190, 190, 190)";
-const GRID_MEASURE_COLOR = "rgb(255, 255, 255)";
 export const GRID_SPAN_LANES = 7;
-const GRID_KIND_COLOR: Record<GridLineKind, string> = {
-  measure: GRID_MEASURE_COLOR,
-  beat: GRID_BEAT_COLOR,
-  subdivision: GRID_COLOR,
-};
 export const SV_LINE_COLOR = "rgb(255, 59, 114)";
 export const LANE_CHANGE_INEFFECTIVE_COLOR = "rgb(160, 160, 160)";
 /** Beats closer than 1e-6 are the same beat value (float noise from the beat grid). */
@@ -925,7 +917,7 @@ export function useCanvasPlayfieldBackend(params: {
           beatToY: snapshot.beatToY, yToBeat: snapshot.yToBeat, fullScan: snapshot.useFullGridScan })) {
           const y = yWorld - trackTop;
           context.strokeStyle = GRID_KIND_COLOR[kind];
-          context.lineWidth = 2;
+          context.lineWidth = GRID_LINE_WIDTH;
           context.beginPath();
           context.moveTo(gridLeft, y);
           context.lineTo(gridRight, y);

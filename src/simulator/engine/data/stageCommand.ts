@@ -4,7 +4,7 @@ export type StagePsylliumCommand = keyof typeof profile.commandMotions | keyof t
 
 export const characterTracks = ["chara1", "chara2", "chara3", "chara4", "chara5"] as const;
 export const characterMotions = { zun: "chara_zun", wave: "chara_wave" } as const;
-const musicSections = ["sabi", "default"] as const;
+export const musicSections = ["sabi", "default"] as const;
 
 export type CharacterTrack = typeof characterTracks[number];
 export type CharacterAction = keyof typeof characterMotions;
@@ -28,4 +28,13 @@ export function isStageAction(value: { track?: unknown; action?: unknown }): val
 
 export function isStagePsylliumCommand(value: unknown): value is StagePsylliumCommand {
   return typeof value === "string" && (Object.prototype.hasOwnProperty.call(profile.commandMotions, value) || Object.prototype.hasOwnProperty.call(profile.commandColors, value));
+}
+
+/** The two sides of the light stick column can be written independently. */
+export function stageSlot(note: StageAction): string {
+  return note.track === "psyllium" ? (note.action.startsWith("color_") ? "color" : "move") : note.track;
+}
+
+export function stageCell(note: StageAction & { beat: number }): string {
+  return note.beat + "/" + stageSlot(note);
 }
