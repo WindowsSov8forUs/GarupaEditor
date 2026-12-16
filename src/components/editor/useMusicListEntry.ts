@@ -16,9 +16,8 @@ export function useMusicListEntry(showList: (source: MusicSource) => void) {
 
   useLayoutEffect(() => () => { waiting.current = null; }, []);
   useLayoutEffect(() => {
-    if (!step) return;
-    // The indicator stays behind the choices. Only a running request takes input away from them.
-    return originalLoading.hold("network", {}, { blockInput: step === "loading" }).release;
+    if (step !== "loading") return;
+    return originalLoading.hold("network", {}, { blockInput: true }).release;
   }, [step]);
 
   const show = (source: MusicSource) => {
