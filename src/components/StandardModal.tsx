@@ -19,8 +19,6 @@ type StandardModalBaseProps = {
   closeLabel?: string;
   closeDisabled?: boolean;
   hideCloseAction?: boolean;
-  /** Added to the modal stack's z-index; confirmation dialogs use it to stay above other dialogs. */
-  layerOffset?: number;
   children: ReactNode;
 };
 
@@ -123,8 +121,7 @@ export function StandardValueModal<T>({
   ...props
 }: StandardValueModalProps<T>) {
   const { mounted, phase, renderedValue, transitionStyle, transitionRef } = useModalTransitionValue(value, props.motion);
-  const stackLayer = useModalLayer(value !== null, mounted);
-  const layerStyle = props.layerOffset ? { ...stackLayer, zIndex: Number(stackLayer.zIndex) + props.layerOffset } : stackLayer;
+  const layerStyle = useModalLayer(value !== null, mounted);
   useOriginalDialogInput(transitionRef, mounted, props.onClose, value === null || !!props.closeDisabled);
 
   if (!mounted || renderedValue === null) {
