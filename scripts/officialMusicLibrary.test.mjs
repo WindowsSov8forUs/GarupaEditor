@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { createServer } from "vite";
 
 const vite = await createServer({
-  configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false },
+  configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false, ws: false },
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
@@ -34,20 +34,7 @@ async function launch(backend) {
   const manager = new ApplicationResourceManager(backend, {});
   await manager.initialize();
   await library.restoreCachedOfficialMusic(manager);
-  return {
-    library,
-    async enter() {
-      await library.ensureOfficialMusicLibrary(manager);
-      if (library.isOfficialMusicLibraryRevalidating()) {
-        await new Promise(resolve => {
-          const stop = library.subscribeOfficialMusicLibrary(() => {
-            if (!library.isOfficialMusicLibraryRevalidating()) { stop(); resolve(); }
-          });
-        });
-      }
-      return library.getOfficialMusicLibrary();
-    },
-  };
+  return { library, enter: () => library.ensureOfficialMusicLibrary(manager) };
 }
 
 function network(t) {
@@ -128,4 +115,26 @@ test("all servers unavailable can recover on entry, and obsolete clients keep re
   net.calls.length = 0;
   assert.deepEqual(titles(await enter()), ["cn1", "en1", "jp1", "tw1"]);
   assert.deepEqual(net.calls, ["tw/version", "tw/master"]);
+});
+
+test("opening during startup waits for the existing refresh, including its failed regions", async t => {
+  const net = network(t);
+  const backend = new MemoryApplicationResourceBackend();
+  await (await launch(backend)).enter();
+  const { library, enter } = await launch(backend);
+  net.calls.length = 0;
+  net.offline.add("tw");
+  let release;
+  net.delay = new Promise(resolve => { release = resolve; });
+  assert.ok(library.refreshCachedOfficialMusicInBackground());
+  let opened = false;
+  const opening = enter().then(result => { opened = true; return result; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(net.calls.includes("tw/version"));
+  assert.equal(opened, false);
+  release();
+  const result = await opening;
+  assert.deepEqual(result.failedServers, ["tw"]);
+  assert.equal(result.songs.length, 4);
+  assert.equal(net.calls.filter(name => name === "tw/version").length, 1);
 });
