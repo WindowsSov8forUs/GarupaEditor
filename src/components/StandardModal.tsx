@@ -19,7 +19,7 @@ type StandardModalBaseProps = {
   closeLabel?: string;
   closeDisabled?: boolean;
   hideCloseAction?: boolean;
-  /** Added to the modal stack's z-index; confirmation dialogs use it to stay above fixed drawers (z-index 100). */
+  /** Added to the modal stack's z-index; confirmation dialogs use it to stay above other dialogs. */
   layerOffset?: number;
   children: ReactNode;
 };
