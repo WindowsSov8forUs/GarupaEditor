@@ -49,7 +49,6 @@ export interface OfficialLibrary {
   songs: readonly OfficialSong[]; metadata: LibraryMetadata | null;
   /** Each jacket and preview slot's sources, in preference order: downloaded when first read (readOfficialMedia). */
   media: ReadonlyMap<string, readonly NetworkResourceDescriptor[]>;
-  failedServers?: readonly MasterServer[];
   error: string; mediaFailures: readonly string[];
 }
 const owner = "official-music";
@@ -214,7 +213,7 @@ export function getOfficialMusicLibraryState(): OfficialLibraryState {
 /** Startup, entry and manual retry share one operation through the final merged snapshot. */
 function trackRefresh(task: () => Promise<void>): Promise<OfficialLibrary> {
   const run = task().catch(error => {
-    appLog("error", "official.startup-failed", { error });
+    appLog("error", "official.refresh-failed", { error });
     library = { ...library, error: userFacingReason(error) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
     libraryState = loadedState(library);
   }).then(() => library).finally(() => {
@@ -510,7 +509,7 @@ async function initialize(
           const metadata: LibraryMetadata = { version: 2, official, masters, indexEtag: indexSource.etag,
             bandsSource: { etag: bandsSource.etag, value: bandsSource.value }, songServers: merged.songServers, difficultyServers: merged.difficultyServers, index, songs, bands, previewUrls, jacketUrls, sourceMedia, capturedAt };
           bytes = new TextEncoder().encode(JSON.stringify(metadata)); mediaType = "application/json";
-          session.installed = { metadata, failure: refreshFailure, failedServers };
+          session.installed = { metadata, failure: refreshFailure };
         } else {
           const blob = await fetchBestdoriFileBlob(resource.source.assetBaseUrl,
             resource.kind === "audio" ? "audio/mpeg" : "image/png", "官方选曲资源");
@@ -528,7 +527,7 @@ async function initialize(
           try {
             const sourceMedia = await (mediaScan ?? fetchOfficialSourceMedia(cachedSourceMedia(previous)));
             const metadata = { ...previous, sourceMedia };
-            session.installed = { metadata, failure: refreshFailure, failedServers: [] };
+            session.installed = { metadata, failure: refreshFailure };
             return resourceAccepted({ descriptor: resource, files: [{ logicalPath: "payload", mediaType: "application/json",
               bytes: new TextEncoder().encode(JSON.stringify(metadata)) }] });
           } catch (repairError) {
@@ -555,13 +554,13 @@ async function initialize(
     } catch (error) { appLog("warn", "official.catalog-cache-invalid", { error }); }
   }
   /** One network revalidation through the provider; offline falls back to the cache it started from. */
-  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string; failedServers?: readonly MasterServer[] }> => {
+  const refresh = async (): Promise<{ metadata: LibraryMetadata | undefined; error: string }> => {
     const before = session.installed;
     try {
       accepted(await manager.ensureAvailable(metadataDescriptor.ref, { refresh: true }));
       const installed = session.installed;
       if (!installed || installed === before) throw new Error(OFFICIAL_LIBRARY_UNAVAILABLE);
-      return { metadata: installed.metadata, error: installed.failure, failedServers: installed.failedServers };
+      return { metadata: installed.metadata, error: installed.failure };
     } catch (failure) {
       appLog("warn", "official.catalog-offline", { error: failure });
       return { metadata: previous, error: userFacingReason(failure) ?? OFFICIAL_LIBRARY_UNAVAILABLE };
@@ -580,13 +579,13 @@ async function initialize(
       try {
         const refreshed = await refresh();
         if (!refreshed.metadata || refreshed.metadata === cachedPrevious) {
-          library = { ...opened, error: refreshed.error, failedServers: refreshed.failedServers };
+          library = { ...opened, error: refreshed.error };
           libraryState = loadedState(library);
           emitLibraryChanged();
           finish(undefined, { changed: false, error: refreshed.error });
           return;
         }
-        const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {}, refreshed.failedServers);
+        const next = await buildLibrary(manager, refreshed.metadata, refreshed.error, () => {});
         library = next;
         // A failed revalidation (offline) keeps the cached state so opening the selection page later tries again.
         libraryState = loadedState(next);
@@ -596,12 +595,12 @@ async function initialize(
     }) };
   }
   const refreshed = await refresh();
-  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress, refreshed.failedServers) };
+  return { library: await buildLibrary(manager, refreshed.metadata, refreshed.error, progress) };
 }
 
 /** Songs, media bindings and the limited skin list built from one library metadata. */
 async function buildLibrary(manager: ApplicationResourceManager, metadata: LibraryMetadata | undefined, error: string,
-  progress: (ratio: number) => void, failedServers?: readonly MasterServer[]): Promise<OfficialLibrary> {
+  progress: (ratio: number) => void): Promise<OfficialLibrary> {
   // The limited skin list is read from the same masters the library carries, online or from the cache.
   setOfficialLimitedSkins(limitedSkinsFromMasters(metadata?.masters ?? {}));
   mediaManager = manager;
@@ -662,7 +661,7 @@ async function buildLibrary(manager: ApplicationResourceManager, metadata: Libra
   const media = new Map([...resources.values()].map(({ slot, candidates }) => [slot, candidates] as const));
   progress(1);
   appLog("info", "official.startup-ready", { songs: songs.length, media: media.size, failures: failures.length, offline: !!error });
-  return { songs, metadata, media, error, failedServers, mediaFailures: failures };
+  return { songs, metadata, media, error, mediaFailures: failures };
 }
 function inPeriod(start: number | undefined, end: number | undefined, now: number) {
   return (!start || start <= now) && (!end || end > now);

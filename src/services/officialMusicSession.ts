@@ -13,7 +13,7 @@ export interface OfficialMusicSession {
   index?: Awaited<ReturnType<typeof fetchBestdoriSongIndex>>;
   bands?: Awaited<ReturnType<typeof revalidateBestdoriBandsAll1>>;
   media?: OfficialSourceMedia;
-  installed?: { metadata: LibraryMetadata; failure: string; failedServers: readonly OfficialServer[] };
+  installed?: { metadata: LibraryMetadata; failure: string };
 }
 
 // The manager retains its provider across page mounts and reloads of the library module.

@@ -72,10 +72,12 @@ test("only a failed region falls back to its own cache; retry reuses the other t
   net.offline.add("tw");
   const partial = await next.enter();
   assert.deepEqual(titles(partial), ["cn2", "en2", "jp2", "tw1"]);
-  assert.deepEqual(partial.failedServers, ["tw"]);
+  assert.ok(partial.error);
   net.calls.length = 0;
   net.offline.clear();
-  assert.deepEqual(titles(await next.enter()), ["cn2", "en2", "jp2", "tw2"]);
+  const recovered = await next.enter();
+  assert.deepEqual(titles(recovered), ["cn2", "en2", "jp2", "tw2"]);
+  assert.equal(recovered.error, "");
   assert.deepEqual(net.calls, ["tw/version", "tw/master"]);
   net.calls.length = 0;
   await next.enter();
@@ -134,7 +136,7 @@ test("opening during startup waits for the existing refresh, including its faile
   assert.equal(opened, false);
   release();
   const result = await opening;
-  assert.deepEqual(result.failedServers, ["tw"]);
+  assert.ok(result.error);
   assert.equal(result.songs.length, 4);
   assert.equal(net.calls.filter(name => name === "tw/version").length, 1);
 });
