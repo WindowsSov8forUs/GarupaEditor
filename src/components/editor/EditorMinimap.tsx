@@ -51,6 +51,8 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
     element.addEventListener("scroll", update); update();
     return () => { observer.disconnect(); element.removeEventListener("scroll", update); };
   }, [axis, viewport, duration, height, plotHeight]);
+  // The view model rebuilds the stage wrapper on each render. Only its drawing inputs invalidate the overview.
+  const score = stage?.score, beatToTime = stage?.axis.beatToTime, endBeat = stage?.axis.totalBeats;
   useLayoutEffect(() => {
     const target = canvas.current, ctx = target?.getContext("2d");
     if (!target || !ctx) return;
@@ -61,39 +63,39 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
     ctx.fillStyle = "rgba(8, 25, 55, 0.65)"; ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = "rgb(0, 166, 166)"; ctx.fillRect(0, 0, 2, height); ctx.fillRect(width - 2, 0, 2, height);
     ctx.save(); ctx.beginPath(); ctx.rect(2, 0, width - 4, height); ctx.clip();
-    if (stage) {
-      const position = (beat: number) => y(stage.axis.beatToTime(beat));
-      ctx.fillStyle = DIFFICULTY_STYLE_MAP.HARD.fill;
-      ctx.globalAlpha = 0.4;
-      for (const [start, end] of sectionRanges(stage.score, stage.axis.totalBeats)) {
-        ctx.fillRect(0, position(end), width, position(start) - position(end));
-      }
-      const density = new Map<number, number>();
-      for (const command of stage.score) {
-        const row = Math.floor(position(command.beat));
-        density.set(row, (density.get(row) ?? 0) + 1);
-      }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = GRID_KIND_COLOR.measure;
-      for (const [row, count] of density) ctx.fillRect(2, row, (width - 4) * Math.min(1, count / 7), 1);
-      ctx.restore();
-      return;
-    }
+    const noteAlpha = score ? 0.35 : 1;
     for (const segment of segments) {
       if (!minimapLaneVisible(segment.fromX, segment.spanLanes, laneCount) ||
           !minimapLaneVisible(segment.toX, segment.spanLanes, laneCount)) continue;
       const texture = getImage(segment.textureKind === "curveSlide" ? skin?.curveSlideLine : skin?.longLine);
       const geometry = resolveSegmentGeometry({ fromX: 2 + segment.fromX * laneWidth, fromY: y(segment.fromY),
         toX: 2 + segment.toX * laneWidth, toY: y(segment.toY) });
-      if (texture && geometry) drawConnectionSegment(ctx, segment, geometry,
+      if (texture && geometry) drawConnectionSegment(ctx,
+        score ? { opacity: segment.opacity * noteAlpha, muted: segment.muted } : segment, geometry,
         editorSlideLineWidth(segment.fromSpanLanes, laneWidth, noteScale), editorSlideLineWidth(segment.toSpanLanes, laneWidth, noteScale), texture);
     }
     for (const note of notes) {
       if (note.y < 0 || note.y > duration || !minimapLaneVisible(note.x, note.spanLanes, laneCount)) continue;
-      drawNoteVisual(ctx, { ...note, x: note.x * laneWidth, y: y(note.y) }, 2, laneWidth, noteScale, getImage);
+      drawNoteVisual(ctx, { ...note, x: note.x * laneWidth, y: y(note.y) }, 2, laneWidth, noteScale, getImage, noteAlpha);
+    }
+    if (score && beatToTime && endBeat !== undefined) {
+      const position = (beat: number) => y(beatToTime(beat));
+      ctx.fillStyle = DIFFICULTY_STYLE_MAP.HARD.fill;
+      ctx.globalAlpha = 0.4;
+      for (const [start, end] of sectionRanges(score, endBeat)) {
+        ctx.fillRect(0, position(end), width, position(start) - position(end));
+      }
+      const density = new Map<number, number>();
+      for (const command of score) {
+        const row = Math.floor(position(command.beat));
+        density.set(row, (density.get(row) ?? 0) + 1);
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = GRID_KIND_COLOR.measure;
+      for (const [row, count] of density) ctx.fillRect(2, row, (width - 4) * Math.min(1, count / 7), 1);
     }
     ctx.restore();
-  }, [stage, notes, segments, duration, laneCount, width, height, laneWidth, noteScale, skin, getImage, resourcesVersion, plotHeight]);
+  }, [score, beatToTime, endBeat, notes, segments, duration, laneCount, width, height, laneWidth, noteScale, skin, getImage, resourcesVersion, plotHeight]);
   const seek = (clientY: number) => {
     const element = viewport.current, rect = host.current?.getBoundingClientRect();
     if (!element || !rect) return;

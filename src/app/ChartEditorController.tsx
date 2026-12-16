@@ -1234,17 +1234,6 @@ function ChartEditorController() {
     playbackLineModeRef.current = playbackLineMode;
   }, [playbackLineMode]);
   const noteById = useMemo(() => new Map(notes.map((note) => [note.id, note] as const)), [notes]);
-  const stageReference = useMemo(() => {
-    if (!stageEditor.active) return notes;
-    // Imported Longs are chains of two nodes. Show their duration even without a legacy endBeat.
-    const tails = new Map<string, number>();
-    for (const chain of slideChains) {
-      if (!chain.long) continue;
-      const end = noteById.get(chain.noteIds[chain.noteIds.length - 1]!)?.beat;
-      if (end !== undefined) tails.set(chain.noteIds[0]!, end);
-    }
-    return notes.map(n => tails.has(n.id) ? { ...n, endBeat: tails.get(n.id) } : n);
-  }, [stageEditor.active, notes, noteById, slideChains]);
   // While an edge of the selection frame is dragged, the notes are drawn as the drag would leave them. The
   // preview is render-only: the chart, its undo history and every interaction keep the committed notes.
   const [selectionWidthPreview, setSelectionWidthPreview] = useState<{
@@ -5588,7 +5577,8 @@ function ChartEditorController() {
     onCurveToolConnectionClick: applyCurveToolOnConnection,
   });
   useCanvasPlayfieldBackend({
-    enabled: isSkinReady && isCanvasResourceReady && !stageEditor.active,
+    enabled: isSkinReady && isCanvasResourceReady,
+    fullWidthGrid: stageEditor.active,
     trackCanvasRef: playfieldTrackCanvasRef,
     noteCanvasRef: playfieldNoteCanvasRef,
     playfieldRef,
@@ -6167,7 +6157,7 @@ function ChartEditorController() {
   const layoutVm = useStableEvents({
         stageCommands, editStageCommands, stageEditor,
         stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
-          totalBeats, totalSteps, verticalZoom, notes: stageReference, maxNoteBeat },
+          totalBeats, notes, maxNoteBeat },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,

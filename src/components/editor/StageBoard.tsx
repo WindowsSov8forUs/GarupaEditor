@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
-import { editorGridWindow, GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { quantizeBeat, type ChartNote } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
@@ -18,14 +17,11 @@ export interface StageAxis {
   notes: ChartNote[];
   maxNoteBeat: number;
   totalBeats: number;
-  totalSteps: number;
-  verticalZoom: number;
 }
-// Use the editor's difficulty badges for blue, amber and green. Pink and teal come from App.css.
+// Use the same blue and amber as the editor's difficulty badges.
 const stageColors = {
   "--stage-light": DIFFICULTY_STYLE_MAP.EASY.fill,
   "--stage-section": DIFFICULTY_STYLE_MAP.HARD.fill,
-  "--stage-hold": DIFFICULTY_STYLE_MAP.NORMAL.fill,
 } as CSSProperties;
 
 const emptyScore: StageScore = [];
@@ -67,35 +63,36 @@ export function sectionRanges(score: StageScore, endBeat: number) {
   return result;
 }
 
-export function StageHeader({ editor, top }: { editor: StageEditor; top: number }) {
+export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
   const { expanded } = editor;
-  return <div className="stage-columns stage-header" data-expanded={expanded} style={{ top }}>
+  return <div className="stage-columns stage-header" data-expanded={expanded} style={style}>
     <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.toggleExpanded()}
       style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▴" : "▾"}</button>
     <span style={{ gridColumn: "span 2" }}>荧光棒</span>
-    <span style={{ gridRow: "span 2" }}>乐段<br />（仅标记）</span>
+    <span style={{ gridRow: "span 2" }}>乐段<span className="stage-section-hint">（仅标记）</span></span>
     {expanded ? characterTracks.map((track, i) => <button type="button" data-input-only key={track} aria-pressed={editor.targets.includes(track)}
       onClick={() => editor.setTargets(toggleTrack(editor.targets, track))}>{i + 1}</button>) : <span>全员</span>}
-    <span>颜色</span><span>动作</span>
+    <span aria-label="颜色"><span className="stage-long">颜色</span><span className="stage-short">色</span></span><span>动作</span>
     {editor.pasting && <div className="stage-paste">点击目标拍粘贴，再按一次「粘贴」取消</div>}
   </div>;
 }
 
-function StageGrid({ axis, score, top, bottom }: { axis: StageAxis; score: StageScore; top: number; bottom: number }) {
-  const { beatToY, beatDivision, beatsPerMeasure } = axis;
+function chipContent(block: Block, expanded: boolean) {
+  const note = block.items[0]!;
+  const label = stageLabels[note.action];
+  const slot = stageSlot(note);
+  if (block.mixed) return "动作不同";
+  if (slot === "color") return <><i style={{ background: swatch(note.action) }} /><span className="stage-long">{label}</span></>;
+  if (slot === "music") return <>
+    <span className="stage-long">{label}</span><span className="stage-short">{note.action === "sabi" ? "副歌" : "结束"}</span>
+  </>;
+  return expanded && slot.startsWith("chara") ? label.slice(0, 1) : label;
+}
+
+function StageSections({ axis, score }: { axis: StageAxis; score: StageScore }) {
   const ranges = useMemo(() => sectionRanges(score, axis.totalBeats), [score, axis.totalBeats]);
-  const lines = editorGridWindow({ ...axis, top, bottom, fullScan: false });
-  return <div className="stage-grid" aria-hidden="true">
-    {ranges.map(([a, b]) => <i key={a} style={{ top: beatToY(b), height: beatToY(a) - beatToY(b) }} />)}
-    {lines.map(({ y, kind, step }) => <div key={step} style={{ top: y, borderTopWidth: GRID_LINE_WIDTH, color: GRID_KIND_COLOR[kind] }}>
-      {kind === "measure" && step >= 0 && <b>{step / beatDivision / beatsPerMeasure + 1}</b>}
-    </div>)}
-    {axis.notes.map(note => {
-      const start = beatToY(note.beat), end = note.endBeat === undefined ? start : beatToY(note.endBeat);
-      if (start < top || end > bottom) return null;
-      return <span key={note.id} className={start !== end ? "hold" : note.type.includes("flick") ? "flick" : "tap"}
-        style={{ top: end, height: Math.max(2, start - end) }} />;
-    })}
+  return <div className="stage-sections" aria-hidden="true">
+    {ranges.map(([a, b]) => <i key={a} style={{ top: axis.beatToY(b), height: axis.beatToY(a) - axis.beatToY(b) }} />)}
   </div>;
 }
 
@@ -113,7 +110,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
   const blocks = useMemo(() => projectBlocks(score, expanded), [score, expanded]);
 
   useLayoutEffect(() => {
-    const root = board.current!, viewport = root.parentElement!;
+    const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
     const update = () => {
       const top = viewport.scrollTop, h = viewport.clientHeight;
       setView({ top: Math.max(0, top - h / 2), bottom: top + 1.5 * h });
@@ -215,8 +212,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
   return <div className="stage-surface" ref={board} style={{ ...stageColors, height }} onPointerDown={down} onPointerMove={move}
     onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
-    <div className="editor-track-zone-background stage-background" />
-    <StageGrid axis={axis} score={score} {...view} />
+    <StageSections axis={axis} score={score} />
     <div className="stage-columns stage-lanes" data-expanded={expanded}>
       {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} />)}
       {blocks.map((block, index) => {
@@ -224,20 +220,18 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
         const first = items[0]!;
         const y = axis.beatToY(beat);
         if (y < view.top || y > view.bottom) return null;
-        const slot = stageSlot(first);
         const label = mixed ? "动作不同" : stageLabels[first.action];
-        const short = expanded && slot.startsWith("chara");
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
           data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
-          {slot === "color" && <i style={{ background: swatch(first.action) }} />}{short ? label.slice(0, 1) : label}
-          {mixed && <span>{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
+          {chipContent(block, expanded)}
+          {mixed && <span className="stage-members">{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
         </button>;
       })}
       {preview && projectBlocks(preview.group, expanded).map(block => {
         const note = block.items[0]!;
         return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (block.column + 1) + " / span 1",
-          top: axis.beatToY(block.beat + preview.delta) }}>{block.mixed ? "动作不同" : stageLabels[note.action]}</div>;
+          top: axis.beatToY(block.beat + preview.delta) }}>{chipContent(block, expanded)}</div>;
       })}
     </div>
   </div>;

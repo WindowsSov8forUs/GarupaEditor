@@ -37,7 +37,7 @@ import { EDITOR_STACK, HOME_STACK, leaveLivePreparation, openDetailPage, popPage
 import { AppSettingsModal } from "../AppSettingsModal";
 import { OriginalUiSoundProvider } from "../OriginalUiSound";
 import { BestdoriLoginModal } from "../BestdoriLoginModal";
-import { memo, useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useLayoutEffect,  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ExportJsonModal } from "../ExportJsonModal";
 import { ChartCodeEditModal } from "../ChartCodeEditModal";
 import { SongInformationEditPage } from "../SongInformationEditPage";
@@ -867,7 +867,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   blankHoldMarqueeRef.current = !(isToolArmed && (tool === "slide" || tool === "hidden" || tool === "paste"));
   useEffect(() => {
     const board = playfieldBoardRef.current as HTMLElement | null;
-    if (!board) return;
+    if (!board || stage.active) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pressed: { id: number; x: number; y: number } | null = null;
     let dragging = false;
@@ -1468,6 +1468,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       const [top, bottom] = [window.top - NOTE_HITBOX_WINDOW_MARGIN, window.bottom + NOTE_HITBOX_WINDOW_MARGIN];
       for (const placement of notePlacements) {
         if (placement.y < top || placement.y > bottom) continue;
+        if (stage.active && placement.note.type !== "hidden") continue;
         const button = renderNoteButton(placement);
         if (button !== null) buttons.push(button);
       }
@@ -1574,6 +1575,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       selectedNoteIdSet,
       slideBuildSelectedIdSet,
       vm.hiddenMarkBoxAt,
+      stage.active,
       isHiddenMarkIdle,
       vm.isHiddenNodeShown,
       getSpriteLayers,
@@ -1582,6 +1584,55 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       tool,
     ],
   );
+  const trackZone = {
+    left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`,
+    width: vm.trackZoneWidth,
+  };
+  // The host also contains the command surface. Its capture handlers belong to the chart only.
+  const boardEvents: HTMLAttributes<HTMLDivElement> = stage.active ? {} : {
+    onMouseDown: handleBoardMouseDown,
+    onMouseMove: (event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); },
+    onMouseLeave(event) {
+      hoveredNoteIdRef.current = null;
+      selectionOverlayRef.current?.setHoverFrame(null);
+      handleBoardMouseLeave(event);
+    },
+    onContextMenu: handleBoardContextMenu,
+    // Event bubbles drawn on the canvas are the events' hit areas; only the BPM, SV and LANE CHANGE tools act on them.
+    onMouseDownCapture(event) {
+      const hit = eventBubbleHitAt(event);
+      if (!hit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.button === 0) eventBubbleHandlers.press(hit);
+    },
+    onClickCapture(event) {
+      if (eventBubbleHitAt(event)) event.stopPropagation();
+    },
+    onContextMenuCapture(event) {
+      // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
+      // delete button); the right click stays the mouse's.
+      if (mobileRuntime || firesTouchEvents(event)
+        || (event.nativeEvent as PointerEvent).pointerType === "touch") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const hit = eventBubbleHitAt(event);
+      if (!hit) return;
+      event.preventDefault();
+      event.stopPropagation();
+      eventBubbleHandlers.remove(hit);
+    },
+    onMouseMoveCapture(event) {
+      if (firesTouchEvents(event)) return;
+      updateGridHoverFrame(event);
+      const hovering = eventBubbleHitAt(event) !== null;
+      if (event.currentTarget.classList.contains("is-over-event-bubble") !== hovering) {
+        event.currentTarget.classList.toggle("is-over-event-bubble", hovering);
+      }
+    },
+  };
   return (
     <OriginalUiSoundProvider volumePercent={appOptionSettings.simulatorSettings.systemSeVolumePercent}
       masterPercent={appOptionSettings.simulatorSettings.masterVolumePercent} onError={message => {
@@ -1721,11 +1772,11 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           sv={vm.isExGarupaEnabled ? { value: vm.toolSvValue, timingGroup: vm.toolSvTimingGroup, timingGroups: vm.timingGroupIds,
             onArm: vm.applySvToolFromPalette, onApply: vm.applySvToolSetting, onAddTimingGroup: vm.addTimingGroup } : undefined}
           onArmLaneChangeTool={vm.isHabahiroEnabled ? vm.applyLaneChangeToolFromPalette : undefined} />
-        <section ref={editorRegionRef} className="editor-viewport-region"
+        <section ref={editorRegionRef} className="editor-viewport-region" data-stage={stage.active || undefined}
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {stage.active && (stage.showBoard ? <StageHeader editor={stage} top={editorRegionBleed.top} /> :
+          {stage.active && (stage.showBoard ? <StageHeader editor={stage} style={{ ...trackZone, top: editorRegionBleed.top }} /> :
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
@@ -1733,18 +1784,16 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               <small>{vm.stageAxis.notes.length ? "从首个音符所在小节开始" : "从当前小节开始"}，近似自动摆动</small>
               <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
             </div></div>)}
-          {isSkinReady && !stage.active && <div className="editor-track-viewport" aria-hidden="true"
+          {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
-            <div className="editor-track-zone-background" style={{ left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`,
-              width: vm.trackZoneWidth }} />
-            {vm.settings.laneCount > 7 && <EditorLaneRangeGuides laneCount={vm.settings.laneCount}
-              left={`calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`} width={vm.trackZoneWidth} />}
+            <div className="editor-track-zone-background" style={trackZone} />
+            {vm.settings.laneCount > 7 && <EditorLaneRangeGuides laneCount={vm.settings.laneCount} {...trackZone} />}
             <div className="editor-track-guides" style={{ width: boardWidth, left: vm.trackZoneShiftX }}>
               {flatTrackLane && <div className="editor-track-lane-tile" style={{ backgroundImage: `url("${flatTrackLane}")`, width: FIELD_WIDTH_LANES * LANE_WIDTH }} />}
             </div>
           </div>}
           {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top),
-            left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`, width: vm.trackZoneWidth }} />}
+            ...trackZone }} />}
           {isSkinReady ? (
             <div
               className={`playfield-scroll ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isToolArmed ? "is-tool-armed" : ""}`}
@@ -1756,52 +1805,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 event.currentTarget.focus({ preventScroll: true });
               }}
             >
-              {stage.active ? <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
-                height={scaledScrollContentHeight + judgeInsetBottom} /> : <div
+              <div
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
                 style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
-                onMouseDown={handleBoardMouseDown}
-                onMouseMove={(event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); }}
-                onMouseLeave={(event) => {
-                  hoveredNoteIdRef.current = null;
-                  selectionOverlayRef.current?.setHoverFrame(null);
-                  handleBoardMouseLeave(event);
-                }}
-                onContextMenu={handleBoardContextMenu}
-                // Event bubbles drawn on the canvas are the events' hit areas; only the BPM, SV and LANE CHANGE tools act on them.
-                onMouseDownCapture={(event) => {
-                  const hit = eventBubbleHitAt(event);
-                  if (!hit) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (event.button === 0) eventBubbleHandlers.press(hit);
-                }}
-                onClickCapture={(event) => {
-                  if (eventBubbleHitAt(event)) event.stopPropagation();
-                }}
-                onContextMenuCapture={(event) => {
-                  // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
-                  // delete button); the right click stays the mouse's.
-                  if (mobileRuntime || firesTouchEvents(event)
-                    || (event.nativeEvent as PointerEvent).pointerType === "touch") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    return;
-                  }
-                  const hit = eventBubbleHitAt(event);
-                  if (!hit) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  eventBubbleHandlers.remove(hit);
-                }}
-                onMouseMoveCapture={(event) => {
-                  if (firesTouchEvents(event)) return;
-                  updateGridHoverFrame(event);
-                  const hovering = eventBubbleHitAt(event) !== null;
-                  if (event.currentTarget.classList.contains("is-over-event-bubble") !== hovering) {
-                    event.currentTarget.classList.toggle("is-over-event-bubble", hovering);
-                  }
-                }}
+                {...boardEvents}
               >
                 <div
                   className="playfield-board-scale-layer"
@@ -1814,6 +1821,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 >
                   <div
                     className="playfield-board-visual-layer"
+                    inert={stage.active}
                     style={{
                       width: boardWidth,
                       height: effectiveScrollContentHeight,
@@ -1897,8 +1905,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   ref={playfieldBoardRef}
                   className={`playfield-board viewport-track-owned canvas-render-backend`}
                   style={{ width: boardWidth, height: effectiveScrollContentHeight, ...noteIconStyle } as CSSProperties}
-                  onClick={handleBoardClick}
-                  onContextMenu={handleBoardContextMenu}
+                  onClick={stage.active ? undefined : handleBoardClick}
+                  onContextMenu={stage.active ? undefined : handleBoardContextMenu}
                 >
                                       <>
                       <canvas
@@ -1918,9 +1926,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                                           </>
                   
                   
-                  <div className="slide-chain-layer">
+                  {!stage.active && <div className="slide-chain-layer">
                     <InteractionWindowLayer render={renderSlideSegments} />
-                  </div>
+                  </div>}
 
 
                   <div className={`note-layer${isToolArmed && tool === "curve" ? " curve-armed" : ""}`} style={hiddenMarkPaintStyle}>
@@ -2084,8 +2092,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
                 </div>
                   </div>
+                  {stage.active && <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
+                    height={scaledScrollContentHeight + judgeInsetBottom} />}
                 </div>
-              </div>}
+              </div>
             </div>
           ) : (
             <div className="playfield-loading">
