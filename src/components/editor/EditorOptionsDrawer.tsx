@@ -108,16 +108,16 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
     custom={{ hideReset: true, fields: [], height: codeButtonTop + OPTION_ROW, render: top => <>
       <MusicFilterHeading text="编辑器设置" top={top} />
       <MusicFilterHeading text="模式" top={top + modeTop} kind="difficulty" />
-      <MusicFilterRadioOptions options={MODE_LABELS} value={MODES.indexOf(mode)} top={top + optionsTop}
+      <MusicFilterRadioOptions disabled={stage.active} options={MODE_LABELS} value={MODES.indexOf(mode)} top={top + optionsTop}
         typography={{ labelWidth: 138 }} onChange={index => onModeChange(MODES[index]!)} />
       {/* Independent of the three modes: the chart's #HABAHIRO header. */}
       <div style={{ position: "absolute", left: originalMusicFilterGroupCenter + FIRST_OPTION_CENTER_X - CHECKBOX_BOX_HALF,
         top: top + habahiroTop - ORIGINAL_CHECKBOX_HEIGHT / 2 }}>
-        <OriginalCheckBox label="HABAHIRO" checked={habahiro} onChange={onHabahiroChange} />
+        <OriginalCheckBox disabled={stage.active} label="HABAHIRO" checked={habahiro} onChange={onHabahiroChange} />
       </div>
       <MusicFilterHeading text="轨道数" top={top + laneTop} kind="difficulty" />
       <div data-lane-count-row style={centred(top + laneRowTop)}>
-        <OriginalStepStepper label="轨道数" text={String(laneCount)} disabled={laneLocked}
+        <OriginalStepStepper label="轨道数" text={String(laneCount)} disabled={laneLocked || stage.active}
           canDecrease={laneIndex > 0} canIncrease={laneIndex >= 0 && laneIndex < LANE_COUNT_OPTIONS.length - 1}
           onDecrease={() => onLaneCountChange(LANE_COUNT_OPTIONS[laneIndex - 1]!)}
           onIncrease={() => onLaneCountChange(LANE_COUNT_OPTIONS[laneIndex + 1]!)} />
@@ -125,7 +125,7 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
       {timingGroupView && <>
         <MusicFilterHeading text="时间组视图" top={top + timingGroupTop} kind="difficulty" />
         <div style={centred(top + timingGroupRowTop)}>
-          <OriginalScrollPopupList label="时间组视图" value={timingGroupView.value ?? ALL_TIMING_GROUPS}
+          <OriginalScrollPopupList disabled={stage.active} label="时间组视图" value={timingGroupView.value ?? ALL_TIMING_GROUPS}
             onChange={key => timingGroupView.onChange(key === ALL_TIMING_GROUPS ? null : key)}
             options={[{ key: ALL_TIMING_GROUPS, label: "全部" },
               ...sortTimingGroupIds([GLOBAL_TIMING_GROUP_ID, ...timingGroupView.groups])

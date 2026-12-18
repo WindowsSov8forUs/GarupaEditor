@@ -2101,7 +2101,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           speedGap={headerToWorkspaceGap / 2} playRaise={headerToWorkspaceGap}
           // The SV view switch (ExGarupa, where SV exists) above the beat division, at the column's foot.
           bottom={{ inset: RIGHT_COLUMN_FOOT_INSET, node: <>
-            {!stage.active && vm.isExGarupaEnabled && <SidebarActionButton label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
+            {vm.isExGarupaEnabled && <SidebarActionButton disabled={stage.active} label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               ariaLabel={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               width={ORIGINAL_HEADER_MENU_BOUNDS.width} labelInset={RIGHT_COLUMN_LABEL_INSET} on={vm.isSvPreviewEnabled}
               onClick={() => vm.setIsSvPreviewEnabled(!vm.isSvPreviewEnabled)} />}

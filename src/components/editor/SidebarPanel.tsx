@@ -124,8 +124,8 @@ export const editorLeftGridSpan = (columns: number) => columns * leftGridColumn 
 
 /** A gray action button of the left column (same template as 「预览」), `width` design px wide; `on` draws it pink
  * (the 「游玩」 template), for a switch that is on. */
-export function SidebarActionButton({ label, ariaLabel, width, onClick, on = false, labelInset }: {
-  label: string; ariaLabel: string; width: number; onClick(): void; on?: boolean;
+export function SidebarActionButton({ label, ariaLabel, width, onClick, on = false, labelInset, disabled }: {
+  label: string; ariaLabel: string; width: number; onClick(): void; on?: boolean; disabled?: boolean;
   /** How far the text keeps in from each side, in design px (the template's 24 by default). */
   labelInset?: number;
 }) {
@@ -133,7 +133,7 @@ export function SidebarActionButton({ label, ariaLabel, width, onClick, on = fal
   const bounds = model.rect(model.components.get(328)!);
   return <div style={{ position: "relative", flex: "0 0 auto", width: bounds.width, height: bounds.height }}>
     <div className="original-prefab-origin" style={{ left: -bounds.x, top: -bounds.y }}>
-      <OriginalPrefabView model={model} root={73} bindings={{ buttons: { 331: { action: onClick, label: ariaLabel, selected: on } } }} />
+      <OriginalPrefabView model={model} root={73} bindings={{ buttons: { 331: { action: onClick, label: ariaLabel, selected: on, disabled } } }} />
     </div>
   </div>;
 }

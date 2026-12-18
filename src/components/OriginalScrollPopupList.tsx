@@ -53,6 +53,11 @@ export function originalScrollPopupBox(width = ORIGINAL_SCROLL_POPUP_WIDTH): { w
     height: Number(triggerCollider.data.m_Size.y) };
 }
 const CELL_ID = 1_000_000;
+// ListButton supplies a disabled tint but no widget. Reuse its row sprite above the label and arrow.
+const disabledCover: OriginalComponent = {
+  ...triggerSprite, id: CELL_ID - 1,
+  data: { ...triggerSprite.data, mDepth: Math.max(triggerLabel.data.mDepth, arrow.data.mDepth) + 1 },
+};
 
 export interface OriginalScrollPopupOption { key: string; label: string }
 
@@ -90,7 +95,7 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
   const thumbHeight = barHeight * barSize;
   const thumbY = (barHeight - thumbHeight) / 2 - (travel > 0 ? scroll / travel : 0) * (barHeight - thumbHeight);
   const gridPosition = { x: grid.position.x, y: grid.position.y + scroll };
-  return new OriginalPrefabModel({ ...prefab, nodes: [...prefab.nodes, ...cellNodes], components: [...prefab.components, ...cellLabels] }, {
+  return new OriginalPrefabModel({ ...prefab, nodes: [...prefab.nodes, ...cellNodes], components: [...prefab.components, disabledCover, ...cellLabels] }, {
     nodes: {
       [popup.id]: { active: open },
       [grid.id]: gridPosition,
@@ -104,6 +109,9 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
     },
     components: {
       [triggerSprite.id]: wider(triggerSprite),
+      [disabledCover.id]: wider(disabledCover),
+      [triggerButton.id]: { disableSpriteElement: { ...triggerButton.data.disableSpriteElement,
+        widget: { m_FileID: 0, m_PathID: disabledCover.id } } },
       [triggerCollider.id]: { m_Size: { ...triggerCollider.data.m_Size, x: Number(triggerCollider.data.m_Size.x) + change } },
       [backgroundSprite.id]: { ...wider(backgroundSprite), mHeight: Number(backgroundSprite.data.mHeight) + grow },
       [barBackground.id]: { mHeight: barHeight },
@@ -119,11 +127,12 @@ function buildModel(options: readonly OriginalScrollPopupOption[], value: string
 
 const originStyle = (box: { x: number; y: number }): CSSProperties => ({ left: -box.x, top: -box.y });
 
-export function OriginalScrollPopupList({ label, options, value, onChange, width = ORIGINAL_SCROLL_POPUP_WIDTH, oneLine = false }: {
+export function OriginalScrollPopupList({ label, options, value, onChange, width = ORIGINAL_SCROLL_POPUP_WIDTH, oneLine = false, disabled = false }: {
   label: string;
   options: readonly OriginalScrollPopupOption[];
   value: string;
   onChange(key: string): void;
+  disabled?: boolean;
   /** Width of the row and the list in design units (the original's 400 by default). */
   width?: number;
   /** Keep every label on one line, shrinking a long one, as for long device names. */
@@ -137,13 +146,20 @@ export function OriginalScrollPopupList({ label, options, value, onChange, width
   const listHeight = listHeightFor(options.length);
   const content = options.length * cellHeight, view = listHeight - softness * 2;
   const travel = Math.max(0, content - view);
-  const shown = open || closing;
+  const shown = !disabled && (open || closing);
   const model = useMemo(() => buildModel(options, value, scroll, shown && !closing, width, oneLine),
     [options, value, scroll, shown, closing, width, oneLine]);
   const triggerBox = model.rect(model.components.get(triggerCollider.id)!);
   const listWidth = clipWidth + width - ORIGINAL_SCROLL_POPUP_WIDTH;
   const closeTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  useEffect(() => {
+    if (disabled) {
+      window.clearTimeout(closeTimer.current);
+      setOpen(false);
+      setClosing(false);
+    }
+  }, [disabled]);
   const close = () => {
     if (closing) return;
     setClosing(true);
@@ -198,7 +214,7 @@ export function OriginalScrollPopupList({ label, options, value, onChange, width
     style={{ position: "relative", width: triggerBox.width, height: triggerBox.height, flexShrink: 0 }}>
     <div className="original-prefab-origin" style={originStyle(triggerBox)}>
       <OriginalPrefabView model={model} root={listButton.id}
-        bindings={{ buttons: { [triggerButton.id]: { action: toggle, label } } }} />
+        bindings={{ buttons: { [triggerButton.id]: { action: toggle, label, disabled } } }} />
     </div>
     {shown && placement && createPortal(<div className="original-scroll-popup-layer" data-original-dialog-overlay=""
       style={{ position: "fixed", left: placement.left, top: placement.top, width: triggerBox.width, height: triggerBox.height,
