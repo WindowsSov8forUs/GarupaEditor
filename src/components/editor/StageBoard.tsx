@@ -104,7 +104,7 @@ type Press = { origin: number; box: boolean; pointer: number; x: number; y: numb
 export function StageBoard({ editor, axis, height, multi }: { editor: StageEditor; axis: StageAxis; height: number; multi: boolean }) {
   const { score = emptyScore, expanded, selected, tool } = editor;
   const board = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, bottom: 0 });
+  const [view, setView] = useState({ top: 0, height: 0 });
   const [preview, setPreview] = useState<{ delta: number; group: StageScore }>();
   const [box, setBox] = useState<Box>();
   const press = useRef<Press | null>(null);
@@ -113,10 +113,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
 
   useLayoutEffect(() => {
     const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
-    const update = () => {
-      const top = viewport.scrollTop, h = viewport.clientHeight;
-      setView({ top: Math.max(0, top - h / 2), bottom: top + 1.5 * h });
-    };
+    const update = () => setView({ top: viewport.scrollTop, height: viewport.clientHeight });
     update();
     const observer = new ResizeObserver(update);
     observer.observe(viewport);
@@ -157,8 +154,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       beat: beatAt(event.clientY), column: Number(cell.dataset.column), block, moving };
   };
   const cancel = () => { press.current = null; setPreview(undefined); setBox(undefined); };
-  const rectangle = (p: Press, event: PointerEvent) => {
-    const rect = board.current!.getBoundingClientRect();
+  const rectangle = (p: Press, event: PointerEvent, rect = board.current!.getBoundingClientRect()) => {
     const ax = p.x - rect.left, bx = event.clientX - rect.left;
     const ay = p.y - p.origin, by = event.clientY - rect.top;
     return { left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
@@ -182,17 +178,19 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     const additive = event.ctrlKey || event.metaKey || multi;
     if (moved(p, event)) {
       if (p.box) {
-        const area = rectangle(p, event);
-        const lanes = board.current!.querySelectorAll<HTMLElement>("[data-slot]");
-        const left = board.current!.getBoundingClientRect().left;
-        const hits = Array.from(lanes, lane => {
-          const bounds = lane.getBoundingClientRect();
-          return bounds.right - left >= area.left && bounds.left - left <= area.left + area.width;
-        });
-        editor.choose(blocks.flatMap(block => {
-          const y = axis.beatToY(block.beat);
-          return hits[block.column] && y >= area.top && y <= area.top + area.height ? block.items : [];
-        }), additive);
+        const root = event.currentTarget;
+        const bounds = root.getBoundingClientRect();
+        const area = rectangle(p, event, bounds);
+        const left = bounds.left + area.left, right = left + area.width;
+        const top = bounds.top + area.top, bottom = top + area.height;
+        const hits = [];
+        for (const chip of root.querySelectorAll<HTMLElement>("[data-block]")) {
+          const rect = chip.getBoundingClientRect();
+          if (left <= rect.right && rect.left <= right && top <= rect.bottom && rect.top <= bottom) {
+            hits.push(...blocks[Number(chip.dataset.block)]!.items);
+          }
+        }
+        editor.choose(hits, additive);
       } else if (p.moving.length) editor.edit(transferStageCommands(score, p.moving, beatAt(event.clientY) - p.beat, false));
       return;
     }
@@ -213,6 +211,9 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     if (placements.length) editor.edit(paintStageCommands(score, placements));
   };
 
+  // Keep the marquee region mounted while scrolling so each crossed chip can be measured on release.
+  const top = Math.min(view.top, box?.top ?? view.top) - view.height / 2;
+  const bottom = Math.max(view.top + view.height, box ? box.top + box.height : 0) + view.height / 2;
   return <div className="stage-surface" ref={board} style={{ ...stageStyle, height }} onPointerDown={down} onPointerMove={move}
     onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
@@ -223,7 +224,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         const { items, column, beat, mixed } = block;
         const first = items[0]!;
         const y = axis.beatToY(beat);
-        if (y < view.top || y > view.bottom) return null;
+        if (y < top || y > bottom) return null;
         const label = mixed ? "动作不同" : stageLabels[first.action];
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
           data-zero={approxEq(beat, 0) || undefined} data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
