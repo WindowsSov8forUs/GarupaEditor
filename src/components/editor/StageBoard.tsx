@@ -215,6 +215,13 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   const top = Math.min(view.top, box?.top ?? view.top) - view.height / 2;
   const bottom = Math.max(view.top + view.height, box ? box.top + box.height : 0) + view.height / 2;
   return <div className="stage-surface" ref={board} style={{ ...stageStyle, height }} onPointerDown={down} onPointerMove={move}
+    onContextMenu={event => {
+      event.preventDefault();
+      if (event.button !== 2) return;
+      cancel();
+      const chip = (event.target as Element).closest<HTMLElement>("[data-block]");
+      editor.rightClick(chip ? blocks[Number(chip.dataset.block)]!.items : undefined);
+    }}
     onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
     <StageSections axis={axis} score={score} />

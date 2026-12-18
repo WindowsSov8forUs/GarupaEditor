@@ -1565,7 +1565,20 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`,
     width: vm.trackZoneWidth,
   };
-  // The host also contains the command surface. Its capture handlers belong to the chart only.
+  // A touch long-press raises contextmenu too. Neither view deletes on touch.
+  const captureContextMenu: HTMLAttributes<HTMLDivElement>["onContextMenuCapture"] = event => {
+    if (mobileRuntime || firesTouchEvents(event) || (event.nativeEvent as PointerEvent).pointerType === "touch") {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (stage.active) return;
+    const hit = eventBubbleHitAt(event);
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    eventBubbleHandlers.remove(hit);
+  };
   const boardEvents: HTMLAttributes<HTMLDivElement> = stage.active ? {} : {
     onMouseDown: handleBoardMouseDown,
     onMouseMove: (event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); },
@@ -1585,21 +1598,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     },
     onClickCapture(event) {
       if (eventBubbleHitAt(event)) event.stopPropagation();
-    },
-    onContextMenuCapture(event) {
-      // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
-      // delete button); the right click stays the mouse's.
-      if (mobileRuntime || firesTouchEvents(event)
-        || (event.nativeEvent as PointerEvent).pointerType === "touch") {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      const hit = eventBubbleHitAt(event);
-      if (!hit) return;
-      event.preventDefault();
-      event.stopPropagation();
-      eventBubbleHandlers.remove(hit);
     },
     onMouseMoveCapture(event) {
       if (firesTouchEvents(event)) return;
@@ -1777,6 +1775,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               <div
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
                 style={{ height: scrollHostHeight }}
+                onContextMenuCapture={captureContextMenu}
                 {...boardEvents}
               >
                 <div

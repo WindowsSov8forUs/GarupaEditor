@@ -14,6 +14,13 @@ export function sameStageCommands(a?: StageScore, b?: StageScore): boolean {
   });
 }
 
+/** A folded block represents every character command shown together at this beat. */
+export function removeRightClickedStageCommands(score: StageScore, blockItems: StageScore, selected: ReadonlySet<string>): StageScore {
+  if (!blockItems.length) return score;
+  const removed = blockItems.every(item => selected.has(item.id)) ? selected : new Set(blockItems.map(item => item.id));
+  return score.filter(item => !removed.has(item.id));
+}
+
 /** Paint in place, preserving existing ids and the relative order of commands on the same beat. */
 export function paintStageCommands(score: StageScore, placements: readonly StagePlacement[]): StageScore {
   const pending = new Map(placements.map(note => [stageCell(note), note]));

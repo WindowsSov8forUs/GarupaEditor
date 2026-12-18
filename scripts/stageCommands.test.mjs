@@ -15,7 +15,7 @@ const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
-const { paintStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
+const { paintStageCommands, removeRightClickedStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -100,6 +100,15 @@ test("editing one member and changing a light color preserve other slots and ord
   ]);
   const result = paintStageCommands(painted, [{ beat: 8, track: "psyllium", action: "color_blue" }]);
   assert.deepEqual(result, [wave, { ...other, action: "zun" }, sway, { ...painted[3], action: "color_blue" }]);
+});
+
+test("right-click removes a selected range or just the clicked folded block, preserving other tracks", () => {
+  const other = { ...wave, id: "c", track: "chara2", action: "zun" };
+  const later = { ...wave, id: "d", beat: 10 };
+  const score = [wave, other, sway, later];
+  assert.deepEqual(removeRightClickedStageCommands(score, [wave, other], new Set(["a", "c", "d"])), [sway]);
+  assert.deepEqual(removeRightClickedStageCommands(score, [wave, other], new Set(["b", "d"])), [sway, later]);
+  assert.deepEqual(removeRightClickedStageCommands(score, [other], new Set()), [wave, sway, later]);
 });
 
 test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () => {

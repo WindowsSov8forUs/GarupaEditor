@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CharacterTrack, StageAction } from "../../simulator/engine/data/stageCommand";
-import { transferStageCommands, type StageScore } from "../stageCommandEdits";
+import { removeRightClickedStageCommands, transferStageCommands, type StageScore } from "../stageCommandEdits";
 
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
@@ -55,6 +55,14 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   return { active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
     showBoard: score !== undefined || tool !== null,
     targets, setTargets, clipboard, pointer, pasting, paste,
+    rightClick(items?: StageScore) {
+      select(new Set());
+      if (items && score) edit(removeRightClickedStageCommands(score, items, selected));
+      else {
+        setTool(null);
+        setPasting(false);
+      }
+    },
     copy() { if (selection.length) setClipboard(selection); },
     toggleExpanded() {
       if (expanded && score) {
