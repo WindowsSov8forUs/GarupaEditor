@@ -431,7 +431,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     </>} />,
   [stage.active, vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
-  const [resetStage, setResetStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
   const [songEditSession, setSongEditSession] = useState(0);
@@ -1753,7 +1752,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
-              <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
             </div></div>)}
           {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
@@ -2168,14 +2166,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
-      <input hidden type="file" accept=".json" ref={vm.stageFileInput} onChange={vm.importStageFile} />
-      <OriginalChoiceDialog open={resetStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
-        onClose={() => setResetStage(false)} choices={[
-          { label: "取消", action: () => setResetStage(false) },
-          { label: "恢复两拍", tone: "pink", action: () => { setResetStage(false); vm.editStageCommands(undefined); } },
-        ]} />
       <EditorOptionsDrawer stage={{
-        enabled: vm.stageCommands !== undefined,
         active: stage.active,
         onViewChange: active => {
           if (vm.isSlideBuilding) vm.cancelSlideBuild();
@@ -2183,9 +2174,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           vm.setIsToolArmed(false);
           stage.setActive(active);
         },
-        load: () => { setEditorOptionsOpen(false); vm.stageFileInput.current?.click(); },
-        save: () => { setEditorOptionsOpen(false); void vm.exportStageFile(); },
-        reset: () => { setEditorOptionsOpen(false); setResetStage(true); },
       }} open={isEditorOptionsOpen} onClose={() => setEditorOptionsOpen(false)}
         mode={vm.editorMode} onModeChange={mode => { void vm.setEditorMode(mode); }}
         habahiro={isHabahiroEnabled} onHabahiroChange={value => { void vm.setHabahiroMode(value); }}

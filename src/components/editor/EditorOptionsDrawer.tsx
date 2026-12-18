@@ -52,7 +52,7 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   onExportBestdoriV2(): void;
   /** 打开编辑框: the 谱面代码编辑 window. */
   onEditCode(): void;
-  stage: { enabled: boolean; active: boolean; onViewChange(active: boolean): void; load(): void; save(): void; reset(): void };
+  stage: { active: boolean; onViewChange(active: boolean): void };
   /** 发布到测试服. */
   onPublishTestServer(): void;
   /** 发布到 Bestdori: its post's description and tags first. */
@@ -101,15 +101,12 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   const stageTop = codeButtonTop + originalMusicFilterHeadingToControl;
   const stageViewTop = stageTop + modeTop;
   const stageOptionsTop = stageViewTop + HEADING_TO_OPTIONS;
-  const stageInfoTop = stageOptionsTop + OPTION_ROW;
-  const stageFilesTop = stageInfoTop + OPTION_ROW / 2 + originalMusicFilterHeadingToControl;
-  const stageResetTop = stageFilesTop + BUTTON_ROW_PITCH;
   // A control centred under the heading bars (x from that centre), its centre at y.
   const centred = (y: number, x = 0) => ({ position: "absolute" as const,
     left: originalMusicFilterSectionCenter + x, top: y, transform: "translate(-50%, -50%)" });
   return <OriginalMusicFilterDialog open={open} title="编辑器选项" value={NO_FIELDS} defaults={NO_FIELDS} bounds={NO_BOUNDS}
     onChange={() => {}} onSearch={() => {}} onClose={onClose}
-    custom={{ hideReset: true, fields: [], height: stageResetTop + OPTION_ROW, render: top => <>
+    custom={{ hideReset: true, fields: [], height: stageOptionsTop + OPTION_ROW, render: top => <>
       <MusicFilterHeading text="编辑器设置" top={top} />
       <MusicFilterHeading text="模式" top={top + modeTop} kind="difficulty" />
       <MusicFilterRadioOptions options={MODE_LABELS} value={MODES.indexOf(mode)} top={top + optionsTop}
@@ -170,17 +167,5 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
       <MusicFilterHeading text="指令谱视图" top={top + stageViewTop} kind="difficulty" />
       <MusicFilterRadioOptions options={["开", "关"]} value={stage.active ? 0 : 1} top={top + stageOptionsTop}
         typography={{ labelWidth: 138 }} onChange={index => stage.onViewChange(index === 0)} />
-      <div style={{ ...centred(top + stageInfoTop), whiteSpace: "nowrap", fontSize: 20 }}>
-        导入将替换当前指令谱，保留音符、BPM 和歌曲资源。可以撤销。
-      </div>
-      <div style={centred(top + stageFilesTop, -SONG_BUTTON_PITCH / 2)}>
-        <OriginalFormButton singleLine onClick={stage.load}>导入指令谱</OriginalFormButton>
-      </div>
-      <div style={centred(top + stageFilesTop, SONG_BUTTON_PITCH / 2)}>
-        <OriginalFormButton singleLine disabled={!stage.enabled} onClick={stage.save}>导出指令谱</OriginalFormButton>
-      </div>
-      <div style={centred(top + stageResetTop)}>
-        <OriginalFormButton singleLine disabled={!stage.enabled} onClick={stage.reset}>恢复两拍模式</OriginalFormButton>
-      </div>
     </> }} />;
 }

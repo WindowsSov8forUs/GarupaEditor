@@ -575,7 +575,7 @@ function ChartEditorController() {
     setUndoVersion((previous) => previous + 1);
   }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, stageCommands, svEvents, timingGroups]);
 
-  const editStageCommands = useCallback((commands: StageScore | undefined) => {
+  const editStageCommands = useCallback((commands: StageScore) => {
     if (sameStageCommands(stageCommandsRef.current, commands)) return;
     requestUndoCapture();
     setStageCommands(commands);
@@ -2518,7 +2518,7 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
+    exportBestdoriV2ToFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
     handleJsonImport,
@@ -2534,7 +2534,7 @@ function ChartEditorController() {
     applyBestdoriSkinSelection,
     downloadProgress,
   } = useEditorIoAndShortcuts({
-    project, editStageCommands, stageEditor,
+    project, stageEditor,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
       // Imported chart setters run together. Never record a step pointing into the previous song.
       discardUndoHistory();
@@ -6157,7 +6157,7 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
-        stageCommands, editStageCommands, stageEditor, judgeInsetBottom,
+        stageEditor, judgeInsetBottom,
         stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatDivision, totalBeats },
         settingsResourcesReady,
         projectAudioMissing,
@@ -6209,7 +6209,7 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
+        exportBestdoriV2ToFile,
         overlayDialog,
         confirmOverlayDialog,
         cancelOverlayDialog,
