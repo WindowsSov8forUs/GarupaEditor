@@ -2,7 +2,6 @@ import { hiddenMarkPaint } from "../../app/spriteOpaqueBox";
 import { editorHiddenMarkGeometry } from "../../app/editorNoteMetrics";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
 import profile from "../../data/originalSongDetailProfile.json";
-import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
 import { flushSync } from "react-dom";
 import { StageBatchDialog } from "./StageBatchDialog";
 import { StageBoard, StageHeader } from "./StageBoard";
@@ -122,14 +121,6 @@ function isHalfBeatAligned(value: number): boolean {
   return Math.abs(snapped - value) <= 1e-6;
 }
 
-/** Design-pixel Y of the song information page's lower box bottom edge (page centre = 0, down = positive): the Beat 0 limit. */
-const JUDGE_LIMIT_DESIGN_Y = (() => {
-  const model = new OriginalPrefabModel(profile.prefabs.profileInformation as unknown as OriginalPrefab);
-  const box = model.rect(model.components.get(859)!);
-  return box.y + box.height;
-})();
-
-
 /** A function identity that never changes while always running the latest closure, so memoized children are not re-rendered by it. */
 function useStableEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
   const latest = useRef(handler);
@@ -247,8 +238,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const stage: StageEditor = vm.stageEditor;
   const sidebarCopy = useStableEvent(() => { if (stage.active) stage.copy(); else vm.copyCurrentSelectionByShortcut(); });
   const sidebarPaste = useStableEvent(() => { if (stage.active) stage.paste(null); else vm.applyPasteToolFromPalette(); });
-  // Beat 0 limit in window pixels: the page is centred in the window, so the edge sits JUDGE_LIMIT_DESIGN_Y * scale below the centre.
-  const judgeInsetBottom = vm.stageInset || (uiViewport.height / 2 - JUDGE_LIMIT_DESIGN_Y * uiViewport.scale);
+  const { judgeInsetBottom } = vm;
   const judgeBottomY = uiViewport.height - judgeInsetBottom;
   // The editor region spans the whole window height: bleed it past the page body (header above, bottom bar below).
   const editorRegionRef = useRef<HTMLElement | null>(null);
@@ -1779,7 +1769,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
           {stage.active && (stage.showBoard ? <StageHeader editor={stage}
-            style={{ ...trackZone, height: vm.stageInset, paddingBottom: uiViewport.safeInsets.bottom }} /> :
+            style={{ ...trackZone, height: judgeInsetBottom, paddingBottom: uiViewport.safeInsets.bottom }} /> :
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>

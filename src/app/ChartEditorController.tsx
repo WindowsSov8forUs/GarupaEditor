@@ -973,7 +973,8 @@ function ChartEditorController() {
   const { scale: uiScale, height: editorHeight, safeInsets } = useUiViewport("editor");
   // Keep the breakpoint in sync with StageBoard.css. Compact expanded controls need two 44 px rows.
   const stageBarHeight = editorHeight <= 500 ? (stageEditor.expanded ? 88 : 48) : 60;
-  const stageInset = stageEditor.active && stageEditor.showBoard ? stageBarHeight + safeInsets.bottom : 0;
+  // Reserve the current bar height in both views so switching never moves beat zero.
+  const judgeInsetBottom = stageBarHeight + safeInsets.bottom;
   const topPadding = useEditorScrollExtent(playfieldRef, viewportElement);
   // The track always fills the track zone, which ends where the flat lane art (FIELD_WIDTH_LANES lanes, wider than
   // the lanes by its edge bars) meets the right mask.
@@ -2804,7 +2805,7 @@ function ChartEditorController() {
     finishSelectionDrag,
     calcSelectionMoveDelta,
   } = useEditorGeometry({
-    stageInset,
+    judgeInsetBottom,
     isHiddenNodeShown,
     playbackLinePositionPercent: viewportPlaybackPositionPercent,
     laneMin,
@@ -3506,9 +3507,9 @@ function ChartEditorController() {
     if (!playfield) {
       return 0;
     }
-    const bottomY = playfield.scrollTop + playfield.clientHeight - stageInset;
+    const bottomY = playfield.scrollTop + playfield.clientHeight - judgeInsetBottom;
     return clamp(yToTime(bottomY), 0, Math.max(0, playbackCeilingSec));
-  }, [clamp, playbackCeilingSec, stageInset, yToTime]);
+  }, [clamp, playbackCeilingSec, judgeInsetBottom, yToTime]);
 
   const syncPlaybackViewport = useCallback((timeSec: number) => {
     if (playbackLineModeRef.current !== "follow") {
@@ -6156,7 +6157,7 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
-        stageCommands, editStageCommands, stageEditor, stageInset,
+        stageCommands, editStageCommands, stageEditor, judgeInsetBottom,
         stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
           totalBeats, notes, maxNoteBeat },
         settingsResourcesReady,
