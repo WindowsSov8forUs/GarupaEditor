@@ -17,7 +17,7 @@ export function swatch(action: Action): string {
   return colors.length > 1 ? "linear-gradient(125deg," + colors.join(",") + ")" : colors[0]!;
 }
 
-export const characterActions = Object.keys(characterMotions) as CharacterAction[];
+const characterActions = Object.keys(characterMotions) as CharacterAction[];
 const groups: { title: string; actions: readonly Action[]; colors?: boolean }[] = [
   { title: "角色动作", actions: characterActions },
   { title: "荧光棒动作", actions: psyActions(profile.commandMotions) },

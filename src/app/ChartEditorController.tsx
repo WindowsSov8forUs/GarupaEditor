@@ -6158,8 +6158,7 @@ function ChartEditorController() {
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
         stageCommands, editStageCommands, stageEditor, judgeInsetBottom,
-        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
-          totalBeats, notes, maxNoteBeat },
+        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatDivision, totalBeats },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,

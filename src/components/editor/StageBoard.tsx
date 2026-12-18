@@ -1,11 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
-import { approxEq, quantizeBeat, type ChartNote } from "../../chartCore";
+import { approxEq, quantizeBeat } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
-import { characterTracks, isStageAction, stageSlot } from "../../simulator/engine/data/stageCommand";
-import { toggleTrack } from "./StageBatchDialog";
+import { characterTracks, isStageAction, stageSlot, type CharacterTrack } from "../../simulator/engine/data/stageCommand";
 import { stageLabels, swatch } from "./StagePalette";
 import "./StageBoard.css";
 
@@ -14,9 +13,6 @@ export interface StageAxis {
   yToBeat(y: number): number;
   beatToTime(beat: number): number;
   beatDivision: number;
-  beatsPerMeasure: number;
-  notes: ChartNote[];
-  maxNoteBeat: number;
   totalBeats: number;
 }
 // Use the same blue and amber as the editor's difficulty badges.
@@ -63,6 +59,10 @@ export function sectionRanges(score: StageScore, endBeat: number) {
   }
   if (start !== undefined) result.push([start, endBeat]);
   return result;
+}
+
+function toggleTrack(list: CharacterTrack[], track: CharacterTrack) {
+  return list.includes(track) ? list.filter(item => item !== track) : [...list, track];
 }
 
 export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {

@@ -3,7 +3,6 @@ import { editorHiddenMarkGeometry } from "../../app/editorNoteMetrics";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
 import profile from "../../data/originalSongDetailProfile.json";
 import { flushSync } from "react-dom";
-import { StageBatchDialog } from "./StageBatchDialog";
 import { StageBoard, StageHeader } from "./StageBoard";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { OriginalFormButton } from "../OriginalFormParts";
@@ -432,11 +431,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     </>} />,
   [stage.active, vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
-  const [batchStart, setBatchStart] = useState<number | null>(null);
-  const openBatch = () => {
-    const currentBeat = vm.stageAxis.yToBeat(vm.displayAxis.timeToY(vm.getPlaybackClockSec()));
-    setBatchStart(currentBeat);
-  };
   const [resetStage, setResetStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
@@ -1759,8 +1753,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
-              <OriginalFormButton onClick={openBatch}>按两拍生成摆动</OriginalFormButton>
-              <small>{vm.stageAxis.notes.length ? "从首个音符所在小节开始" : "从当前小节开始"}，近似自动摆动</small>
               <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
             </div></div>)}
           {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
@@ -2176,7 +2168,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
-      {batchStart !== null && <StageBatchDialog editor={stage} axis={vm.stageAxis} currentBeat={batchStart} close={() => setBatchStart(null)} />}
       <input hidden type="file" accept=".json" ref={vm.stageFileInput} onChange={vm.importStageFile} />
       <OriginalChoiceDialog open={resetStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
         onClose={() => setResetStage(false)} choices={[

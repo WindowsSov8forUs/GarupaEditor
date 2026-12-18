@@ -50,8 +50,3 @@
 .stage-header button[aria-pressed] { background:transparent; }
 .stage-header button[aria-pressed=true] { background:var(--accent); }
 .stage-header > .stage-paste { position:absolute; bottom:calc(100% + 2.25em); inset-inline:0; padding-block:.25em; background:var(--selection-border); color:var(--text); pointer-events:none; }
-.stage-batch { display:flex; flex-direction:column; gap:15px; font-size:22px; color:var(--text); }
-.stage-batch strong { color:var(--accent); }
-.stage-targets,.stage-range { display:flex; justify-content:space-around; gap:16px; }
-.stage-range > div { flex:1; min-width:0; }
-.stage-empty small { font-size:18px; }
