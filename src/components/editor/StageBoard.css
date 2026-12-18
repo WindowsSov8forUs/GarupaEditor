@@ -24,8 +24,6 @@
 .stage-sections { position:absolute; inset:0; pointer-events:none; }
 .stage-sections > i { position:absolute; width:100%; background:var(--stage-section); opacity:.15; }
 .stage-chip { position:absolute; z-index:2; transform:translateY(-50%); left:3%; width:94%; display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:2px solid white; border-radius:2em; background:var(--stage-light); font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px rgb(0 0 0 / 25%); cursor:pointer; white-space:nowrap; }
-/* Keep the whole first command above the bar, with its lower edge on beat zero. */
-.stage-chip[data-zero] { transform:translateY(calc(-100% - 1px)); }
 .stage-chip[data-action=zun],.stage-chip i[data-action=zun] { background:var(--grid-beat); }
 .stage-chip[data-action=wave],.stage-chip i[data-action=wave] { background:var(--accent); }
 .stage-chip[data-action=sabi],.stage-chip[data-action=default] { background:var(--stage-section); color:var(--text); }

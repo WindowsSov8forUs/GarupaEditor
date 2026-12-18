@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
-import { approxEq, quantizeBeat } from "../../chartCore";
+import { quantizeBeat } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, isStageAction, stageSlot, type CharacterTrack } from "../../simulator/engine/data/stageCommand";
@@ -234,7 +234,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         if (y < top || y > bottom) return null;
         const label = mixed ? "动作不同" : stageLabels[first.action];
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
-          data-zero={approxEq(beat, 0) || undefined} data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
+          data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {chipContent(block, expanded)}
           {mixed && <span className="stage-members">{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
@@ -242,7 +242,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       })}
       {preview && projectBlocks(preview.group, expanded).map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className="stage-chip ghost" data-zero={approxEq(block.beat + preview.delta, 0) || undefined} style={{ gridColumn: (block.column + 1) + " / span 1",
+        return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (block.column + 1) + " / span 1",
           top: axis.beatToY(block.beat + preview.delta) }}>{chipContent(block, expanded)}</div>;
       })}
     </div>
