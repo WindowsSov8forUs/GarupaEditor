@@ -444,7 +444,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     vm.setIsMultiSelectMode]);
   const [batchStart, setBatchStart] = useState<number | null>(null);
   const openBatch = () => {
-    const currentBeat = vm.stageAxis.yToBeat(vm.minimapAxis.timeToY(vm.getPlaybackClockSec()));
+    const currentBeat = vm.stageAxis.yToBeat(vm.displayAxis.timeToY(vm.getPlaybackClockSec()));
     setBatchStart(currentBeat);
   };
   const stageTools = stage.active && <div className="editor-left-actions" style={{ justifyContent: "space-between" }}>
@@ -939,7 +939,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     };
   }, [stage.active, boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
-  const scaledScrollContentHeight = effectiveScrollContentHeight;
+  const playbackInsetBottom = judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top);
+  // The canvas includes drawing space beyond beat zero. End scrolling when zero reaches the playback line.
+  const scrollHostHeight = vm.displayAxis.timeToY(0) + playbackInsetBottom;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
   const middlePreviewBox = isMiddlePreview ? vm.hiddenMarkBoxAt(canvasPreviewRhythmWidth) : null;
   const canvasPreviewBaseShift = middlePreviewBox
@@ -1792,7 +1794,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               {flatTrackLane && <div className="editor-track-lane-tile" style={{ backgroundImage: `url("${flatTrackLane}")`, width: FIELD_WIDTH_LANES * LANE_WIDTH }} />}
             </div>
           </div>}
-          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top),
+          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: playbackInsetBottom,
             ...trackZone }} />}
           {isSkinReady ? (
             <div
@@ -1807,14 +1809,14 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             >
               <div
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
-                style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
+                style={{ height: scrollHostHeight }}
                 {...boardEvents}
               >
                 <div
                   className="playfield-board-scale-layer"
                   style={{
                     width: scaledBoardWidth,
-                    height: scaledScrollContentHeight,
+                    height: effectiveScrollContentHeight,
                     // The host centres this layer with its margin, so twice the shift moves the board by the shift.
                     marginLeft: 2 * vm.trackZoneShiftX,
                   } as CSSProperties}
@@ -2093,7 +2095,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 </div>
                   </div>
                   {stage.active && <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
-                    height={scaledScrollContentHeight + judgeInsetBottom} />}
+                    height={scrollHostHeight} />}
                 </div>
               </div>
             </div>
@@ -2125,7 +2127,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             height: Math.abs(selectionDrag.currentY - selectionDrag.startY),
           } : null} />}
         <EditorMinimap stage={stage.active ? { score: stage.score ?? [], axis: vm.stageAxis } : undefined} notes={vm.minimapNotes} segments={vm.minimapSegments} duration={vm.minimapDuration}
-          laneCount={vm.settings.laneCount} axis={vm.minimapAxis} viewport={playfieldRef}
+          laneCount={vm.settings.laneCount} axis={vm.displayAxis} viewport={playfieldRef}
           getImage={vm.minimapGetImage} skinAssets={vm.minimapSkinAssets} resourcesVersion={vm.minimapResourceVersion}
           noteScale={noteVisualScale} width={vm.minimapWidth} top={0} />
         <EditorControlColumn width={ORIGINAL_HEADER_MENU_BOUNDS.width * uiViewport.scale}

@@ -44,7 +44,6 @@ export function useEditorGeometry(params: any) {
     isSkinReady,
     didInitTimelineScrollRef,
     timelineStartVersion,
-    viewBottomTimeSecRef,
     beatDivision,
     boardWidth,
     laneValues,
@@ -199,10 +198,10 @@ export function useEditorGeometry(params: any) {
   // re-anchoring on a preview change would set the scroll back to the anchor of the scroll before it while the
   // wheel or the minimap is still moving it, so the view would jerk back and forth.
   const axisLayoutKey = displayAxis ? `${displayAxis.contentHeight}:${displayAxis.timeToY(0)}` : "";
-  const latestAxisRef = useRef({ timeToY, yToTime, displayAxis, syncSvPreviewTimeFromViewport });
-  latestAxisRef.current = { timeToY, yToTime, displayAxis, syncSvPreviewTimeFromViewport };
+  const latestAxisRef = useRef({ timeToY, syncSvPreviewTimeFromViewport });
+  latestAxisRef.current = { timeToY, syncSvPreviewTimeFromViewport };
   useEffect(() => {
-    const { timeToY, yToTime, displayAxis, syncSvPreviewTimeFromViewport } = latestAxisRef.current;
+    const { timeToY, syncSvPreviewTimeFromViewport } = latestAxisRef.current;
     if (!isSkinReady) {
       return;
     }
@@ -217,15 +216,8 @@ export function useEditorGeometry(params: any) {
 
     if (!didInitTimelineScrollRef.current) {
       previousPlaybackPositionRef.current = playbackLinePositionPercent;
-      const zeroBeatAnchorFromBottom = playbackAnchorFromBottom(playfield, playbackLinePositionPercent);
-      const zeroBeatScrollTop = clamp(
-        timeToY(beatToSec(0)) - (playfield.clientHeight - zeroBeatAnchorFromBottom),
-        0,
-        maxScrollTop,
-      );
-      playfield.scrollTop = zeroBeatScrollTop;
+      playfield.scrollTop = maxScrollTop;
       anchorTimeSecRef.current = 0;
-      viewBottomTimeSecRef.current = -zeroBeatAnchorFromBottom / timelinePixelsPerSecond;
       syncSvPreviewTimeFromViewport(0);
       didInitTimelineScrollRef.current = true;
       return;
@@ -235,15 +227,13 @@ export function useEditorGeometry(params: any) {
     previousPlaybackPositionRef.current = playbackLinePositionPercent;
     // Keep the playback anchor on the same time while the layout (scale, zoom, scroll extent) changes.
     const anchorFromBottom = playbackAnchorFromBottom(playfield, playbackLinePositionPercent);
-    const targetAnchorTime = anchorTimeSecRef.current - playfield.clientHeight * positionDelta / 100 / timelinePixelsPerSecond;
-    const nextScrollTop = clamp(timeToY(targetAnchorTime) - (playfield.clientHeight - anchorFromBottom), 0, maxScrollTop);
-    playfield.scrollTop = nextScrollTop;
+    const targetAnchorTime = Math.max(0, anchorTimeSecRef.current - playfield.clientHeight * positionDelta / 100 / timelinePixelsPerSecond);
+    playfield.scrollTop = targetAnchorTime === 0 ? maxScrollTop
+      : clamp(timeToY(targetAnchorTime) - (playfield.clientHeight - anchorFromBottom), 0, maxScrollTop);
     anchorTimeSecRef.current = targetAnchorTime;
-    const bottomTimeSec = (displayAxis?.viewportTimeAtY ?? yToTime)(playfield.scrollTop + playfield.clientHeight);
-    viewBottomTimeSecRef.current = bottomTimeSec;
     syncSvPreviewTimeFromViewport(targetAnchorTime);
   }, [timelinePixelsPerSecond, playbackLinePositionPercent, beatToSec, boardHeight, clamp, didInitTimelineScrollRef,
-    timelineStartVersion, axisLayoutKey, isSkinReady, isSvPreviewEnabled, playfieldRef, totalDurationSec, viewBottomTimeSecRef]);
+    timelineStartVersion, axisLayoutKey, isSkinReady, isSvPreviewEnabled, playfieldRef, totalDurationSec]);
 
   // Under the SV view the wheel scrolls the board here, on the main thread. The note canvas lies in the scrolled content
   // and is redrawn by the main thread; a wheel scroll the browser runs on its compositor would slide the drawn notes
@@ -283,27 +273,30 @@ export function useEditorGeometry(params: any) {
     return () => { playfield.removeEventListener("wheel", wheel); stop(); };
   }, [isSvPreviewEnabled, playfieldRef]);
 
+  // At the native limit the anchor is exactly zero, even if the browser rounded the scroll extent.
+  const readAnchorTime = useCallback((playfield: HTMLDivElement) => {
+    const bottom = playfield.scrollTop + playfield.clientHeight;
+    if (bottom >= playfield.scrollHeight) return 0;
+    const y = bottom - playbackAnchorFromBottom(playfield, playbackLinePositionPercent);
+    return Math.max(0, (displayAxis?.viewportTimeAtY ?? yToTime)(y));
+  }, [displayAxis, playbackLinePositionPercent, yToTime]);
+
   // Playback places nothing again while it runs (the canvas offsets each timing group to the playback time); when it
   // stops, the view is placed for the time on the playback line.
   useEffect(() => {
     if (isPlaybackPlaying || !isSvPreviewEnabled) return;
     const playfield = playfieldRef.current;
     if (!playfield) return;
-    const { displayAxis, yToTime, syncSvPreviewTimeFromViewport } = latestAxisRef.current;
-    const anchorFromBottom = playbackAnchorFromBottom(playfield, playbackLinePositionPercent);
-    anchorTimeSecRef.current = (displayAxis?.viewportTimeAtY ?? yToTime)(playfield.scrollTop + playfield.clientHeight - anchorFromBottom);
+    anchorTimeSecRef.current = readAnchorTime(playfield);
     syncSvPreviewTimeFromViewport(anchorTimeSecRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaybackPlaying, isSvPreviewEnabled]);
 
   const handlePlayfieldScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const playfield = event.currentTarget;
-    const anchorFromBottom = playbackAnchorFromBottom(playfield, playbackLinePositionPercent);
-    anchorTimeSecRef.current = (displayAxis?.viewportTimeAtY ?? yToTime)(playfield.scrollTop + playfield.clientHeight - anchorFromBottom);
-    const bottomTimeSec = (displayAxis?.viewportTimeAtY ?? yToTime)(playfield.scrollTop + playfield.clientHeight);
-    viewBottomTimeSecRef.current = bottomTimeSec;
+    anchorTimeSecRef.current = readAnchorTime(playfield);
     syncSvPreviewTimeFromViewport(anchorTimeSecRef.current, true);
-  }, [boardHeight, displayAxis, playbackLinePositionPercent, syncSvPreviewTimeFromViewport, viewBottomTimeSecRef, yToTime]);
+  }, [readAnchorTime, syncSvPreviewTimeFromViewport]);
 
   const getNoteSpanLanes = useCallback((note: Pick<ChartNote, "type" | "lane" | "width">): number =>
     noteSpanLanes(note, isHabahiroEnabled), [isHabahiroEnabled]);

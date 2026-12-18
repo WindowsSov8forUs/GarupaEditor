@@ -971,7 +971,7 @@ function ChartEditorController() {
       && (!hideOffBeatHiddenNodes || Math.abs(note.beat - Math.round(note.beat)) < 1e-6)),
   [hideOffBeatHiddenNodes, isToolArmed, tool]);
   const uiScale = useUiViewport("editor").scale;
-  const scrollPadding = useEditorScrollExtent(playfieldRef, viewportElement, viewportPlaybackPositionPercent);
+  const topPadding = useEditorScrollExtent(playfieldRef, viewportElement);
   // The track always fills the track zone, which ends where the flat lane art (FIELD_WIDTH_LANES lanes, wider than
   // the lanes by its edge bars) meets the right mask.
   const trackZone = trackZoneGeometry(viewportWidth, EDITOR_EDGE_SOFTNESS * uiScale, FIELD_WIDTH_LANES / settings.laneCount);
@@ -1072,7 +1072,6 @@ function ChartEditorController() {
   const applyBestdoriSkinSelectionRef = useRef<any>(async () => {});
   const lastStandardRhythmSkinRef = useRef<Pick<SkinSelection, "rhythmType" | "rhythmRipName" | "rhythmServer"> | null>(null);
   const syncingHabahiroSkinRef = useRef(false);
-  const viewBottomTimeSecRef = useRef<number | null>(null);
   const didInitTimelineScrollRef = useRef(false);
   // Another project (new, or imported) opens at its start, as the editor's first does; the timeline otherwise keeps the
   // time it showed, which for another chart is an arbitrary place in it.
@@ -2768,13 +2767,13 @@ function ChartEditorController() {
   }, [notes, slideChains]);
   const displayAxis = useMemo(() => createEditorDisplayAxis({
     enabled: isSvPreviewEnabled,
-    padding: scrollPadding,
+    topPadding,
     totalDurationSec,
     pixelsPerSecond: timelinePixelsPerSecond,
     previewTimeSec: svPreviewTimeSec,
     mainGroup: svPreviewTimingGroups.get(GLOBAL_TIMING_GROUP_ID) ?? null,
   }), [
-    scrollPadding,
+    topPadding,
     isSvPreviewEnabled,
     svPreviewTimeSec,
     svPreviewTimingGroups,
@@ -2818,7 +2817,6 @@ function ChartEditorController() {
     isSkinReady,
     didInitTimelineScrollRef,
     timelineStartVersion,
-    viewBottomTimeSecRef,
     beatDivision,
     boardWidth,
     laneValues,
@@ -3537,8 +3535,7 @@ function ChartEditorController() {
     if (Math.abs(playfield.scrollTop - nextScrollTop) > 0.5) {
       playfield.scrollTop = nextScrollTop;
     }
-    viewBottomTimeSecRef.current = displayAxis.viewportTimeAtY(playfield.scrollTop + playfield.clientHeight);
-  }, [clamp, displayAxis, playbackLinePositionPercent, scrollContentHeight, timeToY, viewBottomTimeSecRef]);
+  }, [clamp, playbackLinePositionPercent, timeToY]);
 
   const ensurePlaybackSeAudioContext = useCallback((): AudioContext | null => {
     const existingContext = playbackSeAudioContextRef.current;
@@ -6371,7 +6368,7 @@ function ChartEditorController() {
         minimapGetImage: getCanvasResourceImage,
         minimapResourceVersion: canvasResourceVersion,
         minimapSkinAssets: skinAssets,
-        minimapAxis: displayAxis,
+        displayAxis,
         attachViewport,
         setBeatDivision: (value: number) => setSettings(previous => ({ ...previous, timeSignatureDenominator: value })),
         setPlaybackBottomInsetRatio,
