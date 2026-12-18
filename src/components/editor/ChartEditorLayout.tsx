@@ -248,8 +248,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const sidebarCopy = useStableEvent(() => { if (stage.active) stage.copy(); else vm.copyCurrentSelectionByShortcut(); });
   const sidebarPaste = useStableEvent(() => { if (stage.active) stage.paste(null); else vm.applyPasteToolFromPalette(); });
   // Beat 0 limit in window pixels: the page is centred in the window, so the edge sits JUDGE_LIMIT_DESIGN_Y * scale below the centre.
-  const judgeBottomY = uiViewport.height / 2 + JUDGE_LIMIT_DESIGN_Y * uiViewport.scale;
-  const judgeInsetBottom = uiViewport.height - judgeBottomY;
+  const judgeInsetBottom = vm.stageInset || (uiViewport.height / 2 - JUDGE_LIMIT_DESIGN_Y * uiViewport.scale);
+  const judgeBottomY = uiViewport.height - judgeInsetBottom;
   // The editor region spans the whole window height: bleed it past the page body (header above, bottom bar below).
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const selectionOverlayRef = useRef<EditorSelectionOverlayHandle>(null);
@@ -1778,7 +1778,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {stage.active && (stage.showBoard ? <StageHeader editor={stage} style={{ ...trackZone, top: editorRegionBleed.top }} /> :
+          {stage.active && (stage.showBoard ? <StageHeader editor={stage}
+            style={{ ...trackZone, height: vm.stageInset, paddingBottom: uiViewport.safeInsets.bottom }} /> :
             <div className="stage-empty"><div className="ui-design-scale">
               当前为自动两拍摆动模式
               <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>

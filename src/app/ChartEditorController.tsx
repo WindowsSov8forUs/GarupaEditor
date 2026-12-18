@@ -970,7 +970,10 @@ function ChartEditorController() {
     note.type !== "hidden" || (!(isToolArmed && tool === "curve")
       && (!hideOffBeatHiddenNodes || Math.abs(note.beat - Math.round(note.beat)) < 1e-6)),
   [hideOffBeatHiddenNodes, isToolArmed, tool]);
-  const uiScale = useUiViewport("editor").scale;
+  const { scale: uiScale, height: editorHeight, safeInsets } = useUiViewport("editor");
+  // Keep the breakpoint in sync with StageBoard.css. Compact expanded controls need two 44 px rows.
+  const stageBarHeight = editorHeight <= 500 ? (stageEditor.expanded ? 88 : 48) : 60;
+  const stageInset = stageEditor.active && stageEditor.showBoard ? stageBarHeight + safeInsets.bottom : 0;
   const topPadding = useEditorScrollExtent(playfieldRef, viewportElement);
   // The track always fills the track zone, which ends where the flat lane art (FIELD_WIDTH_LANES lanes, wider than
   // the lanes by its edge bars) meets the right mask.
@@ -2801,6 +2804,7 @@ function ChartEditorController() {
     finishSelectionDrag,
     calcSelectionMoveDelta,
   } = useEditorGeometry({
+    stageInset,
     isHiddenNodeShown,
     playbackLinePositionPercent: viewportPlaybackPositionPercent,
     laneMin,
@@ -3502,9 +3506,9 @@ function ChartEditorController() {
     if (!playfield) {
       return 0;
     }
-    const bottomY = playfield.scrollTop + playfield.clientHeight;
+    const bottomY = playfield.scrollTop + playfield.clientHeight - stageInset;
     return clamp(yToTime(bottomY), 0, Math.max(0, playbackCeilingSec));
-  }, [clamp, playbackCeilingSec, yToTime]);
+  }, [clamp, playbackCeilingSec, stageInset, yToTime]);
 
   const syncPlaybackViewport = useCallback((timeSec: number) => {
     if (playbackLineModeRef.current !== "follow") {
@@ -6152,7 +6156,7 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
-        stageCommands, editStageCommands, stageEditor,
+        stageCommands, editStageCommands, stageEditor, stageInset,
         stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
           totalBeats, notes, maxNoteBeat },
         settingsResourcesReady,

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
-import { quantizeBeat, type ChartNote } from "../../chartCore";
+import { approxEq, quantizeBeat, type ChartNote } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, isStageAction, stageSlot } from "../../simulator/engine/data/stageCommand";
@@ -67,7 +67,7 @@ export function StageHeader({ editor, style }: { editor: StageEditor; style: CSS
   const { expanded } = editor;
   return <div className="stage-columns stage-header" data-expanded={expanded} style={style}>
     <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.toggleExpanded()}
-      style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▴" : "▾"}</button>
+      style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▾" : "▴"}</button>
     <span style={{ gridColumn: "span 2" }}>荧光棒</span>
     <span style={{ gridRow: "span 2" }}>乐段<span className="stage-section-hint">（仅标记）</span></span>
     {expanded ? characterTracks.map((track, i) => <button type="button" data-input-only key={track} aria-pressed={editor.targets.includes(track)}
@@ -222,7 +222,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
         if (y < view.top || y > view.bottom) return null;
         const label = mixed ? "动作不同" : stageLabels[first.action];
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
-          data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
+          data-zero={approxEq(beat, 0) || undefined} data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {chipContent(block, expanded)}
           {mixed && <span className="stage-members">{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
@@ -230,7 +230,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
       })}
       {preview && projectBlocks(preview.group, expanded).map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (block.column + 1) + " / span 1",
+        return <div key={note.id} className="stage-chip ghost" data-zero={approxEq(block.beat + preview.delta, 0) || undefined} style={{ gridColumn: (block.column + 1) + " / span 1",
           top: axis.beatToY(block.beat + preview.delta) }}>{chipContent(block, expanded)}</div>;
       })}
     </div>

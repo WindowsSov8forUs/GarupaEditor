@@ -11,9 +11,12 @@
 .stage-surface { position:absolute; inset:0 0 auto; z-index:2; overflow:clip; user-select: none; }
 .stage-columns { display: grid; position: absolute; grid-template-columns: 2fr 1fr 1fr 1.4fr; }
 .stage-columns[data-expanded=true] { grid-template-columns: repeat(5,1fr) 1.2fr 1.2fr 1.6fr; }
-.stage-header { z-index: 4; overflow: hidden; background: var(--text); outline: 2px solid white; border-radius: 12px; color: white; font-weight: bold; box-shadow: 0 2px 0 rgb(0 0 0 / 25%); }
-.stage-header > * { display:grid; place-items:center; padding:0; text-align:center; border:0; border-left:1px solid var(--panel-border); min-height: 1.75em; font:inherit; color:inherit; }
-.stage-header button { background: var(--accent); min-height:44px; cursor:pointer; }
+.stage-header { bottom:0; z-index:4; grid-template-rows:repeat(2,1fr); background:var(--text); color:white; font-weight:bold; }
+.stage-header > * { display:grid; place-items:center; padding:0; text-align:center; border:0; border-left:1px solid var(--panel-border); min-height:0; font:inherit; color:inherit; }
+.stage-header button { background: var(--accent); cursor:pointer; }
+.stage-header > :nth-child(-n+3) { border-top:1px solid var(--panel-border); }
+.stage-header button[aria-expanded=false] { position:relative; }
+.stage-header button[aria-expanded=false]::after { content:""; position:absolute; inset:0 0 calc(-100% - 2px); z-index:1; }
 .stage-header > :nth-child(-n+2) { border-bottom:1px solid var(--panel-border); }
 .stage-lanes { inset:0; grid-template-rows: 100%; }
 .stage-lane { border-inline-start:1px solid var(--panel-border); opacity:.55; }
@@ -21,6 +24,8 @@
 .stage-sections { position:absolute; inset:0; pointer-events:none; }
 .stage-sections > i { position:absolute; width:100%; background:var(--stage-section); opacity:.15; }
 .stage-chip { position:absolute; z-index:2; transform:translateY(-50%); left:3%; width:94%; display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:2px solid white; border-radius:2em; background:var(--stage-light); font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px rgb(0 0 0 / 25%); cursor:pointer; white-space:nowrap; }
+/* Keep the whole first command above the bar, with its lower edge on beat zero. */
+.stage-chip[data-zero] { transform:translateY(calc(-100% - 1px)); }
 .stage-chip[data-action=zun],.stage-chip i[data-action=zun] { background:var(--grid-beat); }
 .stage-chip[data-action=wave],.stage-chip i[data-action=wave] { background:var(--accent); }
 .stage-chip[data-action=sabi],.stage-chip[data-action=default] { background:var(--stage-section); color:var(--text); }
@@ -33,21 +38,18 @@
 .stage-empty { position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%); }
 .stage-empty > div { padding:24px 32px; color:var(--text); font-size:24px; font-weight:bold; text-align:center; background:white; border-radius:16px; display:flex; flex-direction:column; gap:18px; align-items:center; min-width:390px; }
 .stage-short { display:none; }
+/* Keep in sync with stageBarHeight in ChartEditorController. */
 @media(max-height: 500px) {
   .stage-header > * { font-size:11px; }
   .stage-section-hint, .stage-columns[data-expanded=true] .stage-long { display:none; }
   .stage-columns[data-expanded=true] .stage-short { display:inline; }
   .stage-columns[data-expanded=true] { grid-template-columns:repeat(5, 1fr) .85fr 1.15fr 1.2fr; }
   .stage-chip { font-size:11px; height:1.65em; }
-  /* Only the folded header can extend its hit area into the noninteractive row below. */
-  .stage-header[data-expanded=false] { grid-template-rows:26px 22px; }
-  .stage-header button[aria-expanded=false] { position:relative; min-height:0; }
-  .stage-header button[aria-expanded=false]::after { content:""; position:absolute; inset:0 0 -22px; z-index:1; }
 }
 
 .stage-header button[aria-pressed] { background:transparent; }
 .stage-header button[aria-pressed=true] { background:var(--accent); }
-.stage-paste { grid-column:1/-1; background:var(--selection-border); color:var(--text); }
+.stage-header > .stage-paste { position:absolute; bottom:calc(100% + 2.25em); inset-inline:0; padding-block:.25em; background:var(--selection-border); color:var(--text); pointer-events:none; }
 .stage-batch { display:flex; flex-direction:column; gap:15px; font-size:22px; color:var(--text); }
 .stage-batch strong { color:var(--accent); }
 .stage-targets,.stage-range { display:flex; justify-content:space-around; gap:16px; }
