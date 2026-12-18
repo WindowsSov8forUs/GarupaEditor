@@ -19,8 +19,8 @@
 .stage-header button[aria-expanded=false]::after { content:""; position:absolute; inset:0 0 calc(-100% - 2px); z-index:1; }
 .stage-header > :nth-child(-n+2) { border-bottom:1px solid var(--panel-border); }
 .stage-lanes { inset:0; grid-template-rows: 100%; }
-.stage-lane { border-inline-start:1px solid var(--panel-border); opacity:.55; }
-.stage-lane[data-slot=music] { border-right:1px solid var(--panel-border); }
+.stage-lane { border-inline-start:var(--stage-divider); }
+.stage-lane[data-slot=music] { border-inline-end:var(--stage-divider); }
 .stage-sections { position:absolute; inset:0; pointer-events:none; }
 .stage-sections > i { position:absolute; width:100%; background:var(--stage-section); opacity:.15; }
 .stage-chip { position:absolute; z-index:2; transform:translateY(-50%); left:3%; width:94%; display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:2px solid white; border-radius:2em; background:var(--stage-light); font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px rgb(0 0 0 / 25%); cursor:pointer; white-space:nowrap; }

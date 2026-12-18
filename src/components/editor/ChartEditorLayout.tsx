@@ -420,9 +420,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     vm.canDeleteSelection, deleteSelection, vm.clearActionIcon, copyIcon, pasteIcon]);
   // The note property editor (编辑), on the selected notes.
   const [notePropertiesOpen, setNotePropertiesOpen] = useState(false);
-  const hasNoteSelection = vm.selectedNoteProperties !== null;
+  const hasNoteSelection = !stage.active && vm.selectedNoteProperties !== null;
   useEffect(() => { if (!hasNoteSelection) setNotePropertiesOpen(false); }, [hasNoteSelection]);
-  const mirrorTools = useMemo(() => <EditorMirrorTools enabled={vm.canMirror} onMirror={vm.mirrorSelectionAlong}
+  const mirrorTools = useMemo(() => <EditorMirrorTools enabled={!stage.active && vm.canMirror} onMirror={vm.mirrorSelectionAlong}
     mirrorIcon={vm.mirrorActionIcon}
     trailing={<>
       <EditorSquareTool label="编辑" glyph={editIcon} disabled={!hasNoteSelection} onClick={() => setNotePropertiesOpen(true)} />
@@ -430,21 +430,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       <SidebarActionButton label={vm.isMultiSelectMode ? "多选 开" : "多选 关"} ariaLabel={vm.isMultiSelectMode ? "多选 开" : "多选 关"}
         width={editorLeftGridSpan(2)} on={vm.isMultiSelectMode} onClick={() => vm.setIsMultiSelectMode(!vm.isMultiSelectMode)} />
     </>} />,
-  [vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
+  [stage.active, vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
   const [batchStart, setBatchStart] = useState<number | null>(null);
   const openBatch = () => {
     const currentBeat = vm.stageAxis.yToBeat(vm.displayAxis.timeToY(vm.getPlaybackClockSec()));
     setBatchStart(currentBeat);
   };
-  const stageTools = stage.active && <div className="editor-left-actions" style={{ justifyContent: "space-between" }}>
-    <SidebarActionButton label="批量生成" ariaLabel="批量生成" width={editorLeftGridSpan(2)}
-      labelInset={4} onClick={openBatch} />
-    <SidebarActionButton label="框选" ariaLabel="框选" width={editorLeftGridSpan(1)}
-      labelInset={0} on={stage.marquee} onClick={stage.toggleMarquee} />
-    <SidebarActionButton label={stage.multi ? "多选 开" : "多选 关"} ariaLabel="多选" width={editorLeftGridSpan(2)}
-      on={stage.multi} onClick={() => stage.setMulti(!stage.multi)} />
-  </div>;
   const [resetStage, setResetStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
@@ -1747,19 +1739,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           onClose={() => setSvEditOpen(false)} onAddTimingGroup={vm.addTimingGroup}
           onConfirm={(value, timingGroup) => { if (svEditTarget) vm.updateSvEvent(svEditTarget.id, value, timingGroup); }}
           onDelete={() => { if (svEditTarget) deleteTimelineEvent({ kind: "sv", key: svEditTarget.id }); }} />
-        <SidebarPanel stage={vm.stageEditor} onViewChange={active => {
-          if (active === vm.stageEditor.active) return;
-          if (vm.isSlideBuilding) vm.cancelSlideBuild();
-          vm.clearSelection();
-          vm.setIsToolArmed(false);
-          vm.stageEditor.setActive(active);
-        }} isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
+        <SidebarPanel stage={stage} isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
           onPlay={sidebarPlay}
           onPreview={sidebarPreview}
           applyToolFromPalette={applyToolFromPalette} bpm={vm.activeBpmValue} onApplyBpm={vm.updateActiveBpm}
           onArmBpmTool={vm.applyBpmToolFromPalette} onArmLongTool={vm.applyLongToolFromPalette} onArmMiddleTool={vm.applyMiddleToolFromPalette} onDisarmTool={() => vm.setIsToolArmed(false)} getSpriteLayers={getPaletteSpriteLayers}
           getSpriteAspectRatio={getPaletteSpriteAspectRatio} renderSpriteStack={renderPaletteSpriteStack}
-          historyTools={historyTools} mirrorTools={stage.active ? stageTools : mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
+          historyTools={historyTools} mirrorTools={mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
           curve={sidebarCurve}
           sv={vm.isExGarupaEnabled ? { value: vm.toolSvValue, timingGroup: vm.toolSvTimingGroup, timingGroups: vm.timingGroupIds,
             onArm: vm.applySvToolFromPalette, onApply: vm.applySvToolSetting, onAddTimingGroup: vm.addTimingGroup } : undefined}
@@ -2086,7 +2072,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 </div>
                   </div>
                   {stage.active && <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
-                    height={scrollHostHeight} />}
+                    multi={vm.isMultiSelectMode} height={scrollHostHeight} />}
                 </div>
               </div>
             </div>
@@ -2199,6 +2185,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         ]} />
       <EditorOptionsDrawer stage={{
         enabled: vm.stageCommands !== undefined,
+        active: stage.active,
+        onViewChange: active => {
+          if (vm.isSlideBuilding) vm.cancelSlideBuild();
+          vm.clearSelection();
+          vm.setIsToolArmed(false);
+          stage.setActive(active);
+        },
         load: () => { setEditorOptionsOpen(false); vm.stageFileInput.current?.click(); },
         save: () => { setEditorOptionsOpen(false); void vm.exportStageFile(); },
         reset: () => { setEditorOptionsOpen(false); setResetStage(true); },

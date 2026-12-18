@@ -22,7 +22,7 @@ import { EditorSvDialog } from "./EditorSvDialog";
 
 type SpriteLayers = { base?: string; overlay?: string; overlayMode: "none" | "flick" | "directional" };
 type SidebarPanelProps = {
-  stage: StageEditor; onViewChange(active: boolean): void;
+  stage: StageEditor;
   isSkinReady: boolean; isToolArmed: boolean; tool: EditorTool;
   applyToolFromPalette(type: NoteType): void;
   bpm: number; onApplyBpm(value: number): void; onArmBpmTool(): void;
@@ -175,7 +175,7 @@ const SLIDE_TOOL_ICON_BOX = { width: 88, height: 37 };
 /** The LANE CHANGE tool's label, on two lines: one does not fit the square button. */
 const LANE_CHANGE_LABEL = "LANE\nCHANGE";
 
-export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
+export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
   getSpriteLayers, getSpriteAspectRatio, renderSpriteStack, historyTools, mirrorTools, directionalEnabled, longBodyTexture, curveSlideLineTexture, curve, sv, onArmLaneChangeTool }: SidebarPanelProps) {
   const visibleTools = directionalEnabled ? tools : basicTools;
   // Note tools, Long, Hidden (SP notes and above), Middle, Curve, BPM, (in ExGarupa) SV and (in HABAHIRO) LANE CHANGE.
@@ -221,10 +221,6 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, is
     });
   }, [height, stage.active]);
   return <div className="editor-left-column ui-design-scale" style={{ width: sidebarWidth }}>
-    <div className="editor-left-actions" style={{ gap: gridGap }}>
-      {["谱面", "指令"].map((label, index) => <SidebarActionButton key={label} width={(sidebarWidth - gridGap) / 2}
-        label={label} ariaLabel={label} labelInset={4} on={stage.active === !!index} onClick={() => onViewChange(!!index)} />)}
-    </div>
     <aside ref={host} className="sidebar editor-note-sidebar" aria-label={stage.active ? "指令工具" : "物件"}
     style={{ "--note-button-width": `${ORIGINAL_SQUARE_RADIO_BOUNDS.width}px`,
       "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px`, "--note-button-gap": `${gridGap}px` } as CSSProperties}>

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSSProperties } from "react";
+import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import { approxEq, quantizeBeat, type ChartNote } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
@@ -19,7 +20,8 @@ export interface StageAxis {
   totalBeats: number;
 }
 // Use the same blue and amber as the editor's difficulty badges.
-const stageColors = {
+const stageStyle = {
+  "--stage-divider": `${GRID_LINE_WIDTH}px solid ${GRID_KIND_COLOR.measure}`,
   "--stage-light": DIFFICULTY_STYLE_MAP.EASY.fill,
   "--stage-section": DIFFICULTY_STYLE_MAP.HARD.fill,
 } as CSSProperties;
@@ -99,7 +101,7 @@ function StageSections({ axis, score }: { axis: StageAxis; score: StageScore }) 
 type Box = { left: number; top: number; width: number; height: number };
 type Press = { origin: number; box: boolean; pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
 
-export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis: StageAxis; height: number }) {
+export function StageBoard({ editor, axis, height, multi }: { editor: StageEditor; axis: StageAxis; height: number; multi: boolean }) {
   const { score = emptyScore, expanded, selected, tool } = editor;
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, bottom: 0 });
@@ -137,7 +139,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     setPreview(undefined);
     setBox(undefined);
     editor.pointer.current = null;
-  }, [score, editor.pointer, tool, editor.marquee, editor.pasting]);
+  }, [score, editor.pointer, tool, editor.pasting]);
 
   if (!editor.showBoard) return <div ref={board} className="stage-surface" style={{ height }} />;
   const beatAt = (y: number) => quantizeBeat(axis.yToBeat(y - board.current!.getBoundingClientRect().top), axis.beatDivision);
@@ -147,9 +149,11 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     const cell = (event.target as Element).closest<HTMLElement>("[data-column]");
     if (!cell) return;
     const block = blocks[Number(cell.dataset.block)];
-    const moving = !tool && !editor.marquee && !editor.pasting && block ? block.items.some(n => selected.has(n.id)) ? editor.selection : block.items : [];
+    // Match chart selection on a blank mouse drag. One-finger drags still scroll the viewport.
+    const box = event.pointerType === "mouse" && !block && !tool && !editor.pasting;
+    const moving = !tool && !editor.pasting && block ? block.items.some(n => selected.has(n.id)) ? editor.selection : block.items : [];
     event.currentTarget.setPointerCapture(event.pointerId);
-    press.current = { origin: board.current!.getBoundingClientRect().top, box: editor.marquee, pointer: event.pointerId, x: event.clientX, y: event.clientY,
+    press.current = { origin: board.current!.getBoundingClientRect().top, box, pointer: event.pointerId, x: event.clientX, y: event.clientY,
       beat: beatAt(event.clientY), column: Number(cell.dataset.column), block, moving };
   };
   const cancel = () => { press.current = null; setPreview(undefined); setBox(undefined); };
@@ -175,7 +179,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     const p = press.current;
     if (!p || p.pointer !== event.pointerId) return;
     cancel();
-    const additive = event.ctrlKey || event.metaKey || editor.multi;
+    const additive = event.ctrlKey || event.metaKey || multi;
     if (moved(p, event)) {
       if (p.box) {
         const area = rectangle(p, event);
@@ -209,7 +213,7 @@ export function StageBoard({ editor, axis, height }: { editor: StageEditor; axis
     if (placements.length) editor.edit(paintStageCommands(score, placements));
   };
 
-  return <div className="stage-surface" ref={board} style={{ ...stageColors, height }} onPointerDown={down} onPointerMove={move}
+  return <div className="stage-surface" ref={board} style={{ ...stageStyle, height }} onPointerDown={down} onPointerMove={move}
     onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
     <StageSections axis={axis} score={score} />

@@ -52,7 +52,7 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   onExportBestdoriV2(): void;
   /** 打开编辑框: the 谱面代码编辑 window. */
   onEditCode(): void;
-  stage: { enabled: boolean; load(): void; save(): void; reset(): void };
+  stage: { enabled: boolean; active: boolean; onViewChange(active: boolean): void; load(): void; save(): void; reset(): void };
   /** 发布到测试服. */
   onPublishTestServer(): void;
   /** 发布到 Bestdori: its post's description and tags first. */
@@ -99,7 +99,10 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   const codeEditTop = codeTop + modeTop;
   const codeButtonTop = codeEditTop + originalMusicFilterHeadingToControl;
   const stageTop = codeButtonTop + originalMusicFilterHeadingToControl;
-  const stageFilesTop = stageTop + originalMusicFilterHeadingToControl + OPTION_ROW;
+  const stageViewTop = stageTop + modeTop;
+  const stageOptionsTop = stageViewTop + HEADING_TO_OPTIONS;
+  const stageInfoTop = stageOptionsTop + OPTION_ROW;
+  const stageFilesTop = stageInfoTop + OPTION_ROW / 2 + originalMusicFilterHeadingToControl;
   const stageResetTop = stageFilesTop + BUTTON_ROW_PITCH;
   // A control centred under the heading bars (x from that centre), its centre at y.
   const centred = (y: number, x = 0) => ({ position: "absolute" as const,
@@ -164,7 +167,10 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
         <OriginalFormButton onClick={onEditCode}>打开编辑框</OriginalFormButton>
       </div>
       <MusicFilterHeading text="指令谱" top={top + stageTop} />
-      <div style={{ ...centred(top + stageTop + originalMusicFilterHeadingToControl - OPTION_ROW / 2), whiteSpace: "nowrap", fontSize: 20 }}>
+      <MusicFilterHeading text="指令谱视图" top={top + stageViewTop} kind="difficulty" />
+      <MusicFilterRadioOptions options={["开", "关"]} value={stage.active ? 0 : 1} top={top + stageOptionsTop}
+        typography={{ labelWidth: 138 }} onChange={index => stage.onViewChange(index === 0)} />
+      <div style={{ ...centred(top + stageInfoTop), whiteSpace: "nowrap", fontSize: 20 }}>
         导入将替换当前指令谱，保留音符、BPM 和歌曲资源。可以撤销。
       </div>
       <div style={centred(top + stageFilesTop, -SONG_BUTTON_PITCH / 2)}>

@@ -9,8 +9,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   const [expanded, setExpanded] = useState(false);
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
-  const [marquee, setMarquee] = useState(false);
-  const [multi, setMulti] = useState(false);
   const [targets, setTargets] = useState<CharacterTrack[]>([]);
   const [clipboard, setClipboard] = useState<StageScore>([]);
   const [pasting, setPasting] = useState(false);
@@ -32,7 +30,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     if (beat === null) {
       setPasting(!pasting);
       setTool(null);
-      setMarquee(false);
     } else {
       edit(transferStageCommands(score, clipboard, beat - clipboard[0]!.beat, true));
       setPasting(false);
@@ -53,15 +50,12 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     setTargets([]);
     setClipboard([]);
     setTool(null);
-    setMulti(false);
-    setMarquee(false);
   }, [projectId]);
 
   return { active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
     showBoard: score !== undefined || tool !== null,
-    multi, setMulti, marquee, targets, setTargets, clipboard, pointer, pasting, paste,
+    targets, setTargets, clipboard, pointer, pasting, paste,
     copy() { if (selection.length) setClipboard(selection); },
-    toggleMarquee() { setMarquee(!marquee); setTool(null); setPasting(false); },
     toggleExpanded() {
       if (expanded && score) {
         // A partially selected beat becomes one whole five-member block when folded.
@@ -73,7 +67,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     },
     arm(action: StageAction["action"]) {
       setTool(tool === action ? null : action);
-      setMarquee(false);
       setPasting(false);
     },
   };
