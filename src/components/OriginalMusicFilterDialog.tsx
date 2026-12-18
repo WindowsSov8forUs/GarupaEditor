@@ -101,8 +101,8 @@ export function MusicFilterHeading({ text, top, kind = "section" }: { text: stri
     } : undefined} />
   </div>;
 }
-export function MusicFilterRadioOptions({ options, value, onChange, top, sort = false, extension = false, typography }: {
-  options: readonly string[]; value: number; onChange(value: number): void; top: number; sort?: boolean; extension?: boolean;
+export function MusicFilterRadioOptions({ options, value, onChange, top, sort = false, extension = false, typography, disabled }: {
+  options: readonly string[]; value: number; onChange(value: number): void; top: number; sort?: boolean; extension?: boolean; disabled?: boolean;
   typography?: Pick<import("./OriginalPrefabView").OriginalRadioBinding, "fontSize" | "labelWidth" | "labelHeight" | "labelSpacingX" | "labelOffset" | "maxLineCount" | "optionLayouts">;
 }) {
   const prefab = sort ? subtree(12) : extension ? subtree(28) : radios, manager = sort ? 126 : extension ? 121 : 131;
@@ -111,7 +111,7 @@ export function MusicFilterRadioOptions({ options, value, onChange, top, sort = 
   } });
   return <div style={{ position: "absolute", left: groupCenter + (typography ? 2 : 0), top }}>
     <OriginalPrefabView model={model} bindings={{ radios: { [manager]: {
-      index: value, onChange: index => { if (index !== value) onChange(index); },
+      index: value, disabled, onChange: index => { if (index !== value) onChange(index); },
       fontSize: 20, labelWidth: extension ? 88 : 126, labelHeight: sort ? 80 : 50, labelSpacingX: 1,
       labelOffset: { x: -8, y: -3 }, maxLineCount: sort ? 2 : 1,
       optionLayouts: sort ? { 0: { labelOffset: { x: -8, y: -1 } }, 1: { labelOffset: { x: -7, y: 0 } } } : undefined,

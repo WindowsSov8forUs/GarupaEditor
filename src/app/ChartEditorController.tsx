@@ -575,7 +575,7 @@ function ChartEditorController() {
     setUndoVersion((previous) => previous + 1);
   }, [bpmEvents, cloneUndoSnapshot, laneChangeBeats, notes, slideChains, stageCommands, svEvents, timingGroups]);
 
-  const editStageCommands = useCallback((commands: StageScore) => {
+  const editStageCommands = useCallback((commands: StageScore | undefined) => {
     if (sameStageCommands(stageCommandsRef.current, commands)) return;
     requestUndoCapture();
     setStageCommands(commands);

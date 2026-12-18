@@ -5,7 +5,6 @@ import profile from "../../data/originalSongDetailProfile.json";
 import { flushSync } from "react-dom";
 import { StageBoard, StageHeader } from "./StageBoard";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { OriginalFormButton } from "../OriginalFormParts";
 import { EditorMinimap } from "./EditorMinimap";
 import { EDITOR_EDGE_SOFTNESS } from "../../app/editorEdgeMask";
 import { hitTestEventBubble, type EventBubbleHit, type TimelineEventTarget } from "../../app/hooks/useCanvasPlayfieldBackend";
@@ -431,6 +430,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     </>} />,
   [stage.active, vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
+  const [confirmDisableStage, setConfirmDisableStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
   const [songEditSession, setSongEditSession] = useState(0);
@@ -1745,12 +1745,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {stage.active && (stage.showBoard ? <StageHeader editor={stage}
-            style={{ ...trackZone, height: judgeInsetBottom, paddingBottom: uiViewport.safeInsets.bottom }} /> :
-            <div className="stage-empty"><div className="ui-design-scale">
-              当前为自动两拍摆动模式
-              <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
-            </div></div>)}
+          {stage.active && <StageHeader editor={stage}
+            style={{ ...trackZone, height: judgeInsetBottom, paddingBottom: uiViewport.safeInsets.bottom }} />}
           {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
             <div className="editor-track-zone-background" style={trackZone} />
@@ -2165,8 +2161,18 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
+      <OriginalChoiceDialog open={confirmDisableStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
+        onClose={() => setConfirmDisableStage(false)} choices={[
+          { label: "取消", action: () => setConfirmDisableStage(false) },
+          { label: "确定", tone: "pink", action: () => { setConfirmDisableStage(false); stage.edit(undefined); } },
+        ]} />
       <EditorOptionsDrawer stage={{
+        enabled: stage.enabled,
         active: stage.active,
+        onEnabledChange: enabled => {
+          if (!enabled && stage.score?.length) setConfirmDisableStage(true);
+          else stage.edit(enabled ? [] : undefined);
+        },
         onViewChange: active => {
           if (vm.isSlideBuilding) vm.cancelSlideBuild();
           vm.clearSelection();

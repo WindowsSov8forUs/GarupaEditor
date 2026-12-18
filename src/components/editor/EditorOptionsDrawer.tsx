@@ -52,7 +52,7 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   onExportBestdoriV2(): void;
   /** 打开编辑框: the 谱面代码编辑 window. */
   onEditCode(): void;
-  stage: { active: boolean; onViewChange(active: boolean): void };
+  stage: { enabled: boolean; active: boolean; onEnabledChange(enabled: boolean): void; onViewChange(active: boolean): void };
   /** 发布到测试服. */
   onPublishTestServer(): void;
   /** 发布到 Bestdori: its post's description and tags first. */
@@ -78,12 +78,14 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   const laneIndex = LANE_COUNT_OPTIONS.indexOf(laneCount as typeof LANE_COUNT_OPTIONS[number]);
   // Extra lanes are an ExGarupa feature; other modes keep 7 lanes, locked.
   const laneLocked = mode !== "exgarupa";
-  // 歌曲信息 follows as a section of its own, as far below the lane stepper as 轨道数 is above it; its two buttons
-  // (查看, 编辑) sit side by side under it as the level gauge under its heading, centred under its heading bar.
   // 时间组视图 (ExGarupa) follows the lane stepper as 轨道数 follows 模式, its list placed as the lane stepper.
   const timingGroupTop = laneRowTop + originalMusicFilterHeadingToControl;
   const timingGroupRowTop = timingGroupTop + originalMusicFilterHeadingToControl;
-  const songTop = (timingGroupView ? timingGroupRowTop : laneRowTop) + originalMusicFilterHeadingToControl;
+  const stageTop = (timingGroupView ? timingGroupRowTop : laneRowTop) + originalMusicFilterHeadingToControl;
+  const stageEnableTop = stageTop + modeTop;
+  const stageViewTop = stageEnableTop + originalMusicFilterTwoRowGroupHeight - OPTION_ROW;
+  const stageOptionsTop = stageViewTop + HEADING_TO_OPTIONS;
+  const songTop = stageOptionsTop + originalMusicFilterHeadingToControl;
   const songButtonTop = songTop + originalMusicFilterHeadingToControl;
   // 谱面导出 follows 歌曲信息 as 歌曲信息 follows the lane stepper; its two groups (本地保存, 发布) are spaced as 模式
   // under 编辑器设置, and their two buttons side by side under them as the song buttons under their heading.
@@ -98,15 +100,12 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   const codeTop = publishSecondRowTop + originalMusicFilterHeadingToControl;
   const codeEditTop = codeTop + modeTop;
   const codeButtonTop = codeEditTop + originalMusicFilterHeadingToControl;
-  const stageTop = codeButtonTop + originalMusicFilterHeadingToControl;
-  const stageViewTop = stageTop + modeTop;
-  const stageOptionsTop = stageViewTop + HEADING_TO_OPTIONS;
   // A control centred under the heading bars (x from that centre), its centre at y.
   const centred = (y: number, x = 0) => ({ position: "absolute" as const,
     left: originalMusicFilterSectionCenter + x, top: y, transform: "translate(-50%, -50%)" });
   return <OriginalMusicFilterDialog open={open} title="编辑器选项" value={NO_FIELDS} defaults={NO_FIELDS} bounds={NO_BOUNDS}
     onChange={() => {}} onSearch={() => {}} onClose={onClose}
-    custom={{ hideReset: true, fields: [], height: stageOptionsTop + OPTION_ROW, render: top => <>
+    custom={{ hideReset: true, fields: [], height: codeButtonTop + OPTION_ROW, render: top => <>
       <MusicFilterHeading text="编辑器设置" top={top} />
       <MusicFilterHeading text="模式" top={top + modeTop} kind="difficulty" />
       <MusicFilterRadioOptions options={MODE_LABELS} value={MODES.indexOf(mode)} top={top + optionsTop}
@@ -133,6 +132,13 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
                 .map(id => ({ key: id, label: timingGroupDisplayName(id) }))]} />
         </div>
       </>}
+      <MusicFilterHeading text="指令谱" top={top + stageTop} />
+      <MusicFilterHeading text="启用指令谱" top={top + stageEnableTop} kind="difficulty" />
+      <MusicFilterRadioOptions options={["是", "否"]} value={stage.enabled ? 0 : 1} top={top + stageEnableTop + HEADING_TO_OPTIONS}
+        typography={{ labelWidth: 138 }} onChange={index => stage.onEnabledChange(index === 0)} />
+      <MusicFilterHeading text="指令谱视图" top={top + stageViewTop} kind="difficulty" />
+      <MusicFilterRadioOptions options={["开", "关"]} value={stage.active ? 0 : 1} top={top + stageOptionsTop}
+        disabled={!stage.enabled} typography={{ labelWidth: 138 }} onChange={index => stage.onViewChange(index === 0)} />
       <MusicFilterHeading text="歌曲信息" top={top + songTop} />
       <div style={centred(top + songButtonTop, -SONG_BUTTON_PITCH / 2)}>
         <OriginalFormButton onClick={onSongInformation}>查看</OriginalFormButton>
@@ -163,9 +169,5 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
       <div style={centred(top + codeButtonTop)}>
         <OriginalFormButton onClick={onEditCode}>打开编辑框</OriginalFormButton>
       </div>
-      <MusicFilterHeading text="指令谱" top={top + stageTop} />
-      <MusicFilterHeading text="指令谱视图" top={top + stageViewTop} kind="difficulty" />
-      <MusicFilterRadioOptions options={["开", "关"]} value={stage.active ? 0 : 1} top={top + stageOptionsTop}
-        typography={{ labelWidth: 138 }} onChange={index => stage.onViewChange(index === 0)} />
     </> }} />;
 }

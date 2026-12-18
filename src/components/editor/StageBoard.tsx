@@ -138,7 +138,6 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     editor.pointer.current = null;
   }, [score, editor.pointer, tool, editor.pasting]);
 
-  if (!editor.showBoard) return <div ref={board} className="stage-surface" style={{ height }} />;
   const beatAt = (y: number) => quantizeBeat(axis.yToBeat(y - board.current!.getBoundingClientRect().top), axis.beatDivision);
   const down = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary) { cancel(); return; }

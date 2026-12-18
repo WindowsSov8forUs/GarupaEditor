@@ -4,8 +4,10 @@ import { removeRightClickedStageCommands, transferStageCommands, type StageScore
 
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
-export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore) => void) {
-  const [active, setActive] = useState(false);
+export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore | undefined) => void) {
+  const [viewActive, setActive] = useState(false);
+  const enabled = score !== undefined;
+  const active = enabled && viewActive;
   const [expanded, setExpanded] = useState(false);
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
@@ -41,7 +43,10 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   }, [selected.size, selection]);
   useEffect(() => { select(new Set()); }, [projectId, active]);
   useEffect(() => {
-    if (score === undefined) setTool(null);
+    if (score === undefined) {
+      setActive(false);
+      setTool(null);
+    }
     setPasting(false);
   }, [score, active]);
   useEffect(() => {
@@ -52,8 +57,7 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     setTool(null);
   }, [projectId]);
 
-  return { active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
-    showBoard: score !== undefined || tool !== null,
+  return { enabled, active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
     targets, setTargets, clipboard, pointer, pasting, paste,
     rightClick(items?: StageScore) {
       select(new Set());

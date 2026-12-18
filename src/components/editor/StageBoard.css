@@ -33,8 +33,6 @@
 .stage-members { display:flex; gap:3px; }
 .stage-chip i { width:.85em; height:.85em; border:1px solid white; border-radius:50%; }
 .stage-chip .stage-members i { width:.55em; height:.55em; }
-.stage-empty { position:absolute; z-index:5; left:50%; top:50%; transform:translate(-50%,-50%); }
-.stage-empty > div { padding:24px 32px; color:var(--text); font-size:24px; font-weight:bold; text-align:center; background:white; border-radius:16px; display:flex; flex-direction:column; gap:18px; align-items:center; min-width:390px; }
 .stage-short { display:none; }
 /* Keep in sync with stageBarHeight in ChartEditorController. */
 @media(max-height: 500px) {
