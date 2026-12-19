@@ -2091,7 +2091,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         <EditorMinimap stage={stage.active ? { score: stage.score ?? [], axis: vm.stageAxis } : undefined} notes={vm.minimapNotes} segments={vm.minimapSegments} duration={vm.minimapDuration}
           laneCount={vm.settings.laneCount} axis={vm.displayAxis} viewport={playfieldRef}
           getImage={vm.minimapGetImage} skinAssets={vm.minimapSkinAssets} resourcesVersion={vm.minimapResourceVersion}
-          noteScale={noteVisualScale} width={vm.minimapWidth} top={0} />
+          noteScale={noteVisualScale} top={0} />
         <EditorControlColumn width={ORIGINAL_HEADER_MENU_BOUNDS.width * uiViewport.scale}
           isPlaying={isPlaybackPlaying} onTogglePlayback={vm.togglePlaybackFromCurrentPosition}
           speed={{ label: vm.playbackSpeedLabel, canSlower: vm.canStepPlaybackSpeedDown,

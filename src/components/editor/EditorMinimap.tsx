@@ -1,5 +1,6 @@
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import type { StageScore } from "../../app/stageCommandEdits";
+import { TRACK_ZONE_WIDTH } from "../../app/hooks/useEditorViewportZoom";
 import { GRID_KIND_COLOR } from "../../app/editorGridWindow";
 import { sectionRanges, type StageAxis } from "./StageBoard";
 import { editorSlideLineWidth } from "../../app/editorNoteMetrics";
@@ -15,16 +16,16 @@ import { minimapLaneVisible } from "../../app/editorMinimapGeometry";
 const MIN_FRAME_HIT = 24;
 
 export function EditorMinimap({ stage, notes, segments, duration, laneCount, axis, viewport, getImage, skinAssets,
-  resourcesVersion, width, top, noteScale }: {
+  resourcesVersion, top, noteScale }: {
   stage?: { score: StageScore; axis: StageAxis };
   notes: CanvasNoteVisual[]; segments: RenderConnectionSegment[]; duration: number; laneCount: number;
   axis: EditorDisplayAxis; viewport: RefObject<HTMLDivElement | null>;
   getImage: (url: string | null | undefined) => HTMLImageElement | null;
-  skinAssets: SkinAssets | null; resourcesVersion: number; width: number; top: number; noteScale: number;
+  skinAssets: SkinAssets | null; resourcesVersion: number; top: number; noteScale: number;
 }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ offset: number; pointer: number } | null>(null);
-  const [height, setHeight] = useState(1);
+  const [{ width, height }, setSize] = useState({ width: 1, height: 1 });
   const [view, setView] = useState({ top: 0, height: 0 });
   const laneWidth = Math.max(1, width - 4) / laneCount;
   // The overview covers exactly [0, duration], with no unscrollable padding below zero.
@@ -34,7 +35,10 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
-    const measure = () => setHeight(element.clientHeight);
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setSize({ width, height });
+    };
     const observer = new ResizeObserver(measure); observer.observe(element); measure();
     return () => observer.disconnect();
   }, []);
@@ -104,7 +108,9 @@ export function EditorMinimap({ stage, notes, segments, duration, laneCount, axi
     const time = Math.max(0, Math.min(duration, (1 - local / plotHeight) * duration));
     element.scrollTop = axis.timeToY(time);
   };
-  return <aside className="editor-minimap-column" style={{ width }}>
+  // Half a standard lane. Share space with the flex:1 viewport directly so its rounded clientWidth
+  // cannot feed back into the layout and make the track and header oscillate by a pixel.
+  return <aside className="editor-minimap-column" style={{ flex: TRACK_ZONE_WIDTH / 7 / 2 }}>
     <div ref={host} className="editor-minimap" style={{ top }} aria-label={stage ? "指令谱缩略图" : "谱面缩略图"}
       onPointerDown={event => {
         if (event.button !== 0) return;

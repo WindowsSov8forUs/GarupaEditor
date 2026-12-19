@@ -10,7 +10,7 @@ import { allowedSelectionWidthDelta, canResizeSelectionWidth, planSelectionWidth
 import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELECTION_FRAME_MARGIN } from "./editorNoteMetrics";
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
 import { useUiViewport } from "../components/useUiViewport";
-import { TRACK_ZONE_WIDTH, trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
+import { trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
 import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
@@ -982,9 +982,6 @@ function ChartEditorController() {
   const trackWidth = trackZone.width;
   const trackZoneShiftX = trackZone.shift;
   const LANE_WIDTH = Math.max(1, trackWidth / settings.laneCount);
-  // Half of one standard lane of the track zone. It must not follow the lane count: the minimap's width changes
-  // the editor's width, which would move the track a frame after every lane count change.
-  const minimapWidth = Math.max(1, TRACK_ZONE_WIDTH * viewportWidth / 7 / 2);
   const playfieldBoardRef = useRef<HTMLDivElement | null>(null);
   const playfieldTrackCanvasRef = useRef<HTMLCanvasElement | null>(null);
   /** Event bubble hit boxes from the last track frame: the bubbles are where events are selected and deleted. */
@@ -6364,7 +6361,6 @@ function ChartEditorController() {
         deleteSelectedNotes,
         settings,
         minimapNotes,
-        minimapWidth,
         trackZoneShiftX,
         trackZoneWidth: trackWidth,
         minimapSegments,
