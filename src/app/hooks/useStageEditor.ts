@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { StageAction } from "../../simulator/engine/data/stageCommand";
 import { removeRightClickedStageCommands, transferStageCommands, type StageScore } from "../stageCommandEdits";
 
+export type StageColor = Extract<StageAction["action"], `color_${string}`>;
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
 export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore | undefined) => void) {
@@ -9,6 +10,7 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   const enabled = score !== undefined;
   const active = enabled && viewActive;
   const [expanded, setExpanded] = useState(false);
+  const [color, setColor] = useState<StageColor>("color_default");
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = useState<StageScore>([]);
@@ -52,6 +54,7 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     setActive(false);
     setExpanded(false);
     setClipboard([]);
+    setColor("color_default");
     setTool(null);
   }, [projectId]);
 
@@ -74,6 +77,12 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
           (note.track.startsWith("chara") && beats.has(note.beat))).map(note => note.id)));
       }
       setExpanded(!expanded);
+    },
+    color,
+    applyColor(next: StageColor) {
+      setColor(next);
+      setTool(next);
+      setPasting(false);
     },
     arm(action: StageAction["action"]) {
       setTool(tool === action ? null : action);

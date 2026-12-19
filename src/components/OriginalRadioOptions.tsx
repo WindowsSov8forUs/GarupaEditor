@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { OriginalPrefabModel, originalRef, type OriginalPrefab } from "./originalPrefabModel";
 import { OriginalPrefabView } from "./OriginalPrefabView";
 import profile from "../data/originalMusicFilterProfile.json";
@@ -30,11 +30,11 @@ const CHECK_LEFT = 24;
  * columns × widthMargin wide and rows × heightMargin tall, with the first check circle at its left edge.
  */
 export function OriginalRadioOptions({ options, value, onChange, columns, widthMargin = ORIGINAL_RADIO_WIDTH_MARGIN,
-  ariaLabel, disabled = false, fontSize = 20 }: {
+  ariaLabel, disabled = false, fontSize = 20, renderOption }: {
   options: readonly string[]; value: number; onChange(index: number): void; columns: number; widthMargin?: number;
   ariaLabel: string; disabled?: boolean;
   /** The labels' size (design px); the filter dialog's is 20. */
-  fontSize?: number;
+  fontSize?: number; renderOption?: (index: number) => ReactNode;
 }) {
   const model = useMemo(() => new OriginalPrefabModel(prefab, { components: {
     [MANAGER_ID]: { radioButtonNameList: options, RawNameFlag: 1, columnCount: columns, widthMargin },
@@ -44,7 +44,7 @@ export function OriginalRadioOptions({ options, value, onChange, columns, widthM
     width: columns * widthMargin, height: rows * ORIGINAL_RADIO_HEIGHT_MARGIN }}>
     <div className="original-prefab-origin" style={{ left: CHECK_LEFT - start.x, top: ORIGINAL_RADIO_HEIGHT_MARGIN / 2 + start.y }}>
       <OriginalPrefabView model={model} bindings={{ radios: { [MANAGER_ID]: {
-        index: value, disabled, onChange: index => { if (index !== value) onChange(index); },
+        index: value, disabled, renderOption, onChange: index => { if (index !== value) onChange(index); },
         fontSize, labelWidth: widthMargin - 50, labelHeight: 50, labelSpacingX: 1, labelOffset: { x: -8, y: -3 }, maxLineCount: 1,
       } } }} />
     </div>

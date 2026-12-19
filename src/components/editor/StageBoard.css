@@ -1,6 +1,7 @@
-.stage-palette { font-size: 20px; color: var(--text); font-weight: bold; text-align: center; }
-.stage-palette > div:first-child { background: var(--btn-core-top); border-radius: 20px; }
-.stage-swatch { display:block; margin-inline:auto; aspect-ratio:1; height:100%; border-radius:50%; box-shadow:inset 0 0 0 3px var(--panel-border); }
+.stage-swatch, .stage-color-preview { position:absolute; pointer-events:none; border:2px solid var(--panel-border); }
+.stage-swatch { z-index:1; top:50%; transform:translateY(-50%); width:18px; height:18px; border-radius:50%; }
+.stage-color-options { max-height:402px; align-items:center; }
+.stage-color-preview { left:250px; top:-15px; width:130px; height:30px; border-radius:var(--btn-radius); }
 
 .editor-viewport-region[data-stage] .playfield-board-visual-layer { isolation:isolate; pointer-events:none; }
 .editor-viewport-region[data-stage] :is(.editor-track-guides, .editor-lane-range-guides, .playfield-canvas-note-layer, .note-layer) { opacity:.35; }

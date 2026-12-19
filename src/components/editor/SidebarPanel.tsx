@@ -1,5 +1,6 @@
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { StagePalette, paletteHeight } from "./StagePalette";
+import { PaletteGroup, paletteGap as gridGap, paletteHeight } from "./PaletteGroup";
+import { StagePalette, stagePaletteHeight } from "./StagePalette";
 import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion } from "../../app/spriteOpaqueBox";
 import { EditorSlideFitDialog } from "./EditorSlideFitDialog";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
@@ -79,7 +80,6 @@ const objectPanel = objectSource.components.get(947)!.data;
 const scrollTransform = objectSource.transform(288);
 const scrollLeft = scrollTransform.x - objectPanel.mClipRange.z / 2;
 const scrollTop = -scrollTransform.y - objectPanel.mClipRange.w / 2;
-const gridGap = 8;
 const gridWidth = ORIGINAL_SQUARE_RADIO_BOUNDS.width * 2 + gridGap;
 const sidebarWidth = frameBounds.width - objectPanel.mClipRange.z + gridWidth;
 const widthReduction = frameBounds.width - sidebarWidth;
@@ -178,9 +178,9 @@ const LANE_CHANGE_LABEL = "LANE\nCHANGE";
 export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
   getSpriteLayers, getSpriteAspectRatio, renderSpriteStack, historyTools, mirrorTools, directionalEnabled, longBodyTexture, curveSlideLineTexture, curve, sv, onArmLaneChangeTool }: SidebarPanelProps) {
   const visibleTools = directionalEnabled ? tools : basicTools;
-  // Note tools, Long, Hidden (SP notes and above), Middle, Curve, BPM, (in ExGarupa) SV and (in HABAHIRO) LANE CHANGE.
-  const noteRows = Math.ceil((visibleTools.length + 4 + (directionalEnabled ? 1 : 0) + (sv ? 1 : 0)
-    + (onArmLaneChangeTool ? 1 : 0)) / 2);
+  // visibleTools already includes Slide. Add Long, Middle, Curve and the optional Hidden node.
+  const noteCount = visibleTools.length + 3 + Number(directionalEnabled);
+  const eventCount = 1 + Number(!!sv) + Number(!!onArmLaneChangeTool);
   const middleLayers = getSpriteLayers("single", { baseImageType: "slide_among", includeDirectionalOverlay: false, includeFlickOverlay: false });
   // The Hidden and Middle icons draw the current skin's slide among body (measured; null until then).
   useSpriteOpaqueBoxVersion();
@@ -233,12 +233,12 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
         scroll: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView",
         content: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView/Grid",
         bar: "UserCharacterRankPage/Main/ScrollWindow/ScrollBar",
-        contentHeight: (stage.active ? paletteHeight : noteRows * ORIGINAL_SQUARE_RADIO_BOUNDS.height + (noteRows - 1) * gridGap) + 2 * objectPanel.mClipSoftness.y,
+        contentHeight: (stage.active ? stagePaletteHeight : paletteHeight(noteCount, eventCount)) + 2 * objectPanel.mClipSoftness.y,
       }}>
-    {stage.active ? <div style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
-      <StagePalette editor={stage} />
-    </div> : <div className="editor-note-grid" role="radiogroup" aria-label="音符选择"
-      style={{ position: "absolute", left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
+    <div style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y,
+      display: "grid", gap: gridGap }}>
+      {stage.active ? <StagePalette editor={stage} /> : <>
+      <PaletteGroup title="音符">
       {/* Notes, then the long-note tools together: Long, Slide, Hidden, Middle, Curve. */}
       {visibleTools.filter(type => type !== "slide").map(type => {
         const label = NOTE_SPECS[type].label;
@@ -322,6 +322,8 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
               onSave={settings => { curve.onSave(settings); setCurveOpen(false); }}
               onCancel={() => { curve.onCancel(); setCurveOpen(false); }} />
           </div>
+      </PaletteGroup>
+      <PaletteGroup title="事件">
       <div className="editor-note-button-slot">
         <div className="original-prefab-origin" style={{ left: -ORIGINAL_SQUARE_RADIO_BOUNDS.x, top: -ORIGINAL_SQUARE_RADIO_BOUNDS.y }}>
           {/* First press arms the BPM placement tool; pressing it again while armed opens the BPM setting. */}
@@ -353,7 +355,9 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
             onClick={onArmLaneChangeTool} />
         </div>
       </div>}
-    </div>}
+      </PaletteGroup>
+      </>}
+    </div>
       </OriginalPageViewport>
     </div>
     </aside>
