@@ -89,6 +89,16 @@ function chipContent(note: StageAction, expanded: boolean) {
   return expanded && slot.startsWith("chara") ? label.slice(0, 1) : label;
 }
 
+function blockContent(block: Block, expanded: boolean) {
+  if (!block.mixed) return chipContent(block.items[0]!, expanded);
+  return characterTracks.map(track => {
+    const item = block.items.find(note => note.track === track);
+    return <span key={track} className="stage-segment" data-action={item?.action}>
+      {item && stageLabels[item.action].slice(0, 1)}
+    </span>;
+  });
+}
+
 function StageSections({ axis, score }: { axis: StageAxis; score: StageScore }) {
   const ranges = useMemo(() => sectionRanges(score, axis.totalBeats), [score, axis.totalBeats]);
   return <div className="stage-sections" aria-hidden="true">
@@ -256,10 +266,9 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         if (y < top || y > bottom) return null;
         const label = mixed ? "动作不同" : stageLabels[first.action];
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
-          data-dim={dimmed[column] || undefined} data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
+          data-dim={dimmed[column] || undefined} data-action={mixed ? undefined : first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
-          {mixed ? "动作不同" : chipContent(first, expanded)}
-          {mixed && <span className="stage-members">{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
+          {blockContent(block, expanded)}
         </button>;
       })}
       {hover && hoverAction && <div className="stage-chip ghost" aria-hidden="true" data-action={hoverAction.action}
@@ -268,8 +277,11 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       </div>}
       {previewDelta !== undefined && draggedBlocks?.map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className="stage-chip ghost" aria-hidden="true" data-action={note.action} style={{ gridColumn: (block.column + 1) + " / span 1",
-          top: axis.beatToY(block.beat + previewDelta) }}>{block.mixed ? "动作不同" : chipContent(note, expanded)}</div>;
+        return <div key={note.id} className={"stage-chip ghost" + (block.mixed ? " mixed" : "")}
+          aria-hidden="true" data-action={block.mixed ? undefined : note.action}
+          style={{ gridColumn: (block.column + 1) + " / span 1", top: axis.beatToY(block.beat + previewDelta) }}>
+          {blockContent(block, expanded)}
+        </div>;
       })}
     </div>
   </div>;
