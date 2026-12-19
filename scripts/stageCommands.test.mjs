@@ -14,6 +14,7 @@ const { exportProjectArchive, readProjectArchive } = await load("project/project
 const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
+const { stageBlockLabel } = await load("components/editor/stageLabels");
 const { parseStageCommandBms } = await load("chart/bms");
 const { paintStageCommands, removeRightClickedStageCommands, stageToolActions, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
@@ -102,6 +103,14 @@ test("editing one member and changing a light color preserve other slots and ord
   assert.deepEqual(result, [wave, { ...other, action: "zun" }, sway, { ...painted[3], action: "color_blue" }]);
 });
 
+test("mixed character labels follow stage order and skip empty positions", () => {
+  const items = [
+    { id: "a", beat: 0, track: "chara4", action: "wave" },
+    { id: "b", beat: 0, track: "chara1", action: "zun" },
+  ];
+  assert.equal(stageBlockLabel({ items, beat: 0, mixed: true }, false), "角色 1 摆动、角色 4 挥手，第 0 拍");
+});
+
 test("stage tools only place into compatible columns, including the two light-stick slots", () => {
   const characters = ["chara1", "chara2", "chara3", "chara4", "chara5"];
   const slots = ["all", ...characters, "color", "move", "music"];
@@ -138,7 +147,7 @@ test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () 
 test("invalid stage commands cannot be saved into a project", async () => {
   for (const change of [{ id: "" }, { id: "b" }, { beat: -1 }, { beat: 9 }, { track: "chara6" },
     { action: "jumpM" }, { action: "move_idle" }, { track: "music" }, { track: "psyllium" }]) {
-    await assert.rejects(capture([{ ...wave, ...change }, sway]), /舞台命令/);
+    await assert.rejects(capture([{ ...wave, ...change }, sway]), /指令谱数据/);
   }
 });
 

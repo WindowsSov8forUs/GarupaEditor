@@ -1,15 +1,10 @@
+import { stageLabels } from "./stageLabels";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { characterMotions, musicSections, type CharacterAction, type StageAction } from "../../simulator/engine/data/stageCommand";
 import profile from "../../data/simulator/stagePsyllium.json";
 import { OriginalSquareRadioButton, ORIGINAL_SQUARE_RADIO_BOUNDS as bounds } from "../OriginalSquareRadioButton";
 
 type Action = StageAction["action"];
-export const stageLabels: Record<Action, string> = {
-  zun: "摆动", wave: "挥手", sabi: "副歌开始", default: "副歌结束",
-  move_idle: "待机", move_sway: "摇摆", move_jump: "跳跃", move_cheer: "应援",
-  color_default: "默认", color_white: "白色", color_red: "红色", color_green: "绿色", color_blue: "蓝色",
-  color_orange: "橙色", color_skyblue: "天蓝色", color_purple: "紫色", color_yellow: "黄色", color_pink: "粉色", color_colorful: "七彩",
-};
 const psyActions = (source: object) => Object.keys(source).map(name => name.slice(4) as Action);
 export function swatch(action: Action): string {
   const rgb = profile.commandColors[`psy_${action}` as keyof typeof profile.commandColors];

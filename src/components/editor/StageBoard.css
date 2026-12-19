@@ -54,6 +54,4 @@
   .stage-chip { font-size:11px; height:1.65em; }
 }
 
-.stage-header button[aria-pressed] { background:transparent; }
-.stage-header button[aria-pressed=true] { background:var(--accent); }
 .stage-header > .stage-paste { position:absolute; bottom:calc(100% + 2.25em); inset-inline:0; padding-block:.25em; background:var(--selection-border); color:var(--text); pointer-events:none; }

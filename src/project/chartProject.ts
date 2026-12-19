@@ -118,7 +118,7 @@ function isProjectStageCommand(value: unknown): value is ProjectStageCommand {
 }
 
 function validateStageCommands(value: unknown): asserts value is ProjectStageCommand[] {
-  const message = "工程文件中的舞台命令已损坏。";
+  const message = "工程文件中的指令谱数据已损坏。";
   requireValue(Array.isArray(value), message);
   const ids = new Set<string>();
   let previous = 0;

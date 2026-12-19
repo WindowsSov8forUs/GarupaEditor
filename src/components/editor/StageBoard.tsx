@@ -4,8 +4,9 @@ import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import { quantizeBeat } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, stageToolActions, transferStageCommands, type StageScore } from "../../app/stageCommandEdits";
-import { characterTracks, stageSlot, type CharacterTrack, type StageAction } from "../../simulator/engine/data/stageCommand";
-import { stageLabels, swatch } from "./StagePalette";
+import { characterTracks, stageSlot, type StageAction } from "../../simulator/engine/data/stageCommand";
+import { swatch } from "./StagePalette";
+import { stageBlockLabel, stageLabels } from "./stageLabels";
 import "./StageBoard.css";
 
 export interface StageAxis {
@@ -61,10 +62,6 @@ export function sectionRanges(score: StageScore, endBeat: number) {
   return result;
 }
 
-function toggleTrack(list: CharacterTrack[], track: CharacterTrack) {
-  return list.includes(track) ? list.filter(item => item !== track) : [...list, track];
-}
-
 export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
   const { expanded } = editor;
   return <div className="stage-columns stage-header" data-expanded={expanded} style={style}>
@@ -72,10 +69,9 @@ export function StageHeader({ editor, style }: { editor: StageEditor; style: CSS
       style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▾" : "▴"}</button>
     <span style={{ gridColumn: "span 2" }}>荧光棒</span>
     <span style={{ gridRow: "span 2" }}>乐段<span className="stage-section-hint">（仅标记）</span></span>
-    {expanded ? characterTracks.map((track, i) => <button type="button" data-input-only key={track} aria-pressed={editor.targets.includes(track)}
-      onClick={() => editor.setTargets(toggleTrack(editor.targets, track))}>{i + 1}</button>) : <span>全员</span>}
+    {expanded ? characterTracks.map((track, i) => <span key={track}>{i + 1}</span>) : <span>全员</span>}
     <span aria-label="颜色"><span className="stage-long">颜色</span><span className="stage-short">色</span></span><span>动作</span>
-    {editor.pasting && <div className="stage-paste">点击目标拍粘贴，再按一次「粘贴」取消</div>}
+    {editor.pasting && <div className="stage-paste">点击目标拍位粘贴，再次点击「粘贴」取消</div>}
   </div>;
 }
 
@@ -264,8 +260,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         const first = items[0]!;
         const y = axis.beatToY(beat);
         if (y < top || y > bottom) return null;
-        const label = mixed ? "动作不同" : stageLabels[first.action];
-        return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
+        return <button key={first.id} type="button" data-input-only aria-label={stageBlockLabel(block, expanded)} data-column={column} data-block={index}
           data-dim={dimmed[column] || undefined} data-action={mixed ? undefined : first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {blockContent(block, expanded)}

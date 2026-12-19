@@ -74,7 +74,7 @@ export async function buildSimulatorLaunchDescriptor(
   const chart = buildSimulatorGarupaChart(JSON.stringify(projectGarupaChart(input.project)), input.mirror);
   const commandNotes = input.project.chart.stageCommands?.map(({ id: _id, beat, ...action }) => {
     const position = garupaBeatToAbsolutePosition(beat);
-    if (position.status !== "ok") throw new UserFacingError("舞台命令的拍数超出了演出范围。");
+    if (position.status !== "ok") throw new UserFacingError("指令拍位超出了演出范围，请检查指令谱后重试。");
     return Object.freeze({ ...action, absolutePosition: position.value });
   });
   let config: SimulatorLaunchConfig = buildSimulatorPreAdaptedConfig({

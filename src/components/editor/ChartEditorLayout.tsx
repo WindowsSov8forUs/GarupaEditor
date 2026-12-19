@@ -2161,7 +2161,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
-      <OriginalChoiceDialog open={confirmDisableStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
+      <OriginalChoiceDialog open={confirmDisableStage} title="警告" message={"将移除当前指令谱，改为每 2 拍自动摆动。\n可通过撤销恢复。"}
         onClose={() => setConfirmDisableStage(false)} choices={[
           { label: "取消", action: () => setConfirmDisableStage(false) },
           { label: "确定", tone: "pink", action: () => { setConfirmDisableStage(false); stage.edit(undefined); } },
