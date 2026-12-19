@@ -113,17 +113,34 @@ test("mixed character labels follow stage order and skip empty positions", () =>
 
 test("stage tools only place into compatible columns, including the two light-stick slots", () => {
   const characters = ["chara1", "chara2", "chara3", "chara4", "chara5"];
-  const slots = ["all", ...characters, "color", "move", "music"];
+  const slots = ["all", ...characters, "psyllium", "move", "color", "music"];
   const available = action => slots.filter(slot => stageToolActions(slot, action).length);
   for (const action of ["zun", "wave"]) {
     assert.deepEqual(available(action), ["all", ...characters]);
     assert.deepEqual(stageToolActions("all", action), characters.map(track => ({ track, action })));
     assert.deepEqual(stageToolActions("chara3", action), [{ track: "chara3", action }]);
   }
-  assert.deepEqual(available("color_white"), ["color"]);
-  assert.deepEqual(available("move_sway"), ["move"]);
+  for (const [action, slot] of [["color_white", "color"], ["move_sway", "move"]]) {
+    assert.deepEqual(available(action), ["psyllium", slot]);
+    assert.deepEqual(stageToolActions("psyllium", action), [{ track: "psyllium", action }]);
+  }
   assert.deepEqual(available("sabi"), ["music"]);
   assert.deepEqual(available("default"), ["music"]);
+});
+
+test("folded light sticks fill either missing slot and repaint only the matching command", () => {
+  const red = { ...sway, id: "red", action: "color_red" };
+  const paint = (score, action) => paintStageCommands(score,
+    stageToolActions("psyllium", action).map(target => ({ ...target, beat: sway.beat })));
+  for (const [first, second] of [[sway, red], [red, sway]]) {
+    const both = paint([first], second.action);
+    assert.deepEqual(both, [first, { ...second, id: both[1].id }]);
+    assert.notEqual(both[1].id, first.id);
+    for (const action of ["move_jump", "color_blue"]) {
+      const slot = action.split("_")[0] + "_";
+      assert.deepEqual(paint(both, action), both.map(note => note.action.startsWith(slot) ? { ...note, action } : note));
+    }
+  }
 });
 
 test("right-click removes a selected range or just the clicked folded block, preserving other tracks", () => {

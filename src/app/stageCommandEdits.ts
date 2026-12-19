@@ -11,7 +11,7 @@ export function stageToolActions(slot: string, action: StageAction["action"]): S
   const actions: StageAction[] = [];
   for (const track of tracks) {
     const choice = { track, action };
-    if (isStageAction(choice) && (slot === "all" || stageSlot(choice) === slot)) actions.push(choice);
+    if (isStageAction(choice) && (slot === "all" || slot === "psyllium" || stageSlot(choice) === slot)) actions.push(choice);
   }
   return actions;
 }
@@ -25,7 +25,7 @@ export function sameStageCommands(a?: StageScore, b?: StageScore): boolean {
   });
 }
 
-/** A folded block represents every character command shown together at this beat. */
+/** A folded block represents every command shown together at this beat. */
 export function removeRightClickedStageCommands(score: StageScore, blockItems: StageScore, selected: ReadonlySet<string>): StageScore {
   if (!blockItems.length) return score;
   const removed = blockItems.every(item => selected.has(item.id)) ? selected : new Set(blockItems.map(item => item.id));

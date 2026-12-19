@@ -6,7 +6,7 @@ import type { StageEditor, StageGroup } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, stageToolActions, transferStageCommands, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, stageSlot, type StageAction } from "../../simulator/engine/data/stageCommand";
 import { swatch } from "./StagePalette";
-import { stageBlockLabel, stageLabels } from "./stageLabels";
+import { lightDisplayOrder, stageBlockLabel, stageLabels } from "./stageLabels";
 import "./StageBoard.css";
 
 export interface StageAxis {
@@ -45,9 +45,7 @@ function projectBlocks(score: StageScore, names: readonly string[]): Block[] {
     }
     const group = note.track === "psyllium" ? lights : characters;
     const list = group.get(note.beat) ?? [];
-    // Display motion before color without reordering the score.
-    if (stageSlot(note) === "move") list.unshift(note);
-    else list.push(note);
+    list.push(note);
     group.set(note.beat, list);
   }
   for (const [beat, items] of characters) {
@@ -105,7 +103,8 @@ function chipContent(note: StageAction, expanded: boolean) {
 
 function blockContent(block: Block, expanded: boolean) {
   if (!block.mixed) return chipContent(block.items[0]!, expanded);
-  if (block.items[0]!.track === "psyllium") return block.items.map(note => stageLabels[note.action]).join("、");
+  if (block.items[0]!.track === "psyllium") return lightDisplayOrder(block.items).map(note =>
+    <span key={note.id} className="stage-segment" data-action={note.action}>{chipContent(note, expanded)}</span>);
   return characterTracks.map(track => {
     const item = block.items.find(note => note.track === track);
     return <span key={track} className="stage-segment" data-action={item?.action}>
@@ -213,7 +212,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       const column = Number(cell?.dataset.column);
       const block = blocks[Number(cell?.dataset.block)];
       const target = block?.beat ?? beat;
-      if (event.buttons || event.ctrlKey || event.metaKey || !actions[column]?.length || block?.mixed
+      if (event.buttons || event.ctrlKey || event.metaKey || !actions[column]?.length || (names[column] === "all" && block?.mixed)
         || target < 0 || target > axis.totalBeats) setHover(undefined);
       else if (hover?.column !== column || hover.beat !== target) setHover({ column, beat: target });
       return;
@@ -249,7 +248,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       return;
     }
     if (editor.pasting) { editor.paste(p.block?.beat ?? p.beat); return; }
-    if (!tool || p.block?.mixed || event.ctrlKey || event.metaKey) {
+    if (!tool || (names[p.column] === "all" && p.block?.mixed) || event.ctrlKey || event.metaKey) {
       editor.choose(p.block?.items ?? [], additive);
       return;
     }
@@ -283,7 +282,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         if (y < top || y > bottom) return null;
         return <button key={first.id} type="button" data-input-only aria-label={stageBlockLabel(block, expanded)} data-column={column} data-block={index}
           data-dim={dimmed[column] || undefined} data-action={mixed ? undefined : first.action} aria-pressed={items.some(n => selected.has(n.id))}
-          className={"stage-chip" + (mixed && first.track !== "psyllium" ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
+          className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {blockContent(block, expanded)}
         </button>;
       })}
@@ -293,7 +292,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       </div>}
       {previewDelta !== undefined && draggedBlocks?.map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className={"stage-chip ghost" + (block.mixed && note.track !== "psyllium" ? " mixed" : "")}
+        return <div key={note.id} className={"stage-chip ghost" + (block.mixed ? " mixed" : "")}
           aria-hidden="true" data-action={block.mixed ? undefined : note.action}
           style={{ gridColumn: (block.column + 1) + " / span 1", top: axis.beatToY(block.beat + previewDelta) }}>
           {blockContent(block, expanded)}
