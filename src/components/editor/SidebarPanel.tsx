@@ -1,6 +1,6 @@
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { PaletteGroup, paletteGap as gridGap, paletteHeight } from "./PaletteGroup";
-import { StagePalette, stagePaletteHeight } from "./StagePalette";
+import { PaletteGroup, paletteGroupGap, paletteWidth as gridWidth } from "./PaletteGroup";
+import { StagePalette } from "./StagePalette";
 import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion } from "../../app/spriteOpaqueBox";
 import { EditorSlideFitDialog } from "./EditorSlideFitDialog";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
@@ -17,6 +17,7 @@ import { OriginalPrefabModel, originalAtlasFor, type OriginalPrefab } from "../o
 import { OriginalSprite } from "../OriginalUi";
 import { OriginalSquareRadioButton, ORIGINAL_SQUARE_RADIO_BOUNDS } from "../OriginalSquareRadioButton";
 import { ORIGINAL_SQUARE_BUTTON_BOUNDS } from "../OriginalSquareButton";
+import { originalMusicFilterHeadingGap } from "../OriginalMusicFilterDialog";
 import { OriginalPageViewport } from "../OriginalPageViewport";
 import { EditorBpmDialog } from "./EditorBpmDialog";
 import { EditorSvDialog } from "./EditorSvDialog";
@@ -80,7 +81,7 @@ const objectPanel = objectSource.components.get(947)!.data;
 const scrollTransform = objectSource.transform(288);
 const scrollLeft = scrollTransform.x - objectPanel.mClipRange.z / 2;
 const scrollTop = -scrollTransform.y - objectPanel.mClipRange.w / 2;
-const gridWidth = ORIGINAL_SQUARE_RADIO_BOUNDS.width * 2 + gridGap;
+const firstHeadingTop = -objectSource.transform(305).y + originalMusicFilterHeadingGap;
 const sidebarWidth = frameBounds.width - objectPanel.mClipRange.z + gridWidth;
 const widthReduction = frameBounds.width - sidebarWidth;
 const cardImageSwitchModel = new OriginalPrefabModel(cardImageSwitch as unknown as OriginalPrefab);
@@ -178,9 +179,6 @@ const LANE_CHANGE_LABEL = "LANE\nCHANGE";
 export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
   getSpriteLayers, getSpriteAspectRatio, renderSpriteStack, historyTools, mirrorTools, directionalEnabled, longBodyTexture, curveSlideLineTexture, curve, sv, onArmLaneChangeTool }: SidebarPanelProps) {
   const visibleTools = directionalEnabled ? tools : basicTools;
-  // visibleTools already includes Slide. Add Long, Middle, Curve and the optional Hidden node.
-  const noteCount = visibleTools.length + 3 + Number(directionalEnabled);
-  const eventCount = 1 + Number(!!sv) + Number(!!onArmLaneChangeTool);
   const middleLayers = getSpriteLayers("single", { baseImageType: "slide_among", includeDirectionalOverlay: false, includeFlickOverlay: false });
   // The Hidden and Middle icons draw the current skin's slide among body (measured; null until then).
   useSpriteOpaqueBoxVersion();
@@ -192,16 +190,24 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
   const [curveOpen, setCurveOpen] = useState(false);
   const host = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(frameBounds.height);
+  const palette = useRef<HTMLDivElement>(null);
+  const [paletteHeight, setPaletteHeight] = useState(0);
   const noteScroll = useRef({ value: 0 });
   const stageScroll = useRef({ value: 0 });
   const scrollState = stage.active ? stageScroll : noteScroll;
+  // The keyed viewport remounts on a chart switch. Measure the actual rows, including optional tools.
   useLayoutEffect(() => {
-    const element = host.current!;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    const element = host.current!, grid = palette.current!;
+    const measure = () => {
+      setHeight(element.clientHeight);
+      setPaletteHeight(grid.offsetHeight);
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
-    setHeight(element.clientHeight);
+    observer.observe(grid);
+    measure();
     return () => observer.disconnect();
-  }, []);
+  }, [stage.active]);
   const objectModel = useMemo(() => {
     const heightChange = height - frameBounds.height;
     const clipHeight = Math.max(1, objectPanel.mClipRange.w + heightChange);
@@ -223,7 +229,7 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
   return <div className="editor-left-column ui-design-scale" style={{ width: sidebarWidth }}>
     <aside ref={host} className="sidebar editor-note-sidebar" aria-label={stage.active ? "指令工具" : "物件"}
     style={{ "--note-button-width": `${ORIGINAL_SQUARE_RADIO_BOUNDS.width}px`,
-      "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px`, "--note-button-gap": `${gridGap}px` } as CSSProperties}>
+      "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px` } as CSSProperties}>
     <OriginalSprite sprite={frame.data.mSpriteName} atlas={originalAtlasFor(frame)}
       scale={frameTransform.scaleX} scaleY={frameTransform.scaleY} spriteType={frame.data.mType}
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
@@ -233,10 +239,10 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
         scroll: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView",
         content: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView/Grid",
         bar: "UserCharacterRankPage/Main/ScrollWindow/ScrollBar",
-        contentHeight: (stage.active ? stagePaletteHeight : paletteHeight(noteCount, eventCount)) + 2 * objectPanel.mClipSoftness.y,
+        contentHeight: firstHeadingTop - scrollTop + paletteHeight + objectPanel.mClipSoftness.y,
       }}>
-    <div style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y,
-      display: "grid", gap: gridGap }}>
+    <div ref={palette} style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: firstHeadingTop,
+      display: "grid", gap: paletteGroupGap }}>
       {stage.active ? <StagePalette editor={stage} /> : <>
       <PaletteGroup title="音符">
       {/* Notes, then the long-note tools together: Long, Slide, Hidden, Middle, Curve. */}

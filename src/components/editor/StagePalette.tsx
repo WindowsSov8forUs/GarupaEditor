@@ -2,7 +2,7 @@ import { useState } from "react";
 import { OriginalFormButton } from "../OriginalFormParts";
 import { OriginalRadioOptions } from "../OriginalRadioOptions";
 import { OriginalTransferDialog } from "../OriginalTransferDialog";
-import { PaletteGroup, paletteHeight } from "./PaletteGroup";
+import { PaletteGroup } from "./PaletteGroup";
 import { stageLabels } from "./stageLabels";
 import type { StageColor, StageEditor } from "../../app/hooks/useStageEditor";
 import { characterMotions, musicSections, type CharacterAction, type StageAction } from "../../simulator/engine/data/stageCommand";
@@ -22,7 +22,6 @@ const motions = psyActions(profile.commandMotions);
 const colors = psyActions(profile.commandColors) as StageColor[];
 const colorLabels = colors.map(action => stageLabels[action]);
 const colorTitle = "荧光棒颜色";
-export const stagePaletteHeight = paletteHeight(characterActions.length, motions.length, 1, musicSections.length);
 
 export function StagePalette({ editor }: { editor: StageEditor }) {
   const [open, setOpen] = useState(false);
