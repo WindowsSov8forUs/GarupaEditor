@@ -1,9 +1,20 @@
 import { createId } from "../chartCore";
 import type { ProjectStageCommand } from "../project/chartProject";
-import { stageCell, type StageAction } from "../simulator/engine/data/stageCommand";
+import { characterTracks, isStageAction, stageCell, stageSlot, type StageAction } from "../simulator/engine/data/stageCommand";
 
 export type StagePlacement = StageAction & { readonly beat: number };
 export type StageScore = readonly ProjectStageCommand[];
+
+/** The same targets drive placement, the pointer preview and which columns accept input. */
+export function stageToolActions(slot: string, action: StageAction["action"]): StageAction[] {
+  const tracks = slot === "all" ? characterTracks : [slot === "color" || slot === "move" ? "psyllium" : slot];
+  const actions: StageAction[] = [];
+  for (const track of tracks) {
+    const choice = { track, action };
+    if (isStageAction(choice) && (slot === "all" || stageSlot(choice) === slot)) actions.push(choice);
+  }
+  return actions;
+}
 
 /** Order within a beat is significant, including when restoring a saved undo stack. */
 export function sameStageCommands(a?: StageScore, b?: StageScore): boolean {

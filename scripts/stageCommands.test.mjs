@@ -15,7 +15,7 @@ const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { parseStageCommandBms } = await load("chart/bms");
-const { paintStageCommands, removeRightClickedStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
+const { paintStageCommands, removeRightClickedStageCommands, stageToolActions, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -100,6 +100,21 @@ test("editing one member and changing a light color preserve other slots and ord
   ]);
   const result = paintStageCommands(painted, [{ beat: 8, track: "psyllium", action: "color_blue" }]);
   assert.deepEqual(result, [wave, { ...other, action: "zun" }, sway, { ...painted[3], action: "color_blue" }]);
+});
+
+test("stage tools only place into compatible columns, including the two light-stick slots", () => {
+  const characters = ["chara1", "chara2", "chara3", "chara4", "chara5"];
+  const slots = ["all", ...characters, "color", "move", "music"];
+  const available = action => slots.filter(slot => stageToolActions(slot, action).length);
+  for (const action of ["zun", "wave"]) {
+    assert.deepEqual(available(action), ["all", ...characters]);
+    assert.deepEqual(stageToolActions("all", action), characters.map(track => ({ track, action })));
+    assert.deepEqual(stageToolActions("chara3", action), [{ track: "chara3", action }]);
+  }
+  assert.deepEqual(available("color_white"), ["color"]);
+  assert.deepEqual(available("move_sway"), ["move"]);
+  assert.deepEqual(available("sabi"), ["music"]);
+  assert.deepEqual(available("default"), ["music"]);
 });
 
 test("right-click removes a selected range or just the clicked folded block, preserving other tracks", () => {

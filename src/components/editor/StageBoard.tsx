@@ -3,8 +3,8 @@ import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import { quantizeBeat } from "../../chartCore";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { paintStageCommands, transferStageCommands, type StagePlacement, type StageScore } from "../../app/stageCommandEdits";
-import { characterTracks, isStageAction, stageSlot, type CharacterTrack } from "../../simulator/engine/data/stageCommand";
+import { paintStageCommands, stageToolActions, transferStageCommands, type StageScore } from "../../app/stageCommandEdits";
+import { characterTracks, stageSlot, type CharacterTrack, type StageAction } from "../../simulator/engine/data/stageCommand";
 import { stageLabels, swatch } from "./StagePalette";
 import "./StageBoard.css";
 
@@ -79,11 +79,9 @@ export function StageHeader({ editor, style }: { editor: StageEditor; style: CSS
   </div>;
 }
 
-function chipContent(block: Block, expanded: boolean) {
-  const note = block.items[0]!;
+function chipContent(note: StageAction, expanded: boolean) {
   const label = stageLabels[note.action];
   const slot = stageSlot(note);
-  if (block.mixed) return "动作不同";
   if (slot === "color") return <><i style={{ background: swatch(note.action) }} /><span className="stage-long">{label}</span></>;
   if (slot === "music") return <>
     <span className="stage-long">{label}</span><span className="stage-short">{note.action === "sabi" ? "副歌" : "结束"}</span>
@@ -105,15 +103,29 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   const { score = emptyScore, expanded, selected, tool } = editor;
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
-  const [preview, setPreview] = useState<{ delta: number; group: StageScore }>();
+  const [hover, setHover] = useState<{ column: number; beat: number }>();
+  const [dragging, setDragging] = useState<{ group: StageScore; delta: number }>();
   const [box, setBox] = useState<Box>();
   const press = useRef<Press | null>(null);
-  const names = columns(expanded);
+  const names = useMemo(() => columns(expanded), [expanded]);
   const blocks = useMemo(() => projectBlocks(score, expanded), [score, expanded]);
+
+  const actions = useMemo(() => tool && names.map(slot => stageToolActions(slot, tool)), [names, tool]);
+  const hoverAction = hover && actions?.[hover.column]?.[0];
+  const group = dragging?.group;
+  const draggedBlocks = useMemo(() => group && projectBlocks(group, expanded), [group, expanded]);
+  // An invalid destination hides the preview but keeps the source columns active.
+  const dimmed = names.map((_, column) => draggedBlocks
+    ? !draggedBlocks.some(block => block.column === column)
+    : !!actions && !actions[column]!.length);
+  const previewDelta = dragging && dragging.group[0]!.beat + dragging.delta >= -1e-6 ? dragging.delta : undefined;
 
   useLayoutEffect(() => {
     const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
-    const update = () => setView({ top: viewport.scrollTop, height: viewport.clientHeight });
+    const update = () => {
+      setHover(undefined);
+      setView({ top: viewport.scrollTop, height: viewport.clientHeight });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(viewport);
@@ -133,7 +145,8 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   }, []);
   useLayoutEffect(() => {
     press.current = null;
-    setPreview(undefined);
+    setHover(undefined);
+    setDragging(undefined);
     setBox(undefined);
     editor.pointer.current = null;
   }, [score, editor.pointer, tool, editor.pasting]);
@@ -143,7 +156,8 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     if (!event.isPrimary) { cancel(); return; }
     if (event.button !== 0) return;
     const cell = (event.target as Element).closest<HTMLElement>("[data-column]");
-    if (!cell) return;
+    setHover(undefined);
+    if (!cell || dimmed[Number(cell.dataset.column)]) return;
     const block = blocks[Number(cell.dataset.block)];
     // Match chart selection on a blank mouse drag. One-finger drags still scroll the viewport.
     const box = event.pointerType === "mouse" && !block && !tool && !editor.pasting;
@@ -152,7 +166,12 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     press.current = { origin: board.current!.getBoundingClientRect().top, box, pointer: event.pointerId, x: event.clientX, y: event.clientY,
       beat: beatAt(event.clientY), column: Number(cell.dataset.column), block, moving };
   };
-  const cancel = () => { press.current = null; setPreview(undefined); setBox(undefined); };
+  const cancel = () => {
+    press.current = null;
+    setDragging(undefined);
+    setBox(undefined);
+    setHover(undefined);
+  };
   const rectangle = (p: Press, event: PointerEvent, rect = board.current!.getBoundingClientRect()) => {
     const ax = p.x - rect.left, bx = event.clientX - rect.left;
     const ay = p.y - p.origin, by = event.clientY - rect.top;
@@ -163,11 +182,21 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     const p = press.current;
     const beat = beatAt(event.clientY);
     editor.pointer.current = beat;
+    if (!p && actions && event.pointerType === "mouse") {
+      const cell = (event.target as Element).closest<HTMLElement>("[data-column]");
+      const column = Number(cell?.dataset.column);
+      const block = blocks[Number(cell?.dataset.block)];
+      const target = block?.beat ?? beat;
+      if (event.buttons || event.ctrlKey || event.metaKey || !actions[column]?.length || block?.mixed
+        || target < 0 || target > axis.totalBeats) setHover(undefined);
+      else if (hover?.column !== column || hover.beat !== target) setHover({ column, beat: target });
+      return;
+    }
     if (!p || p.pointer !== event.pointerId || !moved(p, event)) return;
     if (p.box) setBox(rectangle(p, event));
     else if (p.moving.length) {
       const delta = beat - p.beat;
-      setPreview(p.moving[0]!.beat + delta < -1e-6 ? undefined : { group: p.moving, delta });
+      setDragging({ group: p.moving, delta });
     }
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {
@@ -198,16 +227,9 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       editor.choose(p.block?.items ?? [], additive);
       return;
     }
-    const slot = names[p.column]!;
-    const targets = slot === "all" ? characterTracks : [slot === "color" || slot === "move" ? "psyllium" : slot];
-    const placements: StagePlacement[] = [];
-    for (const track of targets) {
-      const choice = { track, action: tool };
-      if (isStageAction(choice) && (slot === "all" || stageSlot(choice) === slot)) {
-        placements.push({ ...choice, beat: p.block?.beat ?? p.beat });
-      }
-    }
-    if (placements.length) editor.edit(paintStageCommands(score, placements));
+    const beat = p.block?.beat ?? p.beat;
+    const placements = actions?.[p.column]?.map(action => ({ ...action, beat }));
+    if (placements?.length) editor.edit(paintStageCommands(score, placements));
   };
 
   // Keep the marquee region mounted while scrolling so each crossed chip can be measured on release.
@@ -217,15 +239,16 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     onContextMenu={event => {
       event.preventDefault();
       if (event.button !== 2) return;
-      cancel();
       const chip = (event.target as Element).closest<HTMLElement>("[data-block]");
+      if (chip?.dataset.dim) return;
+      cancel();
       editor.rightClick(chip ? blocks[Number(chip.dataset.block)]!.items : undefined);
     }}
-    onPointerLeave={() => { editor.pointer.current = null; }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+    onPointerLeave={() => { editor.pointer.current = null; setHover(undefined); }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
     <StageSections axis={axis} score={score} />
     <div className="stage-columns stage-lanes" data-expanded={expanded}>
-      {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} />)}
+      {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} data-dim={dimmed[column] || undefined} />)}
       {blocks.map((block, index) => {
         const { items, column, beat, mixed } = block;
         const first = items[0]!;
@@ -233,16 +256,20 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         if (y < top || y > bottom) return null;
         const label = mixed ? "动作不同" : stageLabels[first.action];
         return <button key={first.id} type="button" data-input-only aria-label={label + "，第 " + beat + " 拍"} data-column={column} data-block={index}
-          data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
+          data-dim={dimmed[column] || undefined} data-action={first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
-          {chipContent(block, expanded)}
+          {mixed ? "动作不同" : chipContent(first, expanded)}
           {mixed && <span className="stage-members">{characterTracks.map(track => <i key={track} data-action={items.find(n => n.track === track)?.action} />)}</span>}
         </button>;
       })}
-      {preview && projectBlocks(preview.group, expanded).map(block => {
+      {hover && hoverAction && <div className="stage-chip ghost" aria-hidden="true" data-action={hoverAction.action}
+        style={{ gridColumn: (hover.column + 1) + " / span 1", top: axis.beatToY(hover.beat) }}>
+        {chipContent(hoverAction, expanded)}
+      </div>}
+      {previewDelta !== undefined && draggedBlocks?.map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className="stage-chip ghost" style={{ gridColumn: (block.column + 1) + " / span 1",
-          top: axis.beatToY(block.beat + preview.delta) }}>{chipContent(block, expanded)}</div>;
+        return <div key={note.id} className="stage-chip ghost" aria-hidden="true" data-action={note.action} style={{ gridColumn: (block.column + 1) + " / span 1",
+          top: axis.beatToY(block.beat + previewDelta) }}>{block.mixed ? "动作不同" : chipContent(note, expanded)}</div>;
       })}
     </div>
   </div>;
