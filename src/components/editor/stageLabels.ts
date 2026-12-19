@@ -12,13 +12,13 @@ export function stageBlockLabel({ items, beat, mixed }: { items: StageScore; bea
   const first = items[0]!;
   const label = stageLabels[first.action];
   let description: string;
-  if (mixed) {
+  if (first.track === "psyllium") {
+    description = items.map(note => (stageSlot(note) === "color" ? "荧光棒颜色：" : "荧光棒动作：") + stageLabels[note.action]).join("、");
+  } else if (mixed) {
     description = characterTracks.flatMap((track, index) => {
       const item = items.find(note => note.track === track);
       return item ? [`角色 ${index + 1} ${stageLabels[item.action]}`] : [];
     }).join("、");
-  } else if (first.track === "psyllium") {
-    description = (stageSlot(first) === "color" ? "荧光棒颜色：" : "荧光棒动作：") + label;
   } else if (first.track === "music") {
     description = label;
   } else {

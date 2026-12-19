@@ -970,9 +970,8 @@ function ChartEditorController() {
     note.type !== "hidden" || (!(isToolArmed && tool === "curve")
       && (!hideOffBeatHiddenNodes || Math.abs(note.beat - Math.round(note.beat)) < 1e-6)),
   [hideOffBeatHiddenNodes, isToolArmed, tool]);
-  const { scale: uiScale, height: editorHeight, safeInsets } = useUiViewport("editor");
-  // Keep the breakpoint in sync with StageBoard.css. Compact expanded controls need two 44 px rows.
-  const stageBarHeight = editorHeight <= 500 ? (stageEditor.expanded ? 88 : 48) : 60;
+  const { scale: uiScale, safeInsets } = useUiViewport("editor");
+  const stageBarHeight = 44;
   // Reserve the current bar height in both views so switching never moves beat zero.
   const judgeInsetBottom = stageBarHeight + safeInsets.bottom;
   const topPadding = useEditorScrollExtent(playfieldRef, viewportElement);

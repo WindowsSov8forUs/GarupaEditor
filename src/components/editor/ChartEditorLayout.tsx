@@ -2056,7 +2056,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
                 </div>
                   </div>
-                  {stage.active && <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
+                  {stage.active && <StageBoard key={stage.expandedGroup ?? "none"} editor={stage} axis={vm.stageAxis}
                     multi={vm.isMultiSelectMode} height={scrollHostHeight} />}
                 </div>
               </div>

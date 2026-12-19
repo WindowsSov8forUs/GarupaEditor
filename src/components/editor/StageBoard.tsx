@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSS
 import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import { quantizeBeat } from "../../chartCore";
-import type { StageEditor } from "../../app/hooks/useStageEditor";
+import type { StageEditor, StageGroup } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, stageToolActions, transferStageCommands, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, stageSlot, type StageAction } from "../../simulator/engine/data/stageCommand";
 import { swatch } from "./StagePalette";
@@ -19,6 +19,7 @@ export interface StageAxis {
 // Use the same blue and amber as the editor's difficulty badges.
 const stageStyle = {
   "--stage-divider": `${GRID_LINE_WIDTH}px solid ${GRID_KIND_COLOR.measure}`,
+  "--stage-subdivider": `${GRID_LINE_WIDTH}px solid ${GRID_KIND_COLOR.beat}`,
   "--stage-light": DIFFICULTY_STYLE_MAP.EASY.fill,
   "--stage-section": DIFFICULTY_STYLE_MAP.HARD.fill,
 } as CSSProperties;
@@ -26,23 +27,35 @@ const stageStyle = {
 const emptyScore: StageScore = [];
 
 type Block = { column: number; beat: number; items: StageScore; mixed: boolean };
-const columns = (expanded: boolean) => [...(expanded ? characterTracks : ["all"]), "color", "move", "music"];
+const columns = (group: StageGroup | null) => [
+  ...(group === "chara" ? characterTracks : ["all"]),
+  ...(group === "psyllium" ? ["move", "color"] : ["psyllium"]),
+  "music",
+];
 
-function projectBlocks(score: StageScore, expanded: boolean): Block[] {
-  const names = columns(expanded);
+function projectBlocks(score: StageScore, names: readonly string[]): Block[] {
   const result: Block[] = [];
-  const byBeat = new Map<number, StageScore[number][]>();
+  const characters = new Map<number, StageScore[number][]>();
+  const lights = new Map<number, StageScore[number][]>();
   for (const note of score) {
-    const slot = stageSlot(note);
-    if (!expanded && slot.startsWith("chara")) {
-      const list = byBeat.get(note.beat) ?? [];
-      list.push(note);
-      byBeat.set(note.beat, list);
-    } else result.push({ column: names.indexOf(slot), beat: note.beat, items: [note], mixed: false });
+    const column = names.indexOf(stageSlot(note));
+    if (column >= 0) {
+      result.push({ column, beat: note.beat, items: [note], mixed: false });
+      continue;
+    }
+    const group = note.track === "psyllium" ? lights : characters;
+    const list = group.get(note.beat) ?? [];
+    // Display motion before color without reordering the score.
+    if (stageSlot(note) === "move") list.unshift(note);
+    else list.push(note);
+    group.set(note.beat, list);
   }
-  for (const [beat, items] of byBeat) {
+  for (const [beat, items] of characters) {
     const mixed = items.length !== characterTracks.length || items.some(n => n.action !== items[0]!.action);
     result.push({ column: 0, beat, items, mixed });
+  }
+  for (const [beat, items] of lights) {
+    result.push({ column: names.indexOf("psyllium"), beat, items, mixed: items.length > 1 });
   }
   return result;
 }
@@ -63,14 +76,19 @@ export function sectionRanges(score: StageScore, endBeat: number) {
 }
 
 export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
-  const { expanded } = editor;
-  return <div className="stage-columns stage-header" data-expanded={expanded} style={style}>
-    <button type="button" data-input-only aria-expanded={expanded} onClick={() => editor.toggleExpanded()}
-      style={{ gridColumn: expanded ? "span 5" : "1" }}>角色 1–5 {expanded ? "▾" : "▴"}</button>
-    <span style={{ gridColumn: "span 2" }}>荧光棒</span>
-    <span style={{ gridRow: "span 2" }}>乐段<span className="stage-section-hint">（仅标记）</span></span>
-    {expanded ? characterTracks.map((track, i) => <span key={track}>{i + 1}</span>) : <span>全员</span>}
-    <span aria-label="颜色"><span className="stage-long">颜色</span><span className="stage-short">色</span></span><span>动作</span>
+  const { expandedGroup } = editor;
+  const groupButtons = (group: StageGroup, title: string, labels: readonly string[]) => {
+    const expanded = group === expandedGroup;
+    return (expanded ? labels : [title]).map((label, index) =>
+      <button key={label} type="button" data-input-only aria-expanded={expanded} data-sub={index > 0 || undefined}
+        onClick={() => editor.toggleExpanded(group)}>
+        {!expanded ? `< ${label} >` : index === 0 ? `> ${label}` : index === labels.length - 1 ? `${label} <` : label}
+      </button>);
+  };
+  return <div className="stage-columns stage-header" data-expanded={expandedGroup ?? "none"} style={{ ...stageStyle, ...style }}>
+    {groupButtons("chara", "角色动作", characterTracks.map((_, i) => `角色 ${i + 1}`))}
+    {groupButtons("psyllium", "荧光棒", ["荧光棒动作", "荧光棒颜色"])}
+    <span>乐段</span>
     {editor.pasting && <div className="stage-paste">点击目标拍位粘贴，再次点击「粘贴」取消</div>}
   </div>;
 }
@@ -87,6 +105,7 @@ function chipContent(note: StageAction, expanded: boolean) {
 
 function blockContent(block: Block, expanded: boolean) {
   if (!block.mixed) return chipContent(block.items[0]!, expanded);
+  if (block.items[0]!.track === "psyllium") return block.items.map(note => stageLabels[note.action]).join("、");
   return characterTracks.map(track => {
     const item = block.items.find(note => note.track === track);
     return <span key={track} className="stage-segment" data-action={item?.action}>
@@ -106,20 +125,21 @@ type Box = { left: number; top: number; width: number; height: number };
 type Press = { origin: number; box: boolean; pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
 
 export function StageBoard({ editor, axis, height, multi }: { editor: StageEditor; axis: StageAxis; height: number; multi: boolean }) {
-  const { score = emptyScore, expanded, selected, tool } = editor;
+  const { score = emptyScore, expandedGroup, selected, tool } = editor;
+  const expanded = expandedGroup === "chara";
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [hover, setHover] = useState<{ column: number; beat: number }>();
   const [dragging, setDragging] = useState<{ group: StageScore; delta: number }>();
   const [box, setBox] = useState<Box>();
   const press = useRef<Press | null>(null);
-  const names = useMemo(() => columns(expanded), [expanded]);
-  const blocks = useMemo(() => projectBlocks(score, expanded), [score, expanded]);
+  const names = useMemo(() => columns(expandedGroup), [expandedGroup]);
+  const blocks = useMemo(() => projectBlocks(score, names), [score, names]);
 
   const actions = useMemo(() => tool && names.map(slot => stageToolActions(slot, tool)), [names, tool]);
   const hoverAction = hover && actions?.[hover.column]?.[0];
   const group = dragging?.group;
-  const draggedBlocks = useMemo(() => group && projectBlocks(group, expanded), [group, expanded]);
+  const draggedBlocks = useMemo(() => group && projectBlocks(group, names), [group, names]);
   // An invalid destination hides the preview but keeps the source columns active.
   const dimmed = names.map((_, column) => draggedBlocks
     ? !draggedBlocks.some(block => block.column === column)
@@ -253,8 +273,9 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     onPointerLeave={() => { editor.pointer.current = null; setHover(undefined); }} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>
     {box && <div className="selection-rect" style={box} />}
     <StageSections axis={axis} score={score} />
-    <div className="stage-columns stage-lanes" data-expanded={expanded}>
-      {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name} data-dim={dimmed[column] || undefined} />)}
+    <div className="stage-columns stage-lanes" data-expanded={expandedGroup ?? "none"}>
+      {names.map((name, column) => <div className="stage-lane" key={name} data-column={column} data-slot={name}
+        data-sub={(name === "color" || (column > 0 && name.startsWith("chara"))) || undefined} data-dim={dimmed[column] || undefined} />)}
       {blocks.map((block, index) => {
         const { items, column, beat, mixed } = block;
         const first = items[0]!;
@@ -262,7 +283,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         if (y < top || y > bottom) return null;
         return <button key={first.id} type="button" data-input-only aria-label={stageBlockLabel(block, expanded)} data-column={column} data-block={index}
           data-dim={dimmed[column] || undefined} data-action={mixed ? undefined : first.action} aria-pressed={items.some(n => selected.has(n.id))}
-          className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
+          className={"stage-chip" + (mixed && first.track !== "psyllium" ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {blockContent(block, expanded)}
         </button>;
       })}
@@ -272,7 +293,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
       </div>}
       {previewDelta !== undefined && draggedBlocks?.map(block => {
         const note = block.items[0]!;
-        return <div key={note.id} className={"stage-chip ghost" + (block.mixed ? " mixed" : "")}
+        return <div key={note.id} className={"stage-chip ghost" + (block.mixed && note.track !== "psyllium" ? " mixed" : "")}
           aria-hidden="true" data-action={block.mixed ? undefined : note.action}
           style={{ gridColumn: (block.column + 1) + " / span 1", top: axis.beatToY(block.beat + previewDelta) }}>
           {blockContent(block, expanded)}

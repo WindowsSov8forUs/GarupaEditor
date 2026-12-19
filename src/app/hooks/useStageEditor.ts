@@ -3,13 +3,14 @@ import type { StageAction } from "../../simulator/engine/data/stageCommand";
 import { removeRightClickedStageCommands, transferStageCommands, type StageScore } from "../stageCommandEdits";
 
 export type StageColor = Extract<StageAction["action"], `color_${string}`>;
+export type StageGroup = "chara" | "psyllium";
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
 export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore | undefined) => void) {
   const [viewActive, setActive] = useState(false);
   const enabled = score !== undefined;
   const active = enabled && viewActive;
-  const [expanded, setExpanded] = useState(false);
+  const [expandedGroup, setExpandedGroup] = useState<StageGroup | null>(null);
   const [color, setColor] = useState<StageColor>("color_default");
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
@@ -52,13 +53,13 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   }, [score, active]);
   useEffect(() => {
     setActive(false);
-    setExpanded(false);
+    setExpandedGroup(null);
     setClipboard([]);
     setColor("color_default");
     setTool(null);
   }, [projectId]);
 
-  return { enabled, active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
+  return { enabled, active, setActive, score, edit, expandedGroup, tool, selected, selection, remove, choose,
     clipboard, pointer, pasting, paste,
     rightClick(items?: StageScore) {
       select(new Set());
@@ -69,14 +70,15 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
       }
     },
     copy() { if (selection.length) setClipboard(selection); },
-    toggleExpanded() {
-      if (expanded && score) {
-        // A partially selected beat becomes one whole five-member block when folded.
-        const beats = new Set(selection.filter(note => note.track.startsWith("chara")).map(note => note.beat));
-        select(new Set(score.filter(note => selected.has(note.id) ||
-          (note.track.startsWith("chara") && beats.has(note.beat))).map(note => note.id)));
+    toggleExpanded(group: StageGroup) {
+      if (expandedGroup && score) {
+        // Switching groups also folds the previous group. Include its whole block on each selected beat.
+        const belongs = (note: StageAction) => note.track.startsWith(expandedGroup);
+        const beats = new Set(selection.filter(belongs).map(note => note.beat));
+        if (beats.size) select(new Set(score.filter(note => selected.has(note.id) ||
+          (belongs(note) && beats.has(note.beat))).map(note => note.id)));
       }
-      setExpanded(!expanded);
+      setExpandedGroup(expandedGroup === group ? null : group);
     },
     color,
     applyColor(next: StageColor) {
