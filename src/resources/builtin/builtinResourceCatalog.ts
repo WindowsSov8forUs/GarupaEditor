@@ -367,6 +367,11 @@ export function listApplicationBuiltinImages(): readonly { slot: ApplicationReso
     .map(({ slot, url }) => ({ slot, url }));
 }
 
+export function listApplicationBuiltinFonts(): readonly { slot: ApplicationResourceSlot; url: string }[] {
+  return DEFINITIONS.filter(definition => definition.kind === "font")
+    .map(({ slot, url }) => ({ slot, url }));
+}
+
 function icon(
   slot: ApplicationResourceSlot,
   id: string,

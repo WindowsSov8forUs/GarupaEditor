@@ -1,6 +1,7 @@
 import type { ApplicationResourceManager } from "../resources/applicationResourceManager";
 import { appLog, startOperation } from "../logging/applicationLogger";
 import { bootstrapApplicationResources } from "../resources/applicationResources";
+import { loadBuiltinDocumentFonts } from "../resources/builtinDocumentFonts";
 import { simulatorBuiltinResourceRef } from "../resources/builtin/simulatorBuiltinResourceCatalog";
 import { restoreCachedOfficialMusic } from "../services/officialMusicLibrary";
 import { listApplicationBuiltinImages } from "../resources/builtin/builtinResourceCatalog";
@@ -66,7 +67,7 @@ async function prepare(progress: (ratio: number) => void, onManager?: (manager: 
       const images = listApplicationBuiltinImages();
       let cursor = 0, completed = 0;
       const work = [preloadApplicationRoutes(),
-        ...["TTShinGoM", "GB18030", "ChartUI"].map(name => document.fonts.load(`16px "${name}"`)),
+        loadBuiltinDocumentFonts(),
         ...Array.from({ length: 4 }, async () => {
           while (cursor < images.length) {
             const entry = images[cursor++]!;

@@ -39,7 +39,6 @@ async function bootstrap(onLoadingReady?: (manager: ApplicationResourceManager) 
   if (builtins.status === "rejected") return builtins;
   const builtinUrls = manager.prepareBuiltinDocumentUrls(listApplicationBuiltinResourceSlots());
   if (builtinUrls.status === "rejected") return builtinUrls;
-  installBuiltinDocumentResources(manager);
   // Fixed loading assets use build URLs and need no persistent resource store.
   // Show that screen before restoring the store in this new WebView.
   await onLoadingReady?.(manager);
@@ -51,33 +50,6 @@ async function bootstrap(onLoadingReady?: (manager: ApplicationResourceManager) 
   return resourceAccepted(manager);
 }
 
-function installBuiltinDocumentResources(manager: ApplicationResourceManager): void {
-  if (typeof document === "undefined") return;
-  const primary = manager.resolveBuiltinSlotUrl("ui.font.chart-ui-primary");
-  const fallback = manager.resolveBuiltinSlotUrl("ui.font.chart-ui-fallback");
-  if (typeof FontFace === "function" && document.fonts !== undefined) {
-    if (primary.status === "accepted") {
-      document.fonts.add(new FontFace("TTShinGoM", `url(${JSON.stringify(primary.value)})`, {
-        weight: "400",
-        style: "normal",
-        display: "swap",
-      }));
-    }
-    if (fallback.status === "accepted") {
-      document.fonts.add(new FontFace("GB18030", `url(${JSON.stringify(fallback.value)})`, {
-        weight: "400",
-        style: "normal",
-        display: "swap",
-      }));
-      document.fonts.add(new FontFace("ChartUI", `url(${JSON.stringify(fallback.value)})`, {
-        weight: "400",
-        style: "normal",
-        display: "swap",
-      }));
-    }
-  }
-
-}
 
 function isTauriRuntime(): boolean {
   if (typeof window === "undefined") return false;

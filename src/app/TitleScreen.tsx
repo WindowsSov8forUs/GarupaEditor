@@ -9,6 +9,7 @@ import { TitlePlayback, type TitlePhase as Phase } from "./TitlePlayback";
 import { TitleLogoMotion } from "./TitleLogoMotion";
 import { TitleAudio } from "./TitleAudio";
 import { TitleBottomRightCorner, TitleTopLeftCorner } from "./TitleCorners";
+import { loadBuiltinDocumentFonts } from "../resources/builtinDocumentFonts";
 import { TitleMenuDialogs, type TitleWindow } from "./TitleMenuDialogs";
 import { checkAtTitle, takeTitleOffer } from "./updateOffer";
 import logo from "../../assets/garupaeditor-logo.png?url";
@@ -141,7 +142,7 @@ export function TitleScreen({ onEnter }: { onEnter: () => void }) {
         }
       }
     };
-    void Promise.all([audio.prepare(), ...[...Object.values(textures), logo].map(async src => { const image = new Image(); image.src = src; await image.decode(); })]).then(() => {
+    void Promise.all([loadBuiltinDocumentFonts(), audio.prepare(), ...[...Object.values(textures), logo].map(async src => { const image = new Image(); image.src = src; await image.decode(); })]).then(() => {
       if (cancelled) return;
       const started = performance.now() / 1000;
       const logoAnimation = new TitleLogoMotion(started + logoCue - showStart);
