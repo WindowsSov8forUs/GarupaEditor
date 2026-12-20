@@ -3122,6 +3122,7 @@ function ChartEditorController() {
     beginSelectedNotesMove,
     handleBoardMouseDown: handleBoardMouseDownRaw,
   } = useBoardInteractionActions({
+    stageActive: stageEditor.active,
     multiSelectModeRef,
     pressCurveToolOnNoteRef,
     selectedSegmentKeys,

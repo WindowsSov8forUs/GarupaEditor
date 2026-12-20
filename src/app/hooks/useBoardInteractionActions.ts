@@ -21,6 +21,7 @@ const LONG_TOOL_LENGTH_BEATS = 0.5;
 
 export function useBoardInteractionActions(params: any) {
   const {
+    stageActive,
     setTool,
     setIsToolArmed,
     clearSelection,
@@ -479,8 +480,9 @@ export function useBoardInteractionActions(params: any) {
     if (slideBuildRef.current && !(isToolArmed && tool === "slide")) cancelSlideBuild();
   }, [cancelSlideBuild, isToolArmed, slideBuildRef, tool]);
 
-  // Esc drops the start; without one it puts the tool down.
+  // The hidden note board must not disarm a tool and rebind the stage shortcuts mid-keydown.
   useEffect(() => {
+    if (stageActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".modal-transition-mask")) return;
       const target = event.target as HTMLElement | null;
@@ -494,7 +496,7 @@ export function useBoardInteractionActions(params: any) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cancelSlideBuild, clearSelection, isToolArmed, selectedNoteIds, selectedSegmentKeys, setIsToolArmed, slideBuildRef]);
+  }, [stageActive, cancelSlideBuild, clearSelection, isToolArmed, selectedNoteIds, selectedSegmentKeys, setIsToolArmed, slideBuildRef]);
 
   const placeBpmEvent = (beat: number) => {
     const quantizedBeat = quantizeBeat(beat, beatDivision);
