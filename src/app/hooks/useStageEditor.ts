@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StageAction } from "../../simulator/engine/data/stageCommand";
-import { removeRightClickedStageCommands, transferStageCommands, type StageScore } from "../stageCommandEdits";
+import { removeRightClickedStageCommands, stageColumns, stageDimmedColumns, transferStageCommands, type StageGroup, type StageScore } from "../stageCommandEdits";
 
 export type StageColor = Extract<StageAction["action"], `color_${string}`>;
-export type StageGroup = "chara" | "psyllium";
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
 export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore | undefined) => void) {
@@ -16,6 +15,9 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = useState<StageScore>([]);
   const [pasting, setPasting] = useState(false);
+  const [dragging, setDragging] = useState<StageScore | null>(null);
+  const columns = useMemo(() => stageColumns(expandedGroup), [expandedGroup]);
+  const dimmed = useMemo(() => stageDimmedColumns(columns, tool, dragging), [columns, tool, dragging]);
   const pointer = useRef<number | null>(null);
   const selection = useMemo(() => score?.filter(note => selected.has(note.id)) ?? [], [score, selected]);
   const remove = () => {
@@ -54,13 +56,14 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   useEffect(() => {
     setActive(false);
     setExpandedGroup(null);
+    setDragging(null);
     setClipboard([]);
     setColor("color_default");
     setTool(null);
   }, [projectId]);
 
   return { enabled, active, setActive, score, edit, expandedGroup, tool, selected, selection, remove, choose,
-    clipboard, pointer, pasting, paste,
+    clipboard, pointer, pasting, paste, columns, dimmed, dragging, setDragging,
     rightClick(items?: StageScore) {
       select(new Set());
       if (items && score) edit(removeRightClickedStageCommands(score, items, selected));

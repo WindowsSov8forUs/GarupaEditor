@@ -5,6 +5,16 @@ import { characterTracks, isStageAction, stageCell, stageSlot, type StageAction 
 export type StagePlacement = StageAction & { readonly beat: number };
 export type StageScore = readonly ProjectStageCommand[];
 
+export type StageGroup = "chara" | "psyllium";
+
+export function stageColumns(group: StageGroup | null): string[] {
+  return [
+    ...(group === "chara" ? characterTracks : ["all"]),
+    ...(group === "psyllium" ? ["move", "color"] : ["psyllium"]),
+    "music",
+  ];
+}
+
 /** The same targets drive placement, the pointer preview and which columns accept input. */
 export function stageToolActions(slot: string, action: StageAction["action"]): StageAction[] {
   const tracks = slot === "all" ? characterTracks : [slot === "color" || slot === "move" ? "psyllium" : slot];
@@ -14,6 +24,17 @@ export function stageToolActions(slot: string, action: StageAction["action"]): S
     if (isStageAction(choice) && (slot === "all" || slot === "psyllium" || stageSlot(choice) === slot)) actions.push(choice);
   }
   return actions;
+}
+
+/** A drag keeps its source columns active even when the destination is out of bounds. */
+export function stageDimmedColumns(columns: readonly string[], tool: StageAction["action"] | null, dragging: StageScore | null): boolean[] {
+  if (!dragging) return columns.map(slot => tool !== null && !stageToolActions(slot, tool).length);
+  const active = new Set<string>();
+  for (const note of dragging) {
+    const slot = stageSlot(note);
+    active.add(columns.includes(slot) ? slot : note.track === "psyllium" ? "psyllium" : "all");
+  }
+  return columns.map(slot => !active.has(slot));
 }
 
 /** Order within a beat is significant, including when restoring a saved undo stack. */

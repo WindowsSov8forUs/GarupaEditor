@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type CSS
 import { GRID_KIND_COLOR, GRID_LINE_WIDTH } from "../../app/editorGridWindow";
 import { DIFFICULTY_STYLE_MAP } from "../../difficultyStyle";
 import { quantizeBeat } from "../../chartCore";
-import type { StageEditor, StageGroup } from "../../app/hooks/useStageEditor";
+import type { StageEditor } from "../../app/hooks/useStageEditor";
 import { paintStageCommands, stageToolActions, transferStageCommands, type StageScore } from "../../app/stageCommandEdits";
 import { characterTracks, stageSlot, type StageAction } from "../../simulator/engine/data/stageCommand";
 import { swatch } from "./StagePalette";
@@ -27,11 +27,6 @@ const stageStyle = {
 const emptyScore: StageScore = [];
 
 type Block = { column: number; beat: number; items: StageScore; mixed: boolean };
-const columns = (group: StageGroup | null) => [
-  ...(group === "chara" ? characterTracks : ["all"]),
-  ...(group === "psyllium" ? ["move", "color"] : ["psyllium"]),
-  "music",
-];
 
 function projectBlocks(score: StageScore, names: readonly string[]): Block[] {
   const result: Block[] = [];
@@ -81,21 +76,26 @@ function StageArrow({ right }: { right: boolean }) {
 }
 
 export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
-  const { expandedGroup } = editor;
-  const groupButtons = (group: StageGroup, title: string, labels: readonly string[]) => {
-    const expanded = group === expandedGroup;
-    return (expanded ? labels : [title]).map((label, index) =>
-      <button key={label} type="button" data-input-only aria-expanded={expanded} data-sub={index > 0 || undefined}
-        onClick={() => editor.toggleExpanded(group)}>
-        {index === 0 && <StageArrow right={expanded} />}
-        {label}
-        {(!expanded || index === labels.length - 1) && <StageArrow right={!expanded} />}
-      </button>);
-  };
+  const { columns, dimmed, expandedGroup } = editor;
   return <div className="stage-columns stage-header" data-expanded={expandedGroup ?? "none"} style={style}>
-    {groupButtons("chara", "角色动作", characterTracks.map((_, i) => `角色 ${i + 1}`))}
-    {groupButtons("psyllium", "荧光棒", ["荧光棒动作", "荧光棒颜色"])}
-    <span>乐段</span>
+    {columns.map((slot, index) => {
+      const dim = dimmed[index] || undefined;
+      if (slot === "music") return <span key={slot} data-dim={dim}>乐段</span>;
+      const characterIndex = (characterTracks as readonly string[]).indexOf(slot);
+      const group = slot === "all" || characterIndex >= 0 ? "chara" : "psyllium";
+      const expanded = expandedGroup === group;
+      const first = !expanded || characterIndex === 0 || slot === "move";
+      const last = !expanded || characterIndex === characterTracks.length - 1 || slot === "color";
+      const label = group === "chara"
+        ? (expanded ? `角色 ${characterIndex + 1}` : "角色动作")
+        : (expanded ? (first ? "荧光棒动作" : "荧光棒颜色") : "荧光棒");
+      return <button key={slot} type="button" data-input-only aria-expanded={expanded} data-sub={!first || undefined}
+        data-dim={dim} onClick={() => editor.toggleExpanded(group)}>
+        {first && <StageArrow right={expanded} />}
+        {label}
+        {last && <StageArrow right={!expanded} />}
+      </button>;
+    })}
   </div>;
 }
 
@@ -132,26 +132,20 @@ type Box = { left: number; top: number; width: number; height: number };
 type Press = { origin: number; box: boolean; pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
 
 export function StageBoard({ editor, axis, height, multi }: { editor: StageEditor; axis: StageAxis; height: number; multi: boolean }) {
-  const { score = emptyScore, expandedGroup, selected, tool } = editor;
+  const { score = emptyScore, expandedGroup, selected, tool, columns: names, dimmed, dragging, setDragging } = editor;
   const expanded = expandedGroup === "chara";
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [hover, setHover] = useState<{ column: number; beat: number }>();
-  const [dragging, setDragging] = useState<{ group: StageScore; delta: number }>();
+  const [delta, setDelta] = useState(0);
   const [box, setBox] = useState<Box>();
   const press = useRef<Press | null>(null);
-  const names = useMemo(() => columns(expandedGroup), [expandedGroup]);
   const blocks = useMemo(() => projectBlocks(score, names), [score, names]);
 
   const actions = useMemo(() => tool && names.map(slot => stageToolActions(slot, tool)), [names, tool]);
   const hoverAction = hover && actions?.[hover.column]?.[0];
-  const group = dragging?.group;
-  const draggedBlocks = useMemo(() => group && projectBlocks(group, names), [group, names]);
-  // An invalid destination hides the preview but keeps the source columns active.
-  const dimmed = names.map((_, column) => draggedBlocks
-    ? !draggedBlocks.some(block => block.column === column)
-    : !!actions && !actions[column]!.length);
-  const previewDelta = dragging && dragging.group[0]!.beat + dragging.delta >= -1e-6 ? dragging.delta : undefined;
+  const draggedBlocks = useMemo(() => dragging && projectBlocks(dragging, names), [dragging, names]);
+  const previewDelta = dragging && dragging[0]!.beat + delta >= -1e-6 ? delta : undefined;
 
   useLayoutEffect(() => {
     const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
@@ -179,10 +173,11 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   useLayoutEffect(() => {
     press.current = null;
     setHover(undefined);
-    setDragging(undefined);
     setBox(undefined);
     editor.pointer.current = null;
-  }, [score, editor.pointer, tool, editor.pasting]);
+    // Changing the expanded group or leaving the stage unmounts this board.
+    return () => setDragging(null);
+  }, [score, editor.pointer, tool, editor.pasting, setDragging]);
 
   const beatAt = (y: number) => quantizeBeat(axis.yToBeat(y - board.current!.getBoundingClientRect().top), axis.beatDivision);
   const down = (event: PointerEvent<HTMLDivElement>) => {
@@ -201,7 +196,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   };
   const cancel = () => {
     press.current = null;
-    setDragging(undefined);
+    setDragging(null);
     setBox(undefined);
     setHover(undefined);
   };
@@ -228,8 +223,8 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     if (!p || p.pointer !== event.pointerId || !moved(p, event)) return;
     if (p.box) setBox(rectangle(p, event));
     else if (p.moving.length) {
-      const delta = beat - p.beat;
-      setDragging({ group: p.moving, delta });
+      if (dragging !== p.moving) setDragging(p.moving);
+      setDelta(beat - p.beat);
     }
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {

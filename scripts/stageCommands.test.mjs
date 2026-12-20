@@ -16,7 +16,7 @@ const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { stageBlockLabel } = await load("components/editor/stageLabels");
 const { parseStageCommandBms } = await load("chart/bms");
-const { paintStageCommands, removeRightClickedStageCommands, stageToolActions, transferStageCommands } = await load("app/stageCommandEdits");
+const { paintStageCommands, removeRightClickedStageCommands, stageColumns, stageDimmedColumns, stageToolActions, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -126,6 +126,16 @@ test("stage tools only place into compatible columns, including the two light-st
   }
   assert.deepEqual(available("sabi"), ["music"]);
   assert.deepEqual(available("default"), ["music"]);
+});
+
+test("dragging highlights just the source slots or their folded columns", () => {
+  const red = { ...sway, id: "red", action: "color_red" };
+  const lights = stageColumns("psyllium");
+  assert.deepEqual(stageDimmedColumns(lights, null, [red]), [true, true, false, true]);
+  assert.deepEqual(stageDimmedColumns(lights, null, [sway]), [true, false, true, true]);
+  assert.deepEqual(stageDimmedColumns(lights, null, [wave, sway, red]), [false, false, false, true]);
+  assert.deepEqual(stageDimmedColumns(stageColumns(null), null, [sway, red]), [true, false, true]);
+  assert.deepEqual(stageDimmedColumns(stageColumns("chara"), null, [wave, red]), [false, true, true, true, true, false, true]);
 });
 
 test("folded light sticks fill either missing slot and repaint only the matching command", () => {

@@ -39,7 +39,8 @@
 .stage-lane { border-inline-start:var(--stage-divider); }
 .stage-lane[data-sub] { border-inline-start:var(--stage-subdivider); }
 .stage-lane[data-slot=music] { border-inline-end:var(--stage-divider); }
-.stage-lane[data-dim] { background:rgb(0 0 0 / 45%); }
+.stage-header > [data-dim]::after { content:""; position:absolute; inset:0; pointer-events:none; }
+.stage-header > [data-dim]::after, .stage-lane[data-dim] { background:rgb(0 0 0 / 45%); }
 .stage-chip[data-dim] { opacity:.35; cursor:default; }
 .stage-sections { position:absolute; inset:0; pointer-events:none; }
 .stage-sections > i { position:absolute; width:100%; background:var(--stage-section); opacity:.15; }
