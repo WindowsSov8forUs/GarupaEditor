@@ -1746,7 +1746,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
           {stage.active && <StageHeader editor={stage}
-            style={{ ...trackZone, height: judgeInsetBottom, paddingBottom: uiViewport.safeInsets.bottom }} />}
+            style={{ ...trackZone, height: judgeInsetBottom, "--stage-safe-bottom": `${uiViewport.safeInsets.bottom}px` } as CSSProperties} />}
           {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
             <div className="editor-track-zone-background" style={trackZone} />

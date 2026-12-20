@@ -73,6 +73,13 @@ export function sectionRanges(score: StageScore, endBeat: number) {
   return result;
 }
 
+function StageArrow({ right }: { right: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 10 14" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round">
+    <path d={right ? "M2 1l6 6-6 6" : "M8 1L2 7l6 6"} />
+  </svg>;
+}
+
 export function StageHeader({ editor, style }: { editor: StageEditor; style: CSSProperties }) {
   const { expandedGroup } = editor;
   const groupButtons = (group: StageGroup, title: string, labels: readonly string[]) => {
@@ -80,14 +87,15 @@ export function StageHeader({ editor, style }: { editor: StageEditor; style: CSS
     return (expanded ? labels : [title]).map((label, index) =>
       <button key={label} type="button" data-input-only aria-expanded={expanded} data-sub={index > 0 || undefined}
         onClick={() => editor.toggleExpanded(group)}>
-        {!expanded ? `< ${label} >` : index === 0 ? `> ${label}` : index === labels.length - 1 ? `${label} <` : label}
+        {index === 0 && <StageArrow right={expanded} />}
+        {label}
+        {(!expanded || index === labels.length - 1) && <StageArrow right={!expanded} />}
       </button>);
   };
-  return <div className="stage-columns stage-header" data-expanded={expandedGroup ?? "none"} style={{ ...stageStyle, ...style }}>
+  return <div className="stage-columns stage-header" data-expanded={expandedGroup ?? "none"} style={style}>
     {groupButtons("chara", "角色动作", characterTracks.map((_, i) => `角色 ${i + 1}`))}
     {groupButtons("psyllium", "荧光棒", ["荧光棒动作", "荧光棒颜色"])}
     <span>乐段</span>
-    {editor.pasting && <div className="stage-paste">点击目标拍位粘贴，再次点击「粘贴」取消</div>}
   </div>;
 }
 
