@@ -46,7 +46,8 @@
 .stage-chip[data-dim] { opacity:.35; cursor:default; }
 .stage-sections { position:absolute; inset:0; pointer-events:none; }
 .stage-sections > i { position:absolute; width:100%; background:var(--stage-section); opacity:.15; }
-.stage-chip { position:absolute; z-index:2; transform:translateY(-50%); left:3%; width:94%; display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:2px solid white; border-radius:var(--btn-radius); background:var(--stage-light); font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px rgb(0 0 0 / 25%); cursor:pointer; white-space:nowrap; }
+.stage-chip { position:absolute; z-index:2; transform:translateY(-50%); inset-inline-start:0; inset-inline-end:calc(-1 * var(--stage-line)); display:flex; align-items:center; justify-content:center; gap:4px; height:2em; border:var(--stage-line) solid white; border-radius:var(--btn-radius); background:var(--stage-light); font:inherit; font-weight:bold; color:white; padding:0; box-shadow:0 2px 2px rgb(0 0 0 / 25%); cursor:pointer; white-space:nowrap; }
+.stage-chip[data-slot=music] { inset-inline-end:0; }
 .stage-chip[data-action=zun],.stage-segment[data-action=zun] { background:var(--grid-beat); }
 .stage-chip[data-action=wave],.stage-segment[data-action=wave] { background:var(--accent); }
 .stage-chip[data-action=sabi],.stage-chip[data-action=default] { background:var(--stage-section); color:var(--text); }
@@ -56,7 +57,7 @@
   display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); grid-template-rows:100%; gap:0;
   background:transparent; border:0; box-shadow:none;
 }
-.stage-segment { display:flex; align-items:center; justify-content:center; gap:4px; height:100%; border:2px dashed white; }
+.stage-segment { display:flex; align-items:center; justify-content:center; gap:4px; height:100%; border:var(--stage-line) dashed white; }
 .stage-segment:is([data-action^="move_"], [data-action^="color_"]) { background:var(--stage-light); }
 .stage-lanes[data-expanded=chara] .stage-segment[data-action^="color_"] { font-size:min(1em, 2.15cqw); }
 .stage-segment[data-action] { border-style:solid; box-shadow:0 2px 2px rgb(0 0 0 / 25%); }

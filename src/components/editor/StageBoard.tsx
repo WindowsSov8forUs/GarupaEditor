@@ -18,8 +18,9 @@ export interface StageAxis {
 }
 // Use the same blue and amber as the editor's difficulty badges.
 const stageStyle = {
-  "--stage-divider": `${GRID_LINE_WIDTH}px solid ${GRID_KIND_COLOR.measure}`,
-  "--stage-subdivider": `${GRID_LINE_WIDTH}px solid ${GRID_KIND_COLOR.beat}`,
+  "--stage-line": `${GRID_LINE_WIDTH}px`,
+  "--stage-divider": `var(--stage-line) solid ${GRID_KIND_COLOR.measure}`,
+  "--stage-subdivider": `var(--stage-line) solid ${GRID_KIND_COLOR.beat}`,
   "--stage-light": DIFFICULTY_STYLE_MAP.EASY.fill,
   "--stage-section": DIFFICULTY_STYLE_MAP.HARD.fill,
 } as CSSProperties;
@@ -283,20 +284,20 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         const first = items[0]!;
         const y = axis.beatToY(beat);
         if (y < top || y > bottom) return null;
-        return <button key={first.id} type="button" data-input-only aria-label={stageBlockLabel(block, expanded)} data-column={column} data-block={index}
+        return <button key={first.id} type="button" data-input-only aria-label={stageBlockLabel(block, expanded)} data-column={column} data-slot={names[column]} data-block={index}
           data-dim={dimmed[column] || undefined} data-action={mixed ? undefined : first.action} aria-pressed={items.some(n => selected.has(n.id))}
           className={"stage-chip" + (mixed ? " mixed" : "")} style={{ top: y, gridColumn: (column + 1) + " / span 1" }}>
           {blockContent(block, expanded)}
         </button>;
       })}
-      {hover && hoverAction && <div className="stage-chip ghost" aria-hidden="true" data-action={hoverAction.action}
+      {hover && hoverAction && <div className="stage-chip ghost" aria-hidden="true" data-slot={names[hover.column]} data-action={hoverAction.action}
         style={{ gridColumn: (hover.column + 1) + " / span 1", top: axis.beatToY(hover.beat) }}>
         {chipContent(hoverAction, expanded)}
       </div>}
       {previewDelta !== undefined && draggedBlocks?.map(block => {
         const note = block.items[0]!;
         return <div key={note.id} className={"stage-chip ghost" + (block.mixed ? " mixed" : "")}
-          aria-hidden="true" data-action={block.mixed ? undefined : note.action}
+          aria-hidden="true" data-slot={names[block.column]} data-action={block.mixed ? undefined : note.action}
           style={{ gridColumn: (block.column + 1) + " / span 1", top: axis.beatToY(block.beat + previewDelta) }}>
           {blockContent(block, expanded)}
         </div>;
