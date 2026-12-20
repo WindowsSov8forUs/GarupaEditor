@@ -413,10 +413,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const isPasteToolSelected = isToolArmed && tool === "paste";
   const historyTools = useMemo(() => <EditorHistoryTools canUndo={vm.canUndoLastOperation} canRedo={vm.canRedoLastOperation}
     onUndo={sidebarUndo} onRedo={sidebarRedo} canDelete={stage.active ? !!stage.selection.length : vm.canDeleteSelection} onDelete={deleteSelection}
-    onCopy={sidebarCopy} onPaste={sidebarPaste} pasteSelected={stage.active ? stage.pasting : isPasteToolSelected}
+    onCopy={sidebarCopy} onPaste={sidebarPaste} pasteSelected={isPasteToolSelected}
     undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
     copyIcon={copyIcon} pasteIcon={pasteIcon} />,
-  [stage.active, stage.pasting, stage.selection.length, isPasteToolSelected, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
+  [stage.active, stage.selection.length, isPasteToolSelected, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
     vm.canDeleteSelection, deleteSelection, vm.clearActionIcon, copyIcon, pasteIcon]);
   // The note property editor (编辑), on the selected notes.
   const [notePropertiesOpen, setNotePropertiesOpen] = useState(false);
@@ -953,7 +953,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     [LANE_WIDTH, canvasPreviewSpriteVars],
   );
   const pastePreviewVisuals = useMemo(() => {
-    if (!isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
+    if (stage.active || !isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
       return EMPTY_PASTE_PREVIEW;
     }
 
@@ -1029,6 +1029,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     isRhythmWidthEditableType,
     laneToColumn,
     normalizeRhythmWidth,
+    stage.active,
   ]);
   const updateCanvasInteractionWindow = useCallback((scrollTop: number, clientHeight: number) => {
     const rawTop = Math.max(0, scrollTop - CANVAS_INTERACTION_OVERSCAN_PX);

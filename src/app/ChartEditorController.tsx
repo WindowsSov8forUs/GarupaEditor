@@ -581,7 +581,20 @@ function ChartEditorController() {
     setStageCommands(commands);
   }, [requestUndoCapture]);
 
-  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands);
+  // Share the armed "paste" tool state across both views; only clipboards and placement differ.
+  const isPasteToolSelected = isToolArmed && tool === "paste";
+  const pasteToolSelectedRef = useRef(isPasteToolSelected);
+  pasteToolSelectedRef.current = isPasteToolSelected;
+  const setPasteToolSelected = useCallback((next: boolean) => {
+    if (next) {
+      setTool("paste");
+      setIsToolArmed(true);
+    } else if (pasteToolSelectedRef.current) {
+      setIsToolArmed(false);
+    }
+  }, []);
+
+  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands, isPasteToolSelected, setPasteToolSelected);
   const isSvPreviewEnabled = !stageEditor.active && svPreference;
 
   const resolveStateAction = useCallback(<T,>(

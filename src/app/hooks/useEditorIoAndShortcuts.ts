@@ -525,7 +525,6 @@ export function useEditorIoAndShortcuts(params: any) {
 
       if (stageEditor.active) {
         if (event.key === "Delete") { event.preventDefault(); stageEditor.remove(); }
-        if (event.key === "Escape" && stageEditor.pasting) stageEditor.paste(null);
         if (primaryModifier && !event.altKey && !event.shiftKey) {
           if (event.key.toLowerCase() === "c") { event.preventDefault(); stageEditor.copy(); }
           if (event.key.toLowerCase() === "v") { event.preventDefault(); stageEditor.paste(stageEditor.pointer.current); }

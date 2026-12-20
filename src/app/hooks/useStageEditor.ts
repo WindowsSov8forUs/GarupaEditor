@@ -5,7 +5,13 @@ import { removeRightClickedStageCommands, stageColumns, stageDimmedColumns, tran
 export type StageColor = Extract<StageAction["action"], `color_${string}`>;
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
-export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore | undefined) => void) {
+export function useStageEditor(
+  projectId: string,
+  score: StageScore | undefined,
+  edit: (next: StageScore | undefined) => void,
+  pasting: boolean,
+  setPasting: (next: boolean) => void,
+) {
   const [viewActive, setActive] = useState(false);
   const enabled = score !== undefined;
   const active = enabled && viewActive;
@@ -14,7 +20,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = useState<StageScore>([]);
-  const [pasting, setPasting] = useState(false);
   const [dragging, setDragging] = useState<StageScore | null>(null);
   const columns = useMemo(() => stageColumns(expandedGroup), [expandedGroup]);
   const dimmed = useMemo(() => stageDimmedColumns(columns, tool, dragging), [columns, tool, dragging]);
@@ -50,9 +55,11 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     if (score === undefined) {
       setActive(false);
       setTool(null);
+      if (viewActive) setPasting(false);
+    } else if (active) {
+      setPasting(false);
     }
-    setPasting(false);
-  }, [score, active]);
+  }, [score, active, viewActive, setPasting]);
   useEffect(() => {
     setActive(false);
     setExpandedGroup(null);
