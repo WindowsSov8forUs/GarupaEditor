@@ -133,7 +133,7 @@ type Box = { left: number; top: number; width: number; height: number };
 type Press = { origin: number; box: boolean; pointer: number; x: number; y: number; beat: number; column: number; block?: Block; moving: StageScore };
 
 export function StageBoard({ editor, axis, height, multi }: { editor: StageEditor; axis: StageAxis; height: number; multi: boolean }) {
-  const { score = emptyScore, expandedGroup, selected, tool, columns: names, dimmed, dragging, setDragging } = editor;
+  const { score = emptyScore, expandedGroup, selected, tool, clipboard, pasting, columns: names, dimmed, dragging, setDragging } = editor;
   const expanded = expandedGroup === "chara";
   const board = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
@@ -146,7 +146,11 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
   const actions = useMemo(() => tool && names.map(slot => stageToolActions(slot, tool)), [names, tool]);
   const hoverAction = hover && actions?.[hover.column]?.[0];
   const draggedBlocks = useMemo(() => dragging && projectBlocks(dragging, names), [dragging, names]);
-  const previewDelta = dragging && dragging[0]!.beat + delta >= -1e-6 ? delta : undefined;
+  const clipboardBlocks = useMemo(() => pasting && clipboard.length ? projectBlocks(clipboard, names) : undefined, [pasting, clipboard, names]);
+  const previewBlocks = dragging ? draggedBlocks : pasting ? clipboardBlocks : undefined;
+  const previewDelta = dragging
+    ? (dragging[0]!.beat + delta >= -1e-6 ? delta : undefined)
+    : pasting && hover && clipboard.length ? hover.beat - clipboard[0]!.beat : undefined;
 
   useLayoutEffect(() => {
     const root = board.current!, viewport = root.closest<HTMLDivElement>(".playfield-scroll")!;
@@ -211,13 +215,15 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
     const p = press.current;
     const beat = beatAt(event.clientY);
     editor.pointer.current = beat;
-    if (!p && actions && event.pointerType === "mouse") {
+    if (!p && (actions || (pasting && clipboard.length)) && event.pointerType === "mouse") {
       const cell = (event.target as Element).closest<HTMLElement>("[data-column]");
       const column = Number(cell?.dataset.column);
       const block = blocks[Number(cell?.dataset.block)];
       const target = block?.beat ?? beat;
-      if (event.buttons || event.ctrlKey || event.metaKey || !actions[column]?.length || (names[column] === "all" && block?.mixed)
-        || target < 0 || target > axis.totalBeats) setHover(undefined);
+      const blocked = pasting
+        ? !cell
+        : event.ctrlKey || event.metaKey || !actions?.[column]?.length || (names[column] === "all" && block?.mixed);
+      if (event.buttons || blocked || target < 0 || target > axis.totalBeats) setHover(undefined);
       else if (hover?.column !== column || hover.beat !== target) setHover({ column, beat: target });
       return;
     }
@@ -294,7 +300,7 @@ export function StageBoard({ editor, axis, height, multi }: { editor: StageEdito
         style={{ gridColumn: (hover.column + 1) + " / span 1", top: axis.beatToY(hover.beat) }}>
         {chipContent(hoverAction, expanded)}
       </div>}
-      {previewDelta !== undefined && draggedBlocks?.map(block => {
+      {previewDelta !== undefined && previewBlocks?.map(block => {
         const note = block.items[0]!;
         return <div key={note.id} className={"stage-chip ghost" + (block.mixed ? " mixed" : "")}
           aria-hidden="true" data-slot={names[block.column]} data-action={block.mixed ? undefined : note.action}
