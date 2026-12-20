@@ -1,5 +1,5 @@
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { PaletteGroup, paletteGroupGap, paletteWidth as gridWidth } from "./PaletteGroup";
+import { PaletteGroup, paletteGroupGap, paletteHeadingBounds, paletteWidth as gridWidth } from "./PaletteGroup";
 import { StagePalette } from "./StagePalette";
 import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion } from "../../app/spriteOpaqueBox";
 import { EditorSlideFitDialog } from "./EditorSlideFitDialog";
@@ -17,7 +17,7 @@ import { OriginalPrefabModel, originalAtlasFor, type OriginalPrefab } from "../o
 import { OriginalSprite } from "../OriginalUi";
 import { OriginalSquareRadioButton, ORIGINAL_SQUARE_RADIO_BOUNDS } from "../OriginalSquareRadioButton";
 import { ORIGINAL_SQUARE_BUTTON_BOUNDS } from "../OriginalSquareButton";
-import { originalMusicFilterHeadingGap } from "../OriginalMusicFilterDialog";
+import { MusicFilterHeading, originalMusicFilterHeadingGap } from "../OriginalMusicFilterDialog";
 import { OriginalPageViewport } from "../OriginalPageViewport";
 import { EditorBpmDialog } from "./EditorBpmDialog";
 import { EditorSvDialog } from "./EditorSvDialog";
@@ -81,7 +81,8 @@ const objectPanel = objectSource.components.get(947)!.data;
 const scrollTransform = objectSource.transform(288);
 const scrollLeft = scrollTransform.x - objectPanel.mClipRange.z / 2;
 const scrollTop = -scrollTransform.y - objectPanel.mClipRange.w / 2;
-const firstHeadingTop = -objectSource.transform(305).y + originalMusicFilterHeadingGap;
+const sectionTop = -objectSource.transform(305).y;
+const firstHeadingTop = sectionTop + originalMusicFilterHeadingGap;
 const sidebarWidth = frameBounds.width - objectPanel.mClipRange.z + gridWidth;
 const widthReduction = frameBounds.width - sidebarWidth;
 const cardImageSwitchModel = new OriginalPrefabModel(cardImageSwitch as unknown as OriginalPrefab);
@@ -211,21 +212,16 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
   const objectModel = useMemo(() => {
     const heightChange = height - frameBounds.height;
     const clipHeight = Math.max(1, objectPanel.mClipRange.w + heightChange);
-    const headerInset = objectSource.rect(objectSource.components.get(948)!).x - frameBounds.x;
-    const captionInset = objectSource.components.get(948)!.data.mWidth - objectSource.components.get(768)!.data.mWidth;
     return new OriginalPrefabModel(objectSource.prefab, {
       nodes: { 309: { x: 0 }, 58: { x: -widthReduction / 2 },
-        305: { x: objectSource.nodes.get(305)!.position.x + widthReduction / 2 },
         288: { y: objectSource.nodes.get(288)!.position.y - (clipHeight - objectPanel.mClipRange.w) / 2 },
         294: { x: objectSource.nodes.get(294)!.position.x - widthReduction / 2 } },
       components: {
-        948: { mWidth: sidebarWidth - headerInset * 2 },
-        768: { mText: stage.active ? "指令" : "物件", mWidth: sidebarWidth - headerInset * 2 - captionInset },
         947: { mClipRange: { ...objectPanel.mClipRange, z: gridWidth, w: clipHeight } },
         758: { mHeight: Math.max(1, objectSource.components.get(758)!.data.mHeight + heightChange) },
       },
     });
-  }, [height, stage.active]);
+  }, [height]);
   return <div className="editor-left-column ui-design-scale" style={{ width: sidebarWidth }}>
     <aside ref={host} className="sidebar editor-note-sidebar" aria-label={stage.active ? "指令工具" : "物件"}
     style={{ "--note-button-width": `${ORIGINAL_SQUARE_RADIO_BOUNDS.width}px`,
@@ -234,7 +230,9 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isT
       scale={frameTransform.scaleX} scaleY={frameTransform.scaleY} spriteType={frame.data.mType}
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
     <div className="original-prefab-origin" style={{ left: -frameBounds.x, top: -frameBounds.y }}>
-      <OriginalPrefabView model={objectModel} root={305} />
+      <div style={{ position: "absolute", left: scrollLeft, top: sectionTop }}>
+        <MusicFilterHeading kind="section" text={stage.active ? "指令" : "物件"} top={0} {...paletteHeadingBounds} />
+      </div>
       <OriginalPageViewport key={String(stage.active)} model={objectModel} bindings={{}} scrollState={scrollState.current} layout={{
         scroll: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView",
         content: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView/Grid",

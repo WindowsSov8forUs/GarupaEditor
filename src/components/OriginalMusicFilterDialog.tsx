@@ -95,19 +95,21 @@ export function MusicFilterHeading({ text, top, kind = "section", containerLeft 
   const padding = (labelRect.x - backgroundRect.x) / scale;
   const drawerLeft = kind === "section" ? captionLeft : groupCenter + source.nodes.get(root)!.position.x + backgroundRect.x;
   const left = drawerLeft - containerLeft;
-  const availableWidth = containerWidth === undefined ? 560 : containerWidth - left;
+  const availableWidth = (containerWidth === undefined ? 560 : containerWidth - left) / scale;
   const textWidth = measured?.text === text ? measured.width : labelRect.width;
   const row = originalSurfaceRow("menu", background.data.mSpriteName);
-  const fittedWidth = Math.min(availableWidth / scale,
+  const fittedWidth = Math.min(availableWidth,
     Math.max(row.borderLeft + row.borderRight, Math.ceil(textWidth / scale + padding * 2)));
   const capsule = kind !== "section";
-  // Custom captions use the source typography and left inset, with symmetric
-  // padding around measured text. Keep the left edge fixed for either source pivot.
+  // Capsules fit the text with symmetric padding. Section bars fill the host
+  // using the sprite's sliced centre, keeping the star and label inset fixed.
   const model = new OriginalPrefabModel(base.prefab, {
     nodes: capsule ? { [labelComponent.node]: { x: padding } } : undefined,
     components: {
-      [label]: { mText: text, ...(capsule ? { mWidth: (availableWidth / scale) - padding * 2, mMaxLineCount: 1 } : {}) },
-      ...(capsule ? { [background.id]: { mWidth: fittedWidth, mPivot: 3 } } : {}),
+      [label]: { mText: text, ...(capsule
+        ? { mWidth: availableWidth - padding * 2, mMaxLineCount: 1 }
+        : { mWidth: Math.min(labelComponent.data.mWidth, availableWidth - padding) }) },
+      [background.id]: capsule ? { mWidth: fittedWidth, mPivot: 3 } : { mWidth: availableWidth },
     },
   });
   return <div data-filter-heading={text} style={{ position: "absolute", left, top }}>
