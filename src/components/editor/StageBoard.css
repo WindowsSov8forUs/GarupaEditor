@@ -21,12 +21,14 @@
   content:""; position:absolute; inset:0 0 auto; z-index:1; pointer-events:none; border-top:1px solid var(--panel-border);
 }
 .stage-header > * {
-  display:flex; align-items:center; justify-content:center; gap:.35em; position:relative;
+  display:flex; align-items:center; justify-content:center; position:relative;
   padding:0 0 var(--stage-safe-bottom, 0px); border:0; min-width:0; font:inherit; font-size:min(1em, 3cqw); white-space:nowrap;
 }
 .stage-header > :not(:first-child) { border-inline-start:1px solid var(--panel-border); }
 .stage-header > [data-sub] { border-inline-start:1px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
-.stage-header svg { width:.52em; height:.72em; flex:none; }
+.stage-header svg { position:absolute; width:.52em; height:.72em; pointer-events:none; }
+.stage-header svg:first-child { left:var(--btn-gap); }
+.stage-header svg:last-child { right:var(--btn-gap); }
 .stage-header button { background:var(--panel-strong); color:var(--text); cursor:pointer; }
 .stage-header button:hover { background:var(--btn-core-top); }
 .stage-header button:focus-visible { outline:2px solid var(--selection-border); outline-offset:-2px; }

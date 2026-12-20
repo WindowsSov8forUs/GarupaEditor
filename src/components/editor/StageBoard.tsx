@@ -92,7 +92,7 @@ export function StageHeader({ editor, style }: { editor: StageEditor; style: CSS
       return <button key={slot} type="button" data-input-only aria-expanded={expanded} data-sub={!first || undefined}
         data-dim={dim} onClick={() => editor.toggleExpanded(group)}>
         {first && <StageArrow right={expanded} />}
-        {label}
+        <span>{label}</span>
         {last && <StageArrow right={!expanded} />}
       </button>;
     })}
