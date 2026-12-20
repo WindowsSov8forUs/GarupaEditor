@@ -410,11 +410,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const deleteSelection = useCallback(() => deleteSelectionRef.current(), []);
   // The left column's rows on its five columns (see SidebarPanel's EDITOR_LEFT_GRID). Memoized: SidebarPanel is
   // memoized and must not re-render for an identical row.
+  const isPasteToolSelected = isToolArmed && tool === "paste";
   const historyTools = useMemo(() => <EditorHistoryTools canUndo={vm.canUndoLastOperation} canRedo={vm.canRedoLastOperation}
     onUndo={sidebarUndo} onRedo={sidebarRedo} canDelete={stage.active ? !!stage.selection.length : vm.canDeleteSelection} onDelete={deleteSelection}
-    onCopy={sidebarCopy} onPaste={sidebarPaste} undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
+    onCopy={sidebarCopy} onPaste={sidebarPaste} pasteSelected={stage.active ? stage.pasting : isPasteToolSelected}
+    undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
     copyIcon={copyIcon} pasteIcon={pasteIcon} />,
-  [stage.active, stage.selection.length, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
+  [stage.active, stage.pasting, stage.selection.length, isPasteToolSelected, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
     vm.canDeleteSelection, deleteSelection, vm.clearActionIcon, copyIcon, pasteIcon]);
   // The note property editor (编辑), on the selected notes.
   const [notePropertiesOpen, setNotePropertiesOpen] = useState(false);
@@ -715,7 +717,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const isPlacementNoteTool = isToolArmed && tool !== "bpm" && tool !== "sv" && tool !== "laneChange" && tool !== "copy" && tool !== "paste"
     && tool !== "curve"
     && !((tool === "middle" || tool === "hidden") && !vm.isExGarupaEnabled);
-  const isPasteToolSelected = isToolArmed && tool === "paste";
   // The Long tool previews its head (the slide sprite); the Middle tool its node (the slide middle-node sprite).
   const isMiddlePreview = tool === "middle";
   const canvasPreviewType = isPlacementNoteTool ? toolPreviewNoteType(tool) : null;
