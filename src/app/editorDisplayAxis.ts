@@ -12,7 +12,7 @@ type DisplayAxisOptions = {
   pixelsPerSecond: number;
   previewTimeSec: number;
   mainGroup: TimingGroupDef | null | undefined;
-  padding?: { top: number; bottom: number };
+  topPadding?: number;
 };
 
 export type EditorDisplayAxis = {
@@ -49,8 +49,8 @@ export function createEditorDisplayAxis(options: DisplayAxisOptions): EditorDisp
   const baseHeight = Math.max(1, totalDurationSec * pixelsPerSecond);
   const previewTimeSec = clamp(finiteOrZero(options.previewTimeSec), 0, totalDurationSec);
   const group = options.enabled ? options.mainGroup : null;
-  const origin = baseHeight + (options.padding?.top ?? 0);
-  const contentHeight = Math.max(1, Math.ceil(origin + (options.padding?.bottom ?? 0)));
+  const origin = baseHeight + (options.topPadding ?? 0);
+  const contentHeight = Math.max(1, Math.ceil(origin));
 
   const distanceAtTime = (timeSec: number, targetGroup: TimingGroupDef | null | undefined = group): number => {
     if (!options.enabled) {

@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CharacterTrack, StageAction } from "../../simulator/engine/data/stageCommand";
-import { transferStageCommands, type StageScore } from "../stageCommandEdits";
+import type { StageAction } from "../../simulator/engine/data/stageCommand";
+import { removeRightClickedStageCommands, stageColumns, stageDimmedColumns, transferStageCommands, type StageGroup, type StageScore } from "../stageCommandEdits";
 
+export type StageColor = Extract<StageAction["action"], `color_${string}`>;
 export type StageEditor = ReturnType<typeof useStageEditor>;
 
-export function useStageEditor(projectId: string, score: StageScore | undefined, edit: (next: StageScore) => void) {
-  const [active, setActive] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+export function useStageEditor(
+  projectId: string,
+  score: StageScore | undefined,
+  edit: (next: StageScore | undefined) => void,
+  pasting: boolean,
+  setPasting: (next: boolean) => void,
+) {
+  const [viewActive, setActive] = useState(false);
+  const enabled = score !== undefined;
+  const active = enabled && viewActive;
+  const [expandedGroup, setExpandedGroup] = useState<StageGroup | null>(null);
+  const [color, setColor] = useState<StageColor>("color_default");
   const [tool, setTool] = useState<StageAction["action"] | null>(null);
   const [selected, select] = useState<ReadonlySet<string>>(new Set());
-  const [marquee, setMarquee] = useState(false);
-  const [multi, setMulti] = useState(false);
-  const [targets, setTargets] = useState<CharacterTrack[]>([]);
   const [clipboard, setClipboard] = useState<StageScore>([]);
-  const [pasting, setPasting] = useState(false);
+  const [dragging, setDragging] = useState<StageScore | null>(null);
+  const columns = useMemo(() => stageColumns(expandedGroup), [expandedGroup]);
+  const dimmed = useMemo(() => stageDimmedColumns(columns, tool, dragging), [columns, tool, dragging]);
   const pointer = useRef<number | null>(null);
   const selection = useMemo(() => score?.filter(note => selected.has(note.id)) ?? [], [score, selected]);
   const remove = () => {
@@ -32,7 +41,6 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
     if (beat === null) {
       setPasting(!pasting);
       setTool(null);
-      setMarquee(false);
     } else {
       edit(transferStageCommands(score, clipboard, beat - clipboard[0]!.beat, true));
       setPasting(false);
@@ -44,36 +52,52 @@ export function useStageEditor(projectId: string, score: StageScore | undefined,
   }, [selected.size, selection]);
   useEffect(() => { select(new Set()); }, [projectId, active]);
   useEffect(() => {
-    if (score === undefined) setTool(null);
-    setPasting(false);
-  }, [score, active]);
+    if (score === undefined) {
+      setActive(false);
+      setTool(null);
+      if (viewActive) setPasting(false);
+    } else if (active) {
+      setPasting(false);
+    }
+  }, [score, active, viewActive, setPasting]);
   useEffect(() => {
     setActive(false);
-    setExpanded(false);
-    setTargets([]);
+    setExpandedGroup(null);
+    setDragging(null);
     setClipboard([]);
+    setColor("color_default");
     setTool(null);
-    setMulti(false);
-    setMarquee(false);
   }, [projectId]);
 
-  return { active, setActive, score, edit, expanded, tool, selected, selection, remove, choose,
-    showBoard: score !== undefined || tool !== null,
-    multi, setMulti, marquee, targets, setTargets, clipboard, pointer, pasting, paste,
-    copy() { if (selection.length) setClipboard(selection); },
-    toggleMarquee() { setMarquee(!marquee); setTool(null); setPasting(false); },
-    toggleExpanded() {
-      if (expanded && score) {
-        // A partially selected beat becomes one whole five-member block when folded.
-        const beats = new Set(selection.filter(note => note.track.startsWith("chara")).map(note => note.beat));
-        select(new Set(score.filter(note => selected.has(note.id) ||
-          (note.track.startsWith("chara") && beats.has(note.beat))).map(note => note.id)));
+  return { enabled, active, setActive, score, edit, expandedGroup, tool, selected, selection, remove, choose,
+    clipboard, pointer, pasting, paste, columns, dimmed, dragging, setDragging,
+    rightClick(items?: StageScore) {
+      select(new Set());
+      if (items && score) edit(removeRightClickedStageCommands(score, items, selected));
+      else {
+        setTool(null);
+        setPasting(false);
       }
-      setExpanded(!expanded);
+    },
+    copy() { if (selection.length) setClipboard(selection); },
+    toggleExpanded(group: StageGroup) {
+      if (expandedGroup && score) {
+        // Switching groups also folds the previous group. Include its whole block on each selected beat.
+        const belongs = (note: StageAction) => note.track.startsWith(expandedGroup);
+        const beats = new Set(selection.filter(belongs).map(note => note.beat));
+        if (beats.size) select(new Set(score.filter(note => selected.has(note.id) ||
+          (belongs(note) && beats.has(note.beat))).map(note => note.id)));
+      }
+      setExpandedGroup(expandedGroup === group ? null : group);
+    },
+    color,
+    applyColor(next: StageColor) {
+      setColor(next);
+      setTool(next);
+      setPasting(false);
     },
     arm(action: StageAction["action"]) {
       setTool(tool === action ? null : action);
-      setMarquee(false);
       setPasting(false);
     },
   };

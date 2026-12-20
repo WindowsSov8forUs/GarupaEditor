@@ -10,6 +10,7 @@ import { OriginalLoadingIndicators } from "./components/OriginalLoadingIndicator
 import "./App.css";
 import { ApplicationResourceProvider } from "./resources/applicationResourceContext";
 import { bootstrapApplicationResources } from "./resources/applicationResources";
+import { loadBuiltinDocumentFonts } from "./resources/builtinDocumentFonts";
 import { SimulatorLoadingBoundary } from "./app/simulator/SimulatorLoadingBoundary";
 import { isMobileRuntime } from "./app/mobileRuntime";
 import { userFacingReason } from "./services/userFacingError";
@@ -75,6 +76,7 @@ const renderApplication = (content: ReactNode) => root.render(<UiViewportRoot>{c
 const simulatorWindow = window.location.hash.startsWith("#simulator") && !isMobileRuntime();
 
 void connectNativeDownloads().then(() => bootstrapApplicationResources()).then(async (resources) => {
+  if (resources.status === "accepted") await loadBuiltinDocumentFonts();
   finishBootstrap(resources.status === "rejected" ? resources.failure : undefined);
   renderApplication(
     <AppErrorBoundary>

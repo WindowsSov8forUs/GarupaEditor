@@ -98,17 +98,17 @@ function EditorSpeedStepper({ scale, label, canSlower, canFaster, step }: {
  * the UI scale itself), so the cells use scale 1 and keep the original button size.
  */
 export function EditorHistoryTools({ canUndo, canRedo, onUndo, onRedo, canDelete, onDelete, onCopy, onPaste, undoIcon,
-  deleteIcon, copyIcon, pasteIcon }: {
+  deleteIcon, copyIcon, pasteIcon, pasteSelected }: {
   canUndo: boolean; canRedo: boolean; onUndo(): void; onRedo(): void;
   canDelete: boolean; onDelete(): void; onCopy(): void; onPaste(): void;
-  undoIcon: string; deleteIcon: string; copyIcon: string; pasteIcon: string;
+  undoIcon: string; deleteIcon: string; copyIcon: string; pasteIcon: string; pasteSelected: boolean;
 }) {
   return <div className="editor-history-tools" style={{ gap: EDITOR_LEFT_GRID.gap }}>
     <EditorSquareTool label="撤销" glyph={undoIcon} disabled={!canUndo} onClick={onUndo} />
     <EditorSquareTool label="重做" glyph={undoIcon} flip disabled={!canRedo} onClick={onRedo} />
     <EditorSquareTool label="删除" glyph={deleteIcon} disabled={!canDelete} onClick={onDelete} />
     <EditorSquareTool label="复制" glyph={copyIcon} onClick={onCopy} />
-    <EditorSquareTool label="粘贴" glyph={pasteIcon} onClick={onPaste} />
+    <EditorSquareTool label="粘贴" glyph={pasteIcon} selected={pasteSelected} onClick={onPaste} />
   </div>;
 }
 

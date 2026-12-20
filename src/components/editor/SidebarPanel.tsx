@@ -1,5 +1,6 @@
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { StagePalette, paletteHeight } from "./StagePalette";
+import { PaletteGroup, paletteGroupGap, paletteHeadingBounds, paletteWidth as gridWidth } from "./PaletteGroup";
+import { StagePalette } from "./StagePalette";
 import { spriteMarkColors, spriteOpaqueBox, useSpriteOpaqueBoxVersion } from "../../app/spriteOpaqueBox";
 import { EditorSlideFitDialog } from "./EditorSlideFitDialog";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
@@ -16,13 +17,14 @@ import { OriginalPrefabModel, originalAtlasFor, type OriginalPrefab } from "../o
 import { OriginalSprite } from "../OriginalUi";
 import { OriginalSquareRadioButton, ORIGINAL_SQUARE_RADIO_BOUNDS } from "../OriginalSquareRadioButton";
 import { ORIGINAL_SQUARE_BUTTON_BOUNDS } from "../OriginalSquareButton";
+import { MusicFilterHeading, originalMusicFilterHeadingGap } from "../OriginalMusicFilterDialog";
 import { OriginalPageViewport } from "../OriginalPageViewport";
 import { EditorBpmDialog } from "./EditorBpmDialog";
 import { EditorSvDialog } from "./EditorSvDialog";
 
 type SpriteLayers = { base?: string; overlay?: string; overlayMode: "none" | "flick" | "directional" };
 type SidebarPanelProps = {
-  stage: StageEditor; onViewChange(active: boolean): void;
+  stage: StageEditor;
   isSkinReady: boolean; isToolArmed: boolean; tool: EditorTool;
   applyToolFromPalette(type: NoteType): void;
   bpm: number; onApplyBpm(value: number): void; onArmBpmTool(): void;
@@ -79,8 +81,8 @@ const objectPanel = objectSource.components.get(947)!.data;
 const scrollTransform = objectSource.transform(288);
 const scrollLeft = scrollTransform.x - objectPanel.mClipRange.z / 2;
 const scrollTop = -scrollTransform.y - objectPanel.mClipRange.w / 2;
-const gridGap = 8;
-const gridWidth = ORIGINAL_SQUARE_RADIO_BOUNDS.width * 2 + gridGap;
+const sectionTop = -objectSource.transform(305).y;
+const firstHeadingTop = sectionTop + originalMusicFilterHeadingGap;
 const sidebarWidth = frameBounds.width - objectPanel.mClipRange.z + gridWidth;
 const widthReduction = frameBounds.width - sidebarWidth;
 const cardImageSwitchModel = new OriginalPrefabModel(cardImageSwitch as unknown as OriginalPrefab);
@@ -124,8 +126,8 @@ export const editorLeftGridSpan = (columns: number) => columns * leftGridColumn 
 
 /** A gray action button of the left column (same template as 「预览」), `width` design px wide; `on` draws it pink
  * (the 「游玩」 template), for a switch that is on. */
-export function SidebarActionButton({ label, ariaLabel, width, onClick, on = false, labelInset }: {
-  label: string; ariaLabel: string; width: number; onClick(): void; on?: boolean;
+export function SidebarActionButton({ label, ariaLabel, width, onClick, on = false, labelInset, disabled }: {
+  label: string; ariaLabel: string; width: number; onClick(): void; on?: boolean; disabled?: boolean;
   /** How far the text keeps in from each side, in design px (the template's 24 by default). */
   labelInset?: number;
 }) {
@@ -133,7 +135,7 @@ export function SidebarActionButton({ label, ariaLabel, width, onClick, on = fal
   const bounds = model.rect(model.components.get(328)!);
   return <div style={{ position: "relative", flex: "0 0 auto", width: bounds.width, height: bounds.height }}>
     <div className="original-prefab-origin" style={{ left: -bounds.x, top: -bounds.y }}>
-      <OriginalPrefabView model={model} root={73} bindings={{ buttons: { 331: { action: onClick, label: ariaLabel, selected: on } } }} />
+      <OriginalPrefabView model={model} root={73} bindings={{ buttons: { 331: { action: onClick, label: ariaLabel, selected: on, disabled } } }} />
     </div>
   </div>;
 }
@@ -175,12 +177,9 @@ const SLIDE_TOOL_ICON_BOX = { width: 88, height: 37 };
 /** The LANE CHANGE tool's label, on two lines: one does not fit the square button. */
 const LANE_CHANGE_LABEL = "LANE\nCHANGE";
 
-export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
+export const SidebarPanel = memo(function SidebarPanel({ stage, isSkinReady, isToolArmed, tool, applyToolFromPalette, bpm, onApplyBpm, onArmBpmTool, onArmLongTool, onArmMiddleTool, onDisarmTool, onPlay, onPreview,
   getSpriteLayers, getSpriteAspectRatio, renderSpriteStack, historyTools, mirrorTools, directionalEnabled, longBodyTexture, curveSlideLineTexture, curve, sv, onArmLaneChangeTool }: SidebarPanelProps) {
   const visibleTools = directionalEnabled ? tools : basicTools;
-  // Note tools, Long, Hidden (SP notes and above), Middle, Curve, BPM, (in ExGarupa) SV and (in HABAHIRO) LANE CHANGE.
-  const noteRows = Math.ceil((visibleTools.length + 4 + (directionalEnabled ? 1 : 0) + (sv ? 1 : 0)
-    + (onArmLaneChangeTool ? 1 : 0)) / 2);
   const middleLayers = getSpriteLayers("single", { baseImageType: "slide_among", includeDirectionalOverlay: false, includeFlickOverlay: false });
   // The Hidden and Middle icons draw the current skin's slide among body (measured; null until then).
   useSpriteOpaqueBoxVersion();
@@ -192,57 +191,58 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, is
   const [curveOpen, setCurveOpen] = useState(false);
   const host = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(frameBounds.height);
+  const palette = useRef<HTMLDivElement>(null);
+  const [paletteHeight, setPaletteHeight] = useState(0);
   const noteScroll = useRef({ value: 0 });
   const stageScroll = useRef({ value: 0 });
   const scrollState = stage.active ? stageScroll : noteScroll;
+  // The keyed viewport remounts on a chart switch. Measure the actual rows, including optional tools.
   useLayoutEffect(() => {
-    const element = host.current!;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    const element = host.current!, grid = palette.current!;
+    const measure = () => {
+      setHeight(element.clientHeight);
+      setPaletteHeight(grid.offsetHeight);
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
-    setHeight(element.clientHeight);
+    observer.observe(grid);
+    measure();
     return () => observer.disconnect();
-  }, []);
+  }, [stage.active]);
   const objectModel = useMemo(() => {
     const heightChange = height - frameBounds.height;
     const clipHeight = Math.max(1, objectPanel.mClipRange.w + heightChange);
-    const headerInset = objectSource.rect(objectSource.components.get(948)!).x - frameBounds.x;
-    const captionInset = objectSource.components.get(948)!.data.mWidth - objectSource.components.get(768)!.data.mWidth;
     return new OriginalPrefabModel(objectSource.prefab, {
       nodes: { 309: { x: 0 }, 58: { x: -widthReduction / 2 },
-        305: { x: objectSource.nodes.get(305)!.position.x + widthReduction / 2 },
         288: { y: objectSource.nodes.get(288)!.position.y - (clipHeight - objectPanel.mClipRange.w) / 2 },
         294: { x: objectSource.nodes.get(294)!.position.x - widthReduction / 2 } },
       components: {
-        948: { mWidth: sidebarWidth - headerInset * 2 },
-        768: { mText: stage.active ? "指令" : "物件", mWidth: sidebarWidth - headerInset * 2 - captionInset },
         947: { mClipRange: { ...objectPanel.mClipRange, z: gridWidth, w: clipHeight } },
         758: { mHeight: Math.max(1, objectSource.components.get(758)!.data.mHeight + heightChange) },
       },
     });
-  }, [height, stage.active]);
+  }, [height]);
   return <div className="editor-left-column ui-design-scale" style={{ width: sidebarWidth }}>
-    <div className="editor-left-actions" style={{ gap: gridGap }}>
-      {["谱面", "指令"].map((label, index) => <SidebarActionButton key={label} width={(sidebarWidth - gridGap) / 2}
-        label={label} ariaLabel={label} labelInset={4} on={stage.active === !!index} onClick={() => onViewChange(!!index)} />)}
-    </div>
     <aside ref={host} className="sidebar editor-note-sidebar" aria-label={stage.active ? "指令工具" : "物件"}
     style={{ "--note-button-width": `${ORIGINAL_SQUARE_RADIO_BOUNDS.width}px`,
-      "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px`, "--note-button-gap": `${gridGap}px` } as CSSProperties}>
+      "--note-button-height": `${ORIGINAL_SQUARE_RADIO_BOUNDS.height}px` } as CSSProperties}>
     <OriginalSprite sprite={frame.data.mSpriteName} atlas={originalAtlasFor(frame)}
       scale={frameTransform.scaleX} scaleY={frameTransform.scaleY} spriteType={frame.data.mType}
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
     <div className="original-prefab-origin" style={{ left: -frameBounds.x, top: -frameBounds.y }}>
-      <OriginalPrefabView model={objectModel} root={305} />
+      <div style={{ position: "absolute", left: scrollLeft, top: sectionTop }}>
+        <MusicFilterHeading kind="section" text={stage.active ? "指令" : "物件"} top={0} {...paletteHeadingBounds} />
+      </div>
       <OriginalPageViewport key={String(stage.active)} model={objectModel} bindings={{}} scrollState={scrollState.current} layout={{
         scroll: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView",
         content: "UserCharacterRankPage/Main/ScrollWindow/scrollViewRoot/ScrollView/Grid",
         bar: "UserCharacterRankPage/Main/ScrollWindow/ScrollBar",
-        contentHeight: (stage.active ? paletteHeight : noteRows * ORIGINAL_SQUARE_RADIO_BOUNDS.height + (noteRows - 1) * gridGap) + 2 * objectPanel.mClipSoftness.y,
+        contentHeight: firstHeadingTop - scrollTop + paletteHeight + objectPanel.mClipSoftness.y,
       }}>
-    {stage.active ? <div style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
-      <StagePalette editor={stage} />
-    </div> : <div className="editor-note-grid" role="radiogroup" aria-label="音符选择"
-      style={{ position: "absolute", left: scrollLeft, top: scrollTop + objectPanel.mClipSoftness.y }}>
+    <div ref={palette} style={{ position: "absolute", width: gridWidth, left: scrollLeft, top: firstHeadingTop,
+      display: "grid", gap: paletteGroupGap }}>
+      {stage.active ? <StagePalette editor={stage} /> : <>
+      <PaletteGroup title="音符">
       {/* Notes, then the long-note tools together: Long, Slide, Hidden, Middle, Curve. */}
       {visibleTools.filter(type => type !== "slide").map(type => {
         const label = NOTE_SPECS[type].label;
@@ -326,6 +326,8 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, is
               onSave={settings => { curve.onSave(settings); setCurveOpen(false); }}
               onCancel={() => { curve.onCancel(); setCurveOpen(false); }} />
           </div>
+      </PaletteGroup>
+      <PaletteGroup title="事件">
       <div className="editor-note-button-slot">
         <div className="original-prefab-origin" style={{ left: -ORIGINAL_SQUARE_RADIO_BOUNDS.x, top: -ORIGINAL_SQUARE_RADIO_BOUNDS.y }}>
           {/* First press arms the BPM placement tool; pressing it again while armed opens the BPM setting. */}
@@ -357,7 +359,9 @@ export const SidebarPanel = memo(function SidebarPanel({ stage, onViewChange, is
             onClick={onArmLaneChangeTool} />
         </div>
       </div>}
-    </div>}
+      </PaletteGroup>
+      </>}
+    </div>
       </OriginalPageViewport>
     </div>
     </aside>

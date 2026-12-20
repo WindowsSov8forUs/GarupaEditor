@@ -14,9 +14,9 @@ const { exportProjectArchive, readProjectArchive } = await load("project/project
 const { projectDraft, readChartProject } = await load("project/chartProject");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
+const { stageBlockLabel } = await load("components/editor/stageLabels");
 const { parseStageCommandBms } = await load("chart/bms");
-const { paintStageCommands, transferStageCommands } = await load("app/stageCommandEdits");
-const { encodeStageFile, decodeStageFile } = await load("project/stageCommandFile");
+const { paintStageCommands, removeRightClickedStageCommands, stageColumns, stageDimmedColumns, stageToolActions, transferStageCommands } = await load("app/stageCommandEdits");
 const host = await load("simulator/host/createSimulatorEngine");
 const { constructChartFromGarupaChartJson } = await load("simulator/assembly/garupaChartConstruction");
 const { createOriginalLiveSettings } = await load("simulator/engine/data/originalLiveSettings");
@@ -103,6 +103,65 @@ test("editing one member and changing a light color preserve other slots and ord
   assert.deepEqual(result, [wave, { ...other, action: "zun" }, sway, { ...painted[3], action: "color_blue" }]);
 });
 
+test("mixed character labels follow stage order and skip empty positions", () => {
+  const items = [
+    { id: "a", beat: 0, track: "chara4", action: "wave" },
+    { id: "b", beat: 0, track: "chara1", action: "zun" },
+  ];
+  assert.equal(stageBlockLabel({ items, beat: 0, mixed: true }, false), "角色 1 摆动、角色 4 挥手，第 0 拍");
+});
+
+test("stage tools only place into compatible columns, including the two light-stick slots", () => {
+  const characters = ["chara1", "chara2", "chara3", "chara4", "chara5"];
+  const slots = ["all", ...characters, "psyllium", "move", "color", "music"];
+  const available = action => slots.filter(slot => stageToolActions(slot, action).length);
+  for (const action of ["zun", "wave"]) {
+    assert.deepEqual(available(action), ["all", ...characters]);
+    assert.deepEqual(stageToolActions("all", action), characters.map(track => ({ track, action })));
+    assert.deepEqual(stageToolActions("chara3", action), [{ track: "chara3", action }]);
+  }
+  for (const [action, slot] of [["color_white", "color"], ["move_sway", "move"]]) {
+    assert.deepEqual(available(action), ["psyllium", slot]);
+    assert.deepEqual(stageToolActions("psyllium", action), [{ track: "psyllium", action }]);
+  }
+  assert.deepEqual(available("sabi"), ["music"]);
+  assert.deepEqual(available("default"), ["music"]);
+});
+
+test("dragging highlights just the source slots or their folded columns", () => {
+  const red = { ...sway, id: "red", action: "color_red" };
+  const lights = stageColumns("psyllium");
+  assert.deepEqual(stageDimmedColumns(lights, null, [red]), [true, true, false, true]);
+  assert.deepEqual(stageDimmedColumns(lights, null, [sway]), [true, false, true, true]);
+  assert.deepEqual(stageDimmedColumns(lights, null, [wave, sway, red]), [false, false, false, true]);
+  assert.deepEqual(stageDimmedColumns(stageColumns(null), null, [sway, red]), [true, false, true]);
+  assert.deepEqual(stageDimmedColumns(stageColumns("chara"), null, [wave, red]), [false, true, true, true, true, false, true]);
+});
+
+test("folded light sticks fill either missing slot and repaint only the matching command", () => {
+  const red = { ...sway, id: "red", action: "color_red" };
+  const paint = (score, action) => paintStageCommands(score,
+    stageToolActions("psyllium", action).map(target => ({ ...target, beat: sway.beat })));
+  for (const [first, second] of [[sway, red], [red, sway]]) {
+    const both = paint([first], second.action);
+    assert.deepEqual(both, [first, { ...second, id: both[1].id }]);
+    assert.notEqual(both[1].id, first.id);
+    for (const action of ["move_jump", "color_blue"]) {
+      const slot = action.split("_")[0] + "_";
+      assert.deepEqual(paint(both, action), both.map(note => note.action.startsWith(slot) ? { ...note, action } : note));
+    }
+  }
+});
+
+test("right-click removes a selected range or just the clicked folded block, preserving other tracks", () => {
+  const other = { ...wave, id: "c", track: "chara2", action: "zun" };
+  const later = { ...wave, id: "d", beat: 10 };
+  const score = [wave, other, sway, later];
+  assert.deepEqual(removeRightClickedStageCommands(score, [wave, other], new Set(["a", "c", "d"])), [sway]);
+  assert.deepEqual(removeRightClickedStageCommands(score, [wave, other], new Set(["b", "d"])), [sway, later]);
+  assert.deepEqual(removeRightClickedStageCommands(score, [other], new Set()), [wave, sway, later]);
+});
+
 test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () => {
   const run = [wave, { ...wave, id: "next", beat: 10, action: "zun" }];
   const shifted = transferStageCommands([...run, { ...sway, beat: 12 }], run, 2, false);
@@ -112,23 +171,10 @@ test("overlapping moves shift a whole phrase and pasting assigns fresh ids", () 
   assert.equal(new Set(copied.map(c => c.id)).size, 4);
 });
 
-test("standalone files replace identities, preserve simultaneous slots and reject duplicates", () => {
-  const color = { ...sway, id: "color", action: "color_red" };
-  const score = [sway, color, wave];
-  const loaded = decodeStageFile(encodeStageFile(score));
-  assert.deepEqual(loaded.map(({ id, ...event }) => event), score.map(({ id, ...event }) => event));
-  assert.equal(new Set([...loaded, ...score].map(e => e.id)).size, 6);
-  for (const event of [color, sway, wave]) {
-    assert.throws(() => decodeStageFile(encodeStageFile([...score, { ...event, id: "d" }])), /第 4 条.*冲突/);
-  }
-  assert.deepEqual(decodeStageFile(encodeStageFile([])), []);
-  assert.throws(() => decodeStageFile("[]"), /stage.json/);
-});
-
 test("invalid stage commands cannot be saved into a project", async () => {
   for (const change of [{ id: "" }, { id: "b" }, { beat: -1 }, { beat: 9 }, { track: "chara6" },
     { action: "jumpM" }, { action: "move_idle" }, { track: "music" }, { track: "psyllium" }]) {
-    await assert.rejects(capture([{ ...wave, ...change }, sway]), /舞台命令/);
+    await assert.rejects(capture([{ ...wave, ...change }, sway]), /指令谱数据/);
   }
 });
 

@@ -5,14 +5,19 @@ const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 const snapshot = () => revision;
 
+/** Notify mounted original labels after preloaded FontFace instances are added directly. */
+export function notifyOriginalFontRevision(): void {
+  revision += 1;
+  listeners.forEach(notify => notify());
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {
     let active = true;
     const changed = () => {
       if (!active) return;
-      revision += 1;
-      listeners.forEach(notify => notify());
+      notifyOriginalFontRevision();
     };
     document.fonts.addEventListener("loadingdone", changed);
     document.fonts.addEventListener("loadingerror", changed);

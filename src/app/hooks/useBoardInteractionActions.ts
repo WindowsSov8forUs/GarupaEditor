@@ -21,6 +21,7 @@ const LONG_TOOL_LENGTH_BEATS = 0.5;
 
 export function useBoardInteractionActions(params: any) {
   const {
+    stageActive,
     setTool,
     setIsToolArmed,
     clearSelection,
@@ -479,12 +480,13 @@ export function useBoardInteractionActions(params: any) {
     if (slideBuildRef.current && !(isToolArmed && tool === "slide")) cancelSlideBuild();
   }, [cancelSlideBuild, isToolArmed, slideBuildRef, tool]);
 
-  // Esc drops the start; without one it puts the tool down.
+  // The hidden note board only handles Esc for the shared paste tool; keep slide/selection isolated.
   useEffect(() => {
+    if (stageActive && !(isToolArmed && tool === "paste")) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".modal-transition-mask")) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (slideBuildRef.current) cancelSlideBuild();
       else if (isToolArmed) setIsToolArmed(false);
       // Without a tool it drops the selection (the way out of a multi-select).
@@ -494,7 +496,7 @@ export function useBoardInteractionActions(params: any) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cancelSlideBuild, clearSelection, isToolArmed, selectedNoteIds, selectedSegmentKeys, setIsToolArmed, slideBuildRef]);
+  }, [stageActive, tool, cancelSlideBuild, clearSelection, isToolArmed, selectedNoteIds, selectedSegmentKeys, setIsToolArmed, slideBuildRef]);
 
   const placeBpmEvent = (beat: number) => {
     const quantizedBeat = quantizeBeat(beat, beatDivision);

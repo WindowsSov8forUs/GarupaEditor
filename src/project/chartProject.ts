@@ -1,5 +1,4 @@
-import { validateStageCommands } from "./stageCommandFile";
-import type { StageAction } from "../simulator/engine/data/stageCommand";
+import { isStageAction, type StageAction } from "../simulator/engine/data/stageCommand";
 import { centreLegacyWideNoteLanes, type ChartMetadata, type ChartSettings, type ChartNote, type ChartBpmEvent,
   type ChartTimingGroupMap } from "../chartCore";
 import type { SlideChain } from "../app/editorHelpers";
@@ -113,6 +112,22 @@ const timingGroupId = (value: unknown) => text(value) && /^#[A-Za-z0-9 -]+$/.tes
 const HASH = /^[A-F0-9]{64}$/;
 const PROJECT_MEDIA_ROLE_NAMES: Record<(typeof PROJECT_MEDIA_ROLES)[number], string> =
   { bgm: "音频", cover: "封面", mv: " MV ", illustBackground: "自定义背景" };
+
+function isProjectStageCommand(value: unknown): value is ProjectStageCommand {
+  return record(value) && identifier(value.id) && finite(value.beat) && isStageAction(value);
+}
+
+function validateStageCommands(value: unknown): asserts value is ProjectStageCommand[] {
+  const message = "工程文件中的指令谱数据已损坏。";
+  requireValue(Array.isArray(value), message);
+  const ids = new Set<string>();
+  let previous = 0;
+  for (const command of value) {
+    requireValue(isProjectStageCommand(command) && !ids.has(command.id) && command.beat >= previous, message);
+    ids.add(command.id);
+    previous = command.beat;
+  }
+}
 
 /** Validate structure without sorting, snapping, dropping or replacing persisted values. */
 export function validateProject(value: unknown): asserts value is ChartProject {

@@ -2,12 +2,9 @@ import { hiddenMarkPaint } from "../../app/spriteOpaqueBox";
 import { editorHiddenMarkGeometry } from "../../app/editorNoteMetrics";
 import type { SlideFitSettings } from "../../app/slideFitShapes";
 import profile from "../../data/originalSongDetailProfile.json";
-import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
 import { flushSync } from "react-dom";
-import { StageBatchDialog } from "./StageBatchDialog";
 import { StageBoard, StageHeader } from "./StageBoard";
 import type { StageEditor } from "../../app/hooks/useStageEditor";
-import { OriginalFormButton } from "../OriginalFormParts";
 import { EditorMinimap } from "./EditorMinimap";
 import { EDITOR_EDGE_SOFTNESS } from "../../app/editorEdgeMask";
 import { hitTestEventBubble, type EventBubbleHit, type TimelineEventTarget } from "../../app/hooks/useCanvasPlayfieldBackend";
@@ -121,14 +118,6 @@ function isHalfBeatAligned(value: number): boolean {
   const snapped = Math.round(value * 2) / 2;
   return Math.abs(snapped - value) <= 1e-6;
 }
-
-/** Design-pixel Y of the song information page's lower box bottom edge (page centre = 0, down = positive): the Beat 0 limit. */
-const JUDGE_LIMIT_DESIGN_Y = (() => {
-  const model = new OriginalPrefabModel(profile.prefabs.profileInformation as unknown as OriginalPrefab);
-  const box = model.rect(model.components.get(859)!);
-  return box.y + box.height;
-})();
-
 
 /** A function identity that never changes while always running the latest closure, so memoized children are not re-rendered by it. */
 function useStableEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
@@ -247,9 +236,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const stage: StageEditor = vm.stageEditor;
   const sidebarCopy = useStableEvent(() => { if (stage.active) stage.copy(); else vm.copyCurrentSelectionByShortcut(); });
   const sidebarPaste = useStableEvent(() => { if (stage.active) stage.paste(null); else vm.applyPasteToolFromPalette(); });
-  // Beat 0 limit in window pixels: the page is centred in the window, so the edge sits JUDGE_LIMIT_DESIGN_Y * scale below the centre.
-  const judgeBottomY = uiViewport.height / 2 + JUDGE_LIMIT_DESIGN_Y * uiViewport.scale;
-  const judgeInsetBottom = uiViewport.height - judgeBottomY;
+  const { judgeInsetBottom } = vm;
+  const judgeBottomY = uiViewport.height - judgeInsetBottom;
   // The editor region spans the whole window height: bleed it past the page body (header above, bottom bar below).
   const editorRegionRef = useRef<HTMLElement | null>(null);
   const selectionOverlayRef = useRef<EditorSelectionOverlayHandle>(null);
@@ -422,17 +410,19 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const deleteSelection = useCallback(() => deleteSelectionRef.current(), []);
   // The left column's rows on its five columns (see SidebarPanel's EDITOR_LEFT_GRID). Memoized: SidebarPanel is
   // memoized and must not re-render for an identical row.
+  const isPasteToolSelected = isToolArmed && tool === "paste";
   const historyTools = useMemo(() => <EditorHistoryTools canUndo={vm.canUndoLastOperation} canRedo={vm.canRedoLastOperation}
     onUndo={sidebarUndo} onRedo={sidebarRedo} canDelete={stage.active ? !!stage.selection.length : vm.canDeleteSelection} onDelete={deleteSelection}
-    onCopy={sidebarCopy} onPaste={sidebarPaste} undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
+    onCopy={sidebarCopy} onPaste={sidebarPaste} pasteSelected={isPasteToolSelected}
+    undoIcon={vm.undoActionIcon} deleteIcon={vm.clearActionIcon}
     copyIcon={copyIcon} pasteIcon={pasteIcon} />,
-  [stage.active, stage.selection.length, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
+  [stage.active, stage.selection.length, isPasteToolSelected, vm.canUndoLastOperation, vm.canRedoLastOperation, vm.undoActionIcon, sidebarUndo, sidebarRedo, sidebarCopy, sidebarPaste,
     vm.canDeleteSelection, deleteSelection, vm.clearActionIcon, copyIcon, pasteIcon]);
   // The note property editor (编辑), on the selected notes.
   const [notePropertiesOpen, setNotePropertiesOpen] = useState(false);
-  const hasNoteSelection = vm.selectedNoteProperties !== null;
+  const hasNoteSelection = !stage.active && vm.selectedNoteProperties !== null;
   useEffect(() => { if (!hasNoteSelection) setNotePropertiesOpen(false); }, [hasNoteSelection]);
-  const mirrorTools = useMemo(() => <EditorMirrorTools enabled={vm.canMirror} onMirror={vm.mirrorSelectionAlong}
+  const mirrorTools = useMemo(() => <EditorMirrorTools enabled={!stage.active && vm.canMirror} onMirror={vm.mirrorSelectionAlong}
     mirrorIcon={vm.mirrorActionIcon}
     trailing={<>
       <EditorSquareTool label="编辑" glyph={editIcon} disabled={!hasNoteSelection} onClick={() => setNotePropertiesOpen(true)} />
@@ -440,22 +430,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       <SidebarActionButton label={vm.isMultiSelectMode ? "多选 开" : "多选 关"} ariaLabel={vm.isMultiSelectMode ? "多选 开" : "多选 关"}
         width={editorLeftGridSpan(2)} on={vm.isMultiSelectMode} onClick={() => vm.setIsMultiSelectMode(!vm.isMultiSelectMode)} />
     </>} />,
-  [vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
+  [stage.active, vm.canMirror, vm.mirrorSelectionAlong, vm.mirrorActionIcon, editIcon, hasNoteSelection, vm.isMultiSelectMode,
     vm.setIsMultiSelectMode]);
-  const [batchStart, setBatchStart] = useState<number | null>(null);
-  const openBatch = () => {
-    const currentBeat = vm.stageAxis.yToBeat(vm.minimapAxis.timeToY(vm.getPlaybackClockSec()));
-    setBatchStart(currentBeat);
-  };
-  const stageTools = stage.active && <div className="editor-left-actions" style={{ justifyContent: "space-between" }}>
-    <SidebarActionButton label="批量生成" ariaLabel="批量生成" width={editorLeftGridSpan(2)}
-      labelInset={4} onClick={openBatch} />
-    <SidebarActionButton label="框选" ariaLabel="框选" width={editorLeftGridSpan(1)}
-      labelInset={0} on={stage.marquee} onClick={stage.toggleMarquee} />
-    <SidebarActionButton label={stage.multi ? "多选 开" : "多选 关"} ariaLabel="多选" width={editorLeftGridSpan(2)}
-      on={stage.multi} onClick={() => stage.setMulti(!stage.multi)} />
-  </div>;
-  const [resetStage, setResetStage] = useState(false);
+  const [confirmDisableStage, setConfirmDisableStage] = useState(false);
   const [isEditorOptionsOpen, setEditorOptionsOpen] = useState(false);
   // Each opening of 编辑信息 / 创建工程 starts a new draft.
   const [songEditSession, setSongEditSession] = useState(0);
@@ -740,7 +717,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const isPlacementNoteTool = isToolArmed && tool !== "bpm" && tool !== "sv" && tool !== "laneChange" && tool !== "copy" && tool !== "paste"
     && tool !== "curve"
     && !((tool === "middle" || tool === "hidden") && !vm.isExGarupaEnabled);
-  const isPasteToolSelected = isToolArmed && tool === "paste";
   // The Long tool previews its head (the slide sprite); the Middle tool its node (the slide middle-node sprite).
   const isMiddlePreview = tool === "middle";
   const canvasPreviewType = isPlacementNoteTool ? toolPreviewNoteType(tool) : null;
@@ -939,7 +915,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     };
   }, [stage.active, boardWidth, isSkinReady, playfieldBoardRef]);
   const scaledBoardWidth = boardWidth;
-  const scaledScrollContentHeight = effectiveScrollContentHeight;
+  const playbackInsetBottom = judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top);
+  // The canvas includes drawing space beyond beat zero. End scrolling when zero reaches the playback line.
+  const scrollHostHeight = vm.displayAxis.timeToY(0) + playbackInsetBottom;
   // The Middle tool's node, as the board draws one: moved so its sprite's opaque part is centred on its time.
   const middlePreviewBox = isMiddlePreview ? vm.hiddenMarkBoxAt(canvasPreviewRhythmWidth) : null;
   const canvasPreviewBaseShift = middlePreviewBox
@@ -975,7 +953,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     [LANE_WIDTH, canvasPreviewSpriteVars],
   );
   const pastePreviewVisuals = useMemo(() => {
-    if (!isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
+    if (stage.active || !isPasteToolSelected || !copiedChartPayload || !cursorPreview || cursorPreview.snappedBeat === null) {
       return EMPTY_PASTE_PREVIEW;
     }
 
@@ -1051,6 +1029,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     isRhythmWidthEditableType,
     laneToColumn,
     normalizeRhythmWidth,
+    stage.active,
   ]);
   const updateCanvasInteractionWindow = useCallback((scrollTop: number, clientHeight: number) => {
     const rawTop = Math.max(0, scrollTop - CANVAS_INTERACTION_OVERSCAN_PX);
@@ -1588,7 +1567,20 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     left: `calc(50% - ${vm.trackZoneWidth / 2}px + ${vm.trackZoneShiftX}px)`,
     width: vm.trackZoneWidth,
   };
-  // The host also contains the command surface. Its capture handlers belong to the chart only.
+  // A touch long-press raises contextmenu too. Neither view deletes on touch.
+  const captureContextMenu: HTMLAttributes<HTMLDivElement>["onContextMenuCapture"] = event => {
+    if (mobileRuntime || firesTouchEvents(event) || (event.nativeEvent as PointerEvent).pointerType === "touch") {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (stage.active) return;
+    const hit = eventBubbleHitAt(event);
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    eventBubbleHandlers.remove(hit);
+  };
   const boardEvents: HTMLAttributes<HTMLDivElement> = stage.active ? {} : {
     onMouseDown: handleBoardMouseDown,
     onMouseMove: (event) => { if (!firesTouchEvents(event)) handleBoardMouseMove(event); },
@@ -1608,21 +1600,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     },
     onClickCapture(event) {
       if (eventBubbleHitAt(event)) event.stopPropagation();
-    },
-    onContextMenuCapture(event) {
-      // A touch long-press raises contextmenu too: on touch nothing is removed this way (select, then the
-      // delete button); the right click stays the mouse's.
-      if (mobileRuntime || firesTouchEvents(event)
-        || (event.nativeEvent as PointerEvent).pointerType === "touch") {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      const hit = eventBubbleHitAt(event);
-      if (!hit) return;
-      event.preventDefault();
-      event.stopPropagation();
-      eventBubbleHandlers.remove(hit);
     },
     onMouseMoveCapture(event) {
       if (firesTouchEvents(event)) return;
@@ -1755,19 +1732,13 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           onClose={() => setSvEditOpen(false)} onAddTimingGroup={vm.addTimingGroup}
           onConfirm={(value, timingGroup) => { if (svEditTarget) vm.updateSvEvent(svEditTarget.id, value, timingGroup); }}
           onDelete={() => { if (svEditTarget) deleteTimelineEvent({ kind: "sv", key: svEditTarget.id }); }} />
-        <SidebarPanel stage={vm.stageEditor} onViewChange={active => {
-          if (active === vm.stageEditor.active) return;
-          if (vm.isSlideBuilding) vm.cancelSlideBuild();
-          vm.clearSelection();
-          vm.setIsToolArmed(false);
-          vm.stageEditor.setActive(active);
-        }} isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
+        <SidebarPanel stage={stage} isSkinReady={isSkinReady} isToolArmed={isToolArmed} tool={tool}
           onPlay={sidebarPlay}
           onPreview={sidebarPreview}
           applyToolFromPalette={applyToolFromPalette} bpm={vm.activeBpmValue} onApplyBpm={vm.updateActiveBpm}
           onArmBpmTool={vm.applyBpmToolFromPalette} onArmLongTool={vm.applyLongToolFromPalette} onArmMiddleTool={vm.applyMiddleToolFromPalette} onDisarmTool={() => vm.setIsToolArmed(false)} getSpriteLayers={getPaletteSpriteLayers}
           getSpriteAspectRatio={getPaletteSpriteAspectRatio} renderSpriteStack={renderPaletteSpriteStack}
-          historyTools={historyTools} mirrorTools={stage.active ? stageTools : mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
+          historyTools={historyTools} mirrorTools={mirrorTools} directionalEnabled={vm.editorMode !== "basic"} longBodyTexture={longBodyTexture} curveSlideLineTexture={curveSlideLineTexture}
           curve={sidebarCurve}
           sv={vm.isExGarupaEnabled ? { value: vm.toolSvValue, timingGroup: vm.toolSvTimingGroup, timingGroups: vm.timingGroupIds,
             onArm: vm.applySvToolFromPalette, onApply: vm.applySvToolSetting, onAddTimingGroup: vm.addTimingGroup } : undefined}
@@ -1776,14 +1747,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           style={{ "--editor-edge-softness": `${EDITOR_EDGE_SOFTNESS * uiViewport.scale}px`,
             marginTop: -editorRegionBleed.top, marginBottom: -editorRegionBleed.bottom } as CSSProperties}>
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
-          {stage.active && (stage.showBoard ? <StageHeader editor={stage} style={{ ...trackZone, top: editorRegionBleed.top }} /> :
-            <div className="stage-empty"><div className="ui-design-scale">
-              当前为自动两拍摆动模式
-              <OriginalFormButton tone="pink" onClick={() => stage.edit([])}>创建空白指令谱</OriginalFormButton>
-              <OriginalFormButton onClick={openBatch}>按两拍生成摆动</OriginalFormButton>
-              <small>{vm.stageAxis.notes.length ? "从首个音符所在小节开始" : "从当前小节开始"}，近似自动摆动</small>
-              <OriginalFormButton onClick={() => vm.stageFileInput.current?.click()}>导入指令谱</OriginalFormButton>
-            </div></div>)}
+          {stage.active && <StageHeader editor={stage}
+            style={{ ...trackZone, height: judgeInsetBottom, "--stage-safe-bottom": `${uiViewport.safeInsets.bottom}px` } as CSSProperties} />}
           {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
             <div className="editor-track-zone-background" style={trackZone} />
@@ -1792,7 +1757,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               {flatTrackLane && <div className="editor-track-lane-tile" style={{ backgroundImage: `url("${flatTrackLane}")`, width: FIELD_WIDTH_LANES * LANE_WIDTH }} />}
             </div>
           </div>}
-          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: judgeInsetBottom + vm.playbackLinePositionPercent / 100 * (judgeBottomY - editorRegionBleed.top),
+          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: playbackInsetBottom,
             ...trackZone }} />}
           {isSkinReady ? (
             <div
@@ -1807,14 +1772,15 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             >
               <div
                 className={`playfield-host ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isSlideBuilding ? "is-slide-building" : ""} ${isToolArmed ? "is-tool-armed" : ""} canvas-render-backend`}
-                style={{ height: scaledScrollContentHeight + judgeInsetBottom }}
+                style={{ height: scrollHostHeight }}
+                onContextMenuCapture={captureContextMenu}
                 {...boardEvents}
               >
                 <div
                   className="playfield-board-scale-layer"
                   style={{
                     width: scaledBoardWidth,
-                    height: scaledScrollContentHeight,
+                    height: effectiveScrollContentHeight,
                     // The host centres this layer with its margin, so twice the shift moves the board by the shift.
                     marginLeft: 2 * vm.trackZoneShiftX,
                   } as CSSProperties}
@@ -2092,8 +2058,8 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
 
                 </div>
                   </div>
-                  {stage.active && <StageBoard key={String(stage.expanded)} editor={stage} axis={vm.stageAxis}
-                    height={scaledScrollContentHeight + judgeInsetBottom} />}
+                  {stage.active && <StageBoard key={stage.expandedGroup ?? "none"} editor={stage} axis={vm.stageAxis}
+                    multi={vm.isMultiSelectMode} height={scrollHostHeight} />}
                 </div>
               </div>
             </div>
@@ -2125,9 +2091,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             height: Math.abs(selectionDrag.currentY - selectionDrag.startY),
           } : null} />}
         <EditorMinimap stage={stage.active ? { score: stage.score ?? [], axis: vm.stageAxis } : undefined} notes={vm.minimapNotes} segments={vm.minimapSegments} duration={vm.minimapDuration}
-          laneCount={vm.settings.laneCount} axis={vm.minimapAxis} viewport={playfieldRef}
+          laneCount={vm.settings.laneCount} axis={vm.displayAxis} viewport={playfieldRef}
           getImage={vm.minimapGetImage} skinAssets={vm.minimapSkinAssets} resourcesVersion={vm.minimapResourceVersion}
-          noteScale={noteVisualScale} width={vm.minimapWidth} top={0} />
+          noteScale={noteVisualScale} top={0} />
         <EditorControlColumn width={ORIGINAL_HEADER_MENU_BOUNDS.width * uiViewport.scale}
           isPlaying={isPlaybackPlaying} onTogglePlayback={vm.togglePlaybackFromCurrentPosition}
           speed={{ label: vm.playbackSpeedLabel, canSlower: vm.canStepPlaybackSpeedDown,
@@ -2137,7 +2103,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           speedGap={headerToWorkspaceGap / 2} playRaise={headerToWorkspaceGap}
           // The SV view switch (ExGarupa, where SV exists) above the beat division, at the column's foot.
           bottom={{ inset: RIGHT_COLUMN_FOOT_INSET, node: <>
-            {!stage.active && vm.isExGarupaEnabled && <SidebarActionButton label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
+            {vm.isExGarupaEnabled && <SidebarActionButton disabled={stage.active} label={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               ariaLabel={vm.isSvPreviewEnabled ? "SV 开" : "SV 关"}
               width={ORIGINAL_HEADER_MENU_BOUNDS.width} labelInset={RIGHT_COLUMN_LABEL_INSET} on={vm.isSvPreviewEnabled}
               onClick={() => vm.setIsSvPreviewEnabled(!vm.isSvPreviewEnabled)} />}
@@ -2197,18 +2163,24 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onApplyOptionSettings={applyAppOptionSettings}
       />
 
-      {batchStart !== null && <StageBatchDialog editor={stage} axis={vm.stageAxis} currentBeat={batchStart} close={() => setBatchStart(null)} />}
-      <input hidden type="file" accept=".json" ref={vm.stageFileInput} onChange={vm.importStageFile} />
-      <OriginalChoiceDialog open={resetStage} title="警告" message="将移除当前指令谱，恢复每两拍自动摆动。可以撤销此操作。"
-        onClose={() => setResetStage(false)} choices={[
-          { label: "取消", action: () => setResetStage(false) },
-          { label: "恢复两拍", tone: "pink", action: () => { setResetStage(false); vm.editStageCommands(undefined); } },
+      <OriginalChoiceDialog open={confirmDisableStage} title="警告" message={"将移除当前指令谱，改为每 2 拍自动摆动。\n可通过撤销恢复。"}
+        onClose={() => setConfirmDisableStage(false)} choices={[
+          { label: "取消", action: () => setConfirmDisableStage(false) },
+          { label: "确定", tone: "pink", action: () => { setConfirmDisableStage(false); stage.edit(undefined); } },
         ]} />
       <EditorOptionsDrawer stage={{
-        enabled: vm.stageCommands !== undefined,
-        load: () => { setEditorOptionsOpen(false); vm.stageFileInput.current?.click(); },
-        save: () => { setEditorOptionsOpen(false); void vm.exportStageFile(); },
-        reset: () => { setEditorOptionsOpen(false); setResetStage(true); },
+        enabled: stage.enabled,
+        active: stage.active,
+        onEnabledChange: enabled => {
+          if (!enabled && stage.score?.length) setConfirmDisableStage(true);
+          else stage.edit(enabled ? [] : undefined);
+        },
+        onViewChange: active => {
+          if (vm.isSlideBuilding) vm.cancelSlideBuild();
+          vm.clearSelection();
+          vm.setIsToolArmed(false);
+          stage.setActive(active);
+        },
       }} open={isEditorOptionsOpen} onClose={() => setEditorOptionsOpen(false)}
         mode={vm.editorMode} onModeChange={mode => { void vm.setEditorMode(mode); }}
         habahiro={isHabahiroEnabled} onHabahiroChange={value => { void vm.setHabahiroMode(value); }}

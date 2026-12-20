@@ -10,7 +10,7 @@ import { allowedSelectionWidthDelta, canResizeSelectionWidth, planSelectionWidth
 import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELECTION_FRAME_MARGIN } from "./editorNoteMetrics";
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
 import { useUiViewport } from "../components/useUiViewport";
-import { TRACK_ZONE_WIDTH, trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
+import { trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
 import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
@@ -581,7 +581,20 @@ function ChartEditorController() {
     setStageCommands(commands);
   }, [requestUndoCapture]);
 
-  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands);
+  // Share the armed "paste" tool state across both views; only clipboards and placement differ.
+  const isPasteToolSelected = isToolArmed && tool === "paste";
+  const pasteToolSelectedRef = useRef(isPasteToolSelected);
+  pasteToolSelectedRef.current = isPasteToolSelected;
+  const setPasteToolSelected = useCallback((next: boolean) => {
+    if (next) {
+      setTool("paste");
+      setIsToolArmed(true);
+    } else if (pasteToolSelectedRef.current) {
+      setIsToolArmed(false);
+    }
+  }, []);
+
+  const stageEditor = useStageEditor(projectId, stageCommands, editStageCommands, isPasteToolSelected, setPasteToolSelected);
   const isSvPreviewEnabled = !stageEditor.active && svPreference;
 
   const resolveStateAction = useCallback(<T,>(
@@ -970,17 +983,17 @@ function ChartEditorController() {
     note.type !== "hidden" || (!(isToolArmed && tool === "curve")
       && (!hideOffBeatHiddenNodes || Math.abs(note.beat - Math.round(note.beat)) < 1e-6)),
   [hideOffBeatHiddenNodes, isToolArmed, tool]);
-  const uiScale = useUiViewport("editor").scale;
-  const scrollPadding = useEditorScrollExtent(playfieldRef, viewportElement, viewportPlaybackPositionPercent);
+  const { scale: uiScale, safeInsets } = useUiViewport("editor");
+  const stageBarHeight = 44;
+  // Reserve the current bar height in both views so switching never moves beat zero.
+  const judgeInsetBottom = stageBarHeight + safeInsets.bottom;
+  const topPadding = useEditorScrollExtent(playfieldRef, viewportElement);
   // The track always fills the track zone, which ends where the flat lane art (FIELD_WIDTH_LANES lanes, wider than
   // the lanes by its edge bars) meets the right mask.
   const trackZone = trackZoneGeometry(viewportWidth, EDITOR_EDGE_SOFTNESS * uiScale, FIELD_WIDTH_LANES / settings.laneCount);
   const trackWidth = trackZone.width;
   const trackZoneShiftX = trackZone.shift;
   const LANE_WIDTH = Math.max(1, trackWidth / settings.laneCount);
-  // Half of one standard lane of the track zone. It must not follow the lane count: the minimap's width changes
-  // the editor's width, which would move the track a frame after every lane count change.
-  const minimapWidth = Math.max(1, TRACK_ZONE_WIDTH * viewportWidth / 7 / 2);
   const playfieldBoardRef = useRef<HTMLDivElement | null>(null);
   const playfieldTrackCanvasRef = useRef<HTMLCanvasElement | null>(null);
   /** Event bubble hit boxes from the last track frame: the bubbles are where events are selected and deleted. */
@@ -1072,7 +1085,6 @@ function ChartEditorController() {
   const applyBestdoriSkinSelectionRef = useRef<any>(async () => {});
   const lastStandardRhythmSkinRef = useRef<Pick<SkinSelection, "rhythmType" | "rhythmRipName" | "rhythmServer"> | null>(null);
   const syncingHabahiroSkinRef = useRef(false);
-  const viewBottomTimeSecRef = useRef<number | null>(null);
   const didInitTimelineScrollRef = useRef(false);
   // Another project (new, or imported) opens at its start, as the editor's first does; the timeline otherwise keeps the
   // time it showed, which for another chart is an arbitrary place in it.
@@ -2515,7 +2527,7 @@ function ChartEditorController() {
     openImportJsonModalBestdoriV2Level,
     isExportJsonModalOpen,
     closeExportJsonModal,
-    exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
+    exportBestdoriV2ToFile,
     triggerJsonImport,
     triggerBestdoriV2Import,
     handleJsonImport,
@@ -2531,7 +2543,7 @@ function ChartEditorController() {
     applyBestdoriSkinSelection,
     downloadProgress,
   } = useEditorIoAndShortcuts({
-    project, editStageCommands, stageEditor,
+    project, stageEditor,
     onNewProject: (preserveForPlay = false, commands?: ChartProjectDraft["chart"]["stageCommands"]) => {
       // Imported chart setters run together. Never record a step pointing into the previous song.
       discardUndoHistory();
@@ -2768,13 +2780,13 @@ function ChartEditorController() {
   }, [notes, slideChains]);
   const displayAxis = useMemo(() => createEditorDisplayAxis({
     enabled: isSvPreviewEnabled,
-    padding: scrollPadding,
+    topPadding,
     totalDurationSec,
     pixelsPerSecond: timelinePixelsPerSecond,
     previewTimeSec: svPreviewTimeSec,
     mainGroup: svPreviewTimingGroups.get(GLOBAL_TIMING_GROUP_ID) ?? null,
   }), [
-    scrollPadding,
+    topPadding,
     isSvPreviewEnabled,
     svPreviewTimeSec,
     svPreviewTimingGroups,
@@ -2802,6 +2814,7 @@ function ChartEditorController() {
     finishSelectionDrag,
     calcSelectionMoveDelta,
   } = useEditorGeometry({
+    judgeInsetBottom,
     isHiddenNodeShown,
     playbackLinePositionPercent: viewportPlaybackPositionPercent,
     laneMin,
@@ -2818,7 +2831,6 @@ function ChartEditorController() {
     isSkinReady,
     didInitTimelineScrollRef,
     timelineStartVersion,
-    viewBottomTimeSecRef,
     beatDivision,
     boardWidth,
     laneValues,
@@ -3123,6 +3135,7 @@ function ChartEditorController() {
     beginSelectedNotesMove,
     handleBoardMouseDown: handleBoardMouseDownRaw,
   } = useBoardInteractionActions({
+    stageActive: stageEditor.active,
     multiSelectModeRef,
     pressCurveToolOnNoteRef,
     selectedSegmentKeys,
@@ -3504,9 +3517,9 @@ function ChartEditorController() {
     if (!playfield) {
       return 0;
     }
-    const bottomY = playfield.scrollTop + playfield.clientHeight;
+    const bottomY = playfield.scrollTop + playfield.clientHeight - judgeInsetBottom;
     return clamp(yToTime(bottomY), 0, Math.max(0, playbackCeilingSec));
-  }, [clamp, playbackCeilingSec, yToTime]);
+  }, [clamp, playbackCeilingSec, judgeInsetBottom, yToTime]);
 
   const syncPlaybackViewport = useCallback((timeSec: number) => {
     if (playbackLineModeRef.current !== "follow") {
@@ -3537,8 +3550,7 @@ function ChartEditorController() {
     if (Math.abs(playfield.scrollTop - nextScrollTop) > 0.5) {
       playfield.scrollTop = nextScrollTop;
     }
-    viewBottomTimeSecRef.current = displayAxis.viewportTimeAtY(playfield.scrollTop + playfield.clientHeight);
-  }, [clamp, displayAxis, playbackLinePositionPercent, scrollContentHeight, timeToY, viewBottomTimeSecRef]);
+  }, [clamp, playbackLinePositionPercent, timeToY]);
 
   const ensurePlaybackSeAudioContext = useCallback((): AudioContext | null => {
     const existingContext = playbackSeAudioContextRef.current;
@@ -6155,9 +6167,8 @@ function ChartEditorController() {
       undoStackRef.current = []; redoStackRef.current = []; pendingUndoSourcesRef.current = null; setUndoVersion(v => v + 1);
     } }), [applySongInformationEdit, clearSelection, restartTimelineAtStart]);
   const layoutVm = useStableEvents({
-        stageCommands, editStageCommands, stageEditor,
-        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatsPerMeasure, beatDivision,
-          totalBeats, notes, maxNoteBeat },
+        stageEditor, judgeInsetBottom,
+        stageAxis: { beatToY, yToBeat, beatToTime: minimapBeatToTime, beatDivision, totalBeats },
         settingsResourcesReady,
         projectAudioMissing,
         workspaceReady: settingsResourcesReady && !isSkinApplying && isSkinReady && isCanvasResourceReady && startupMediaReady,
@@ -6208,7 +6219,7 @@ function ChartEditorController() {
         openImportJsonModalBestdoriV2Level,
         isExportJsonModalOpen,
         closeExportJsonModal,
-        exportBestdoriV2ToFile, stageFileInput, importStageFile, exportStageFile,
+        exportBestdoriV2ToFile,
         overlayDialog,
         confirmOverlayDialog,
         cancelOverlayDialog,
@@ -6363,7 +6374,6 @@ function ChartEditorController() {
         deleteSelectedNotes,
         settings,
         minimapNotes,
-        minimapWidth,
         trackZoneShiftX,
         trackZoneWidth: trackWidth,
         minimapSegments,
@@ -6371,7 +6381,7 @@ function ChartEditorController() {
         minimapGetImage: getCanvasResourceImage,
         minimapResourceVersion: canvasResourceVersion,
         minimapSkinAssets: skinAssets,
-        minimapAxis: displayAxis,
+        displayAxis,
         attachViewport,
         setBeatDivision: (value: number) => setSettings(previous => ({ ...previous, timeSignatureDenominator: value })),
         setPlaybackBottomInsetRatio,

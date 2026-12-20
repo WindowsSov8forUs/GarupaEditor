@@ -45,6 +45,17 @@ const removedPlayStateHeight = 180;
 export function originalMusicFilterTop(node: number, afterPlayState = false): number {
   return sourceTop - source.transform(node).y - (afterPlayState ? removedPlayStateHeight : 0);
 }
+// The band group uses the same square radios as the editor palette. Keep the distances
+// to the first and last row centres even when a narrower grid wraps to more rows.
+const bandManager = source.components.get(144)!.data;
+const bandRows = Math.ceil(bandManager.radioButtonNameList.length / bandManager.columnCount);
+export const originalMusicBandGrid = {
+  columnPitch: Number(bandManager.widthMargin),
+  rowPitch: Number(bandManager.heightMargin),
+  headingToFirstRow: originalMusicFilterTop(19) - originalMusicFilterTop(30),
+  lastRowToHeading: originalMusicFilterTop(13) - originalMusicFilterTop(19) - (bandRows - 1) * bandManager.heightMargin,
+};
+
 export function MusicFilterSourceHeading({ text, top, node }: { text: string; top: number; node: number }) {
   const prefab = subtree(node);
   const label = prefab.components.find(component => component.kind === "UILabel")!;
@@ -68,7 +79,11 @@ const levelToGauge = source.nodes.get(38)!.position.y - source.nodes.get(55)!.po
 export const originalMusicFilterTwoRowGroupHeight = difficultyToLevel;
 /** From a heading to the centre of a tall control under it (level heading to its range gauge), in design px. */
 export const originalMusicFilterHeadingToControl = levelToGauge;
-export function MusicFilterHeading({ text, top, kind = "section" }: { text: string; top: number; kind?: "section" | "difficulty" | "field" }) {
+export function MusicFilterHeading({ text, top, kind = "section", containerLeft = 0, containerWidth }: {
+  text: string; top: number; kind?: "section" | "difficulty" | "field";
+  /** The host's left edge in drawer coordinates and its width, in design px. */
+  containerLeft?: number; containerWidth?: number;
+}) {
   const root = kind === "section" ? 27 : kind === "difficulty" ? 13 : 38;
   const label = kind === "section" ? 134 : kind === "difficulty" ? 145 : 119;
   const [measured, setMeasured] = useState<{ text: string; width: number }>();
@@ -78,31 +93,34 @@ export function MusicFilterHeading({ text, top, kind = "section" }: { text: stri
   const backgroundRect = base.rect(background), labelRect = base.rect(labelComponent);
   const scale = Math.abs(base.transform(root).scaleX);
   const padding = (labelRect.x - backgroundRect.x) / scale;
-  const availableWidth = 560;
+  const drawerLeft = kind === "section" ? captionLeft : groupCenter + source.nodes.get(root)!.position.x + backgroundRect.x;
+  const left = drawerLeft - containerLeft;
+  const availableWidth = (containerWidth === undefined ? 560 : containerWidth - left) / scale;
   const textWidth = measured?.text === text ? measured.width : labelRect.width;
   const row = originalSurfaceRow("menu", background.data.mSpriteName);
-  const fittedWidth = Math.min(availableWidth / scale,
+  const fittedWidth = Math.min(availableWidth,
     Math.max(row.borderLeft + row.borderRight, Math.ceil(textWidth / scale + padding * 2)));
   const capsule = kind !== "section";
-  // Custom captions use the source typography and left inset, with symmetric
-  // padding around measured text. Keep the left edge fixed for either source pivot.
-  const x = kind === "section" ? captionLeft : groupCenter + source.nodes.get(root)!.position.x;
+  // Capsules fit the text with symmetric padding. Section bars fill the host
+  // using the sprite's sliced centre, keeping the star and label inset fixed.
   const model = new OriginalPrefabModel(base.prefab, {
     nodes: capsule ? { [labelComponent.node]: { x: padding } } : undefined,
     components: {
-      [label]: { mText: text, ...(capsule ? { mWidth: (availableWidth / scale) - padding * 2, mMaxLineCount: 1 } : {}) },
-      ...(capsule ? { [background.id]: { mWidth: fittedWidth, mPivot: 3 } } : {}),
+      [label]: { mText: text, ...(capsule
+        ? { mWidth: availableWidth - padding * 2, mMaxLineCount: 1 }
+        : { mWidth: Math.min(labelComponent.data.mWidth, availableWidth - padding) }) },
+      [background.id]: capsule ? { mWidth: fittedWidth, mPivot: 3 } : { mWidth: availableWidth },
     },
   });
-  return <div data-filter-heading={text} style={{ position: "absolute", left: x + (capsule ? backgroundRect.x : 0), top }}>
+  return <div data-filter-heading={text} style={{ position: "absolute", left, top }}>
     <OriginalPrefabView model={model} bindings={capsule ? {
       labelMeasurements: { [label]: width => setMeasured(previous =>
         previous?.text === text && previous.width === width ? previous : { text, width }) },
     } : undefined} />
   </div>;
 }
-export function MusicFilterRadioOptions({ options, value, onChange, top, sort = false, extension = false, typography }: {
-  options: readonly string[]; value: number; onChange(value: number): void; top: number; sort?: boolean; extension?: boolean;
+export function MusicFilterRadioOptions({ options, value, onChange, top, sort = false, extension = false, typography, disabled }: {
+  options: readonly string[]; value: number; onChange(value: number): void; top: number; sort?: boolean; extension?: boolean; disabled?: boolean;
   typography?: Pick<import("./OriginalPrefabView").OriginalRadioBinding, "fontSize" | "labelWidth" | "labelHeight" | "labelSpacingX" | "labelOffset" | "maxLineCount" | "optionLayouts">;
 }) {
   const prefab = sort ? subtree(12) : extension ? subtree(28) : radios, manager = sort ? 126 : extension ? 121 : 131;
@@ -111,7 +129,7 @@ export function MusicFilterRadioOptions({ options, value, onChange, top, sort = 
   } });
   return <div style={{ position: "absolute", left: groupCenter + (typography ? 2 : 0), top }}>
     <OriginalPrefabView model={model} bindings={{ radios: { [manager]: {
-      index: value, onChange: index => { if (index !== value) onChange(index); },
+      index: value, disabled, onChange: index => { if (index !== value) onChange(index); },
       fontSize: 20, labelWidth: extension ? 88 : 126, labelHeight: sort ? 80 : 50, labelSpacingX: 1,
       labelOffset: { x: -8, y: -3 }, maxLineCount: sort ? 2 : 1,
       optionLayouts: sort ? { 0: { labelOffset: { x: -8, y: -1 } }, 1: { labelOffset: { x: -7, y: 0 } } } : undefined,
