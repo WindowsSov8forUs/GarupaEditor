@@ -300,46 +300,6 @@ function SourcePiece({ model, bindings, fitSlot = false, boundsModel = model, ov
   </UiFitSurface>;
 }
 
-/** What SongJacket fits into its slot: the jacket, and its 更换封面 button (reaching past the jacket's top left) when
- * it has one. */
-function songJacketBoundsModel(withChangeButton: boolean) {
-  return new OriginalPrefabModel(prefabs.jacket, { nodes: {
-    98: { active: false }, 53: { active: withChangeButton }, 43: { active: false },
-  } });
-}
-/** The jacket; without `onChangeCover` it has no 更换封面 button. */
-export function SongJacket({ source: url, charter, difficulty, isFullLength = false, onChangeCover }: {
-  source: string | null; charter: string; difficulty: ChartMetadata["difficulty"]; isFullLength?: boolean; onChangeCover?(): void;
-}) {
-  const original = jacketSource;
-  const caption = original.components.get(264)!;
-  const value = original.components.get(270)!;
-  const badge = original.components.get(373)!;
-  // Keep MusicHighScoreRating's caption / sliced badge / value structure.
-  // Transfer the unused caption width to the name, preserving the source gap,
-  // badge right edge, value insets and all vertical coordinates.
-  const captionWidth = caption.data.mFontSize * 2; // 谱师
-  const transferredWidth = caption.data.mWidth - captionWidth;
-  const model = new OriginalPrefabModel(prefabs.jacket, { nodes: {
-    98: { active: isFullLength }, 53: { active: !!onChangeCover },
-    [value.node]: { x: original.nodes.get(value.node)!.position.x - transferredWidth / 2 },
-    [badge.node]: { x: original.nodes.get(badge.node)!.position.x - transferredWidth / 2 },
-  }, components: {
-    264: { mText: "谱师", mEncoding: false, mWidth: captionWidth },
-    270: { mText: charter.trim() || "未设置", mEncoding: false, mWidth: value.data.mWidth + transferredWidth },
-    373: { mWidth: badge.data.mWidth + transferredWidth },
-    293: { mSpriteName: `bg_jacket_frame_rank_1_${difficulty.toLowerCase()}` },
-    // The source's separate FULL atlas contains the same exact Common sprite.
-    369: { mAtlas: { m_FileID: 2, m_PathID: 1883 } },
-  } });
-  const boundsModel = songJacketBoundsModel(!!onChangeCover);
-  return <SourcePiece model={model} boundsModel={boundsModel} fitSlot bindings={{
-    horizontalScrollLabels: new Set([270]),
-    buttons: { 312: { label: "更换封面", action: onChangeCover } }, textures: { 279: url
-    ? <img className="original-prefab-texture song-jacket-image" src={url} alt="歌曲封面" />
-    : <span className="song-jacket-empty">未设置封面</span> } }} />;
-}
-
 // The statistics page's rows (UserProfileClearedMusicCountView at its mounts): a caption bar, the value line under it.
 // Page2 is the selected page here, so remove only its off-screen paging offset.
 const statsMounts = new OriginalPrefabModel(prefabs.profileStatsMounts, { nodes: { 22: { x: 0 } } });
