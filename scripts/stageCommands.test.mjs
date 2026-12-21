@@ -12,6 +12,7 @@ const load = path => server.ssrLoadModule(`/src/${path}.ts`);
 const { captureChartProject } = await load("project/projectResources");
 const { exportProjectArchive, readProjectArchive } = await load("project/projectArchive");
 const { projectDraft, readChartProject } = await load("project/chartProject");
+const { ChartProjectionError, chartProjectionError, projectGarupaChart } = await load("project/projectChartAdapter");
 const { DEFAULT_METADATA, DEFAULT_SETTINGS } = await load("chartCore");
 
 const { stageBlockLabel } = await load("components/editor/stageLabels");
@@ -295,4 +296,32 @@ test("rehearsal seeks preserve the next command group and drain one group per pl
   // 23 -> 18. Restore the 2 s snapshot and replay the 16 s return window.
   ok(host.returnToMoveTimeSnapshot(engine, atTwoSeconds));
   seek(16, beforeForward);
+});
+
+test("projectGarupaChart keeps hidden slide nodes and rejects standalone hidden notes", () => {
+  const baseChart = { settings: DEFAULT_SETTINGS, bpmEvents: [], timingGroups: {} };
+  const slideNotes = [
+    { id: "n1", type: "single", beat: 1, lane: 3, width: 1, timingGroup: "Global" },
+    { id: "n2", type: "hidden", beat: 2, lane: 4, width: 1, timingGroup: "Global" },
+    { id: "n3", type: "single", beat: 3, lane: 5, width: 1, timingGroup: "Global" },
+  ];
+  const projected = projectGarupaChart({
+    metadata: DEFAULT_METADATA,
+    chart: { ...baseChart, notes: slideNotes, slideChains: [{ id: "s1", noteIds: ["n1", "n2", "n3"] }] },
+  });
+  const slide = projected.find(item => item.type === "Slide");
+  assert.deepEqual(slide.connections.map(item => item.type), ["Single", "Hidden", "Single"]);
+
+  const standaloneHidden = {
+    metadata: DEFAULT_METADATA,
+    chart: { ...baseChart, notes: [{ id: "h1", type: "hidden", beat: 1, lane: 3, width: 1, timingGroup: "Global" }], slideChains: [] },
+  };
+  assert.throws(
+    () => projectGarupaChart(standaloneHidden),
+    error => error instanceof ChartProjectionError
+      && error.message.includes("第 1 拍")
+      && error.message.includes("隐藏节点只能放在滑条连接中")
+      && error.message.includes("请修改后再演出或导出。"),
+  );
+  assert.equal(chartProjectionError(standaloneHidden), "第 1 拍的音符不合法：\n隐藏节点只能放在滑条连接中。\n请修改后再演出或导出。");
 });
