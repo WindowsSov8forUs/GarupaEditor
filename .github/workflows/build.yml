@@ -25,6 +25,10 @@ on:
         required: false
         type: boolean
         default: false
+    outputs:
+      published:
+        description: Whether the non-macOS release was published by the publish job
+        value: ${{ jobs.publish.outputs.published }}
 
 permissions:
   contents: write
@@ -97,18 +101,6 @@ jobs:
             platform: windows
             arch: arm64
             tauriArgs: --target aarch64-pc-windows-msvc
-          - name: macOS x64
-            runner: macos-15
-            target: x86_64-apple-darwin
-            platform: macos
-            arch: x64
-            tauriArgs: --target x86_64-apple-darwin --bundles app
-          - name: macOS arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-            platform: macos
-            arch: arm64
-            tauriArgs: --target aarch64-apple-darwin --bundles app
           - name: Linux x64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
@@ -278,7 +270,7 @@ jobs:
       # Windows and macOS install updates from the app: their installers are signed for it (Linux packages update
       # through the system, Android has no updater).
       - name: Enable updater artifacts
-        if: matrix.platform == 'windows' || matrix.platform == 'macos'
+        if: matrix.platform == 'windows'
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
@@ -352,7 +344,7 @@ jobs:
           upload "$APK_ASSET"
 
       - name: Build and upload release bundle
-        if: matrix.platform != 'macos' && matrix.platform != 'android'
+        if: matrix.platform != 'android'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -386,54 +378,33 @@ jobs:
             gh release upload "$TAG" "$name" --clobber
           done
 
-      - name: Build macOS app
-        if: matrix.platform == 'macos'
-        run: npm run tauri -- build ${{ matrix.tauriArgs }}
+  build-macos:
+    name: macOS (async)
+    needs: create-release
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
 
-      # Tauri skips its DMG window layout (a Finder AppleScript) on CI, so the DMG is made with dmgbuild, which
-      # writes the layout without Finder (.github/macos-dmg-settings.py).
-      - name: Package and upload macOS DMG
-        if: matrix.platform == 'macos'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            ASSET_ARCH="aarch64"
-          else
-            ASSET_ARCH="${{ matrix.arch }}"
-          fi
-          APP="src-tauri/target/${{ matrix.target }}/release/bundle/macos/${PROJECT_NAME}.app"
-          test -d "$APP"
-          python3 -m venv "$RUNNER_TEMP/dmgbuild"
-          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet "dmgbuild==2.0.0"
-          DMG_ASSET="${PROJECT_NAME}_${VERSION}_darwin_${ASSET_ARCH}.dmg"
-          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s .github/macos-dmg-settings.py -D app="$APP" "$PROJECT_NAME" "$DMG_ASSET"
-          # GitHub sometimes answers an upload that went through with an error (a retry meeting the file it just
-          # took): an asset of the same name and size there counts as uploaded.
-          upload() {
-            gh release upload "$TAG" "$1" --clobber && return 0
-            local size
-            size="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$1\") | .size")"
-            [ "$size" = "$(wc -c < "$1" | tr -d ' ')" ] && echo "::warning::$1 上传时报错，但 release 里已有完整的文件" && return 0
-            return 1
-          }
-          upload "$DMG_ASSET"
-          # The updater's archive of the app and its signature (made when the updater key is set).
-          if [ -f "$APP.tar.gz.sig" ]; then
-            UPDATE_ASSET="${PROJECT_NAME}_${VERSION}_darwin_${ASSET_ARCH}.app.tar.gz"
-            cp "$APP.tar.gz" "$UPDATE_ASSET"
-            cp "$APP.tar.gz.sig" "$UPDATE_ASSET.sig"
-            upload "$UPDATE_ASSET"
-            upload "$UPDATE_ASSET.sig"
-          fi
+  build-macos-retry:
+    name: macOS (retry)
+    needs: [create-release, build, build-macos]
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' && needs.build-macos.result != 'success' }}
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
 
   publish:
     name: Publish release
     needs: [create-release, build]
     if: inputs.publish
     runs-on: ubuntu-24.04
+    concurrency:
+      group: updater-manifest
+      cancel-in-progress: false
+    outputs:
+      published: ${{ steps.done.outputs.published }}
     steps:
       - name: Publish
         uses: actions/github-script@v7
@@ -456,42 +427,11 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
-      # The app's updater reads beta.json (betas) or stable.json (releases), assets of the release `updater`. A
-      # published release goes into its channels' manifests unless they already offer a newer version.
       - name: Update updater manifests
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          repo="$GITHUB_REPOSITORY"
-          work="$RUNNER_TEMP/updater"
-          mkdir -p "$work/sigs"
-          gh api "repos/$repo/releases/tags/$TAG" > "$work/release.json"
-          gh release download "$TAG" --repo "$repo" --pattern '*.sig' --dir "$work/sigs" || true
-          node scripts/release.mjs manifest "$work/release.json" "$work/sigs" > "$work/manifest.json"
-          if [ "$(node -p "Object.keys(require('$work/manifest.json').platforms).length")" = 0 ]; then
-            echo "::notice::$TAG 没有签名的安装包，不写入更新清单"
-            exit 0
-          fi
-          ensure_updater_release() {
-            gh release view updater --repo "$repo" >/dev/null 2>&1 && return 0
-            gh release create updater --repo "$repo" --target main --prerelease --title "自动更新清单" \
-              --notes "GarupaEditor 应用内更新读取的清单与前端文件（beta.json / stable.json：安装包；frontend-*.json 与 f-*：前端热更新），由发布流程自动维护，请勿删除。"
-          }
-          ensure_updater_release
-          version="$(node -p "require('$work/manifest.json').version")"
-          for channel in $(node --input-type=module -e "import { manifestChannels } from './scripts/release.mjs'; console.log(manifestChannels(process.argv[1]).join(' '))" "$version"); do
-            if gh release download updater --repo "$repo" --pattern "$channel.json" --output "$work/old-$channel.json" 2>/dev/null; then
-              old="$(node -p "require('$work/old-$channel.json').version")"
-              if [ "$(node scripts/release.mjs newer "$old" "$version")" = true ]; then
-                echo "$channel.json keeps $old (newer than $version)"
-                continue
-              fi
-            fi
-            cp "$work/manifest.json" "$work/$channel.json"
-            gh release upload updater "$work/$channel.json" --repo "$repo" --clobber
-            echo "$channel.json -> $version"
-          done
+        uses: ./.github/actions/update-manifests
+        with:
+          tag: ${{ inputs.tag }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
@@ -574,3 +514,49 @@ jobs:
               echo "Removed $name"
             fi
           done
+
+      - name: Mark published
+        id: done
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
+  update-macos-manifest:
+    name: Update macOS updater manifest
+    needs: [publish, build-macos, build-macos-retry]
+    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-retry.result == 'success') }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: updater-manifest
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Update updater manifests
+        uses: ./.github/actions/update-manifests
+        with:
+          tag: ${{ inputs.tag }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  macos-missing:
+    name: macOS missing notice
+    needs: [publish, build-macos, build-macos-retry]
+    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && needs.build-macos.result != 'success' && needs.build-macos-retry.result != 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report missing macOS assets
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          {
+            echo "### macOS 安装包尚未补传（$TAG）"
+            echo
+            echo "Windows / Linux / Android 与前端热更新已正常发布；两次 \`macos-15\` 构建均未成功（常见原因为 GitHub macOS runner 排队超时）。"
+            echo
+            echo "补传方式（任选其一）："
+            echo "1. 在本运行页面点击 **Re-run failed jobs**；"
+            echo "2. 打开 **Actions → Build macOS Release → Run workflow**，填入 \`tag: $TAG\` 单独补传并自动刷新更新清单。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$TAG 的非 macOS 平台已发布，但两次 macOS 构建均未成功；请点 Re-run failed jobs 或手动运行 Build macOS Release（tag: $TAG）补传。"
+          exit 1
