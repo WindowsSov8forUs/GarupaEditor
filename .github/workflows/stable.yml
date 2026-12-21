@@ -120,7 +120,7 @@ jobs:
   clean-betas:
     name: Delete outdated betas
     needs: [tag, build]
-    if: ${{ !inputs.draft }}
+    if: ${{ always() && !inputs.draft && needs.build.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
