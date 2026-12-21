@@ -98,7 +98,7 @@ jobs:
             arch: arm64
             tauriArgs: --target aarch64-pc-windows-msvc
           - name: macOS x64
-            runner: macos-15-intel
+            runner: macos-15
             target: x86_64-apple-darwin
             platform: macos
             arch: x64
