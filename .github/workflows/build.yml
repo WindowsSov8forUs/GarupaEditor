@@ -186,6 +186,16 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Placed before "Set version from tag" so Cargo.toml / Cargo.lock still hold the committed version when
+      # rust-cache computes the restore key (its post step reuses that key). Workspace crates and incremental files
+      # are pruned automatically; save only from main to avoid duplicating caches across tag refs.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Setup Java
         if: matrix.platform == 'android'
         uses: actions/setup-java@v4
