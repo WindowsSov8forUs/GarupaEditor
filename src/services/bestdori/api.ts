@@ -97,10 +97,8 @@ export interface BestdoriOfficialChartImportPayload {
     isFullLength: boolean | null;
     title: string;
     artist: string;
-    charter: string;
     difficulty: "EASY" | "NORMAL" | "HARD" | "EXPERT" | "SPECIAL";
     difficultyLevel: string;
-    offsetMs: number;
     mvOffsetMs: number;
   };
   audioFileName: string;
@@ -203,7 +201,6 @@ const BESTDORI_UPLOAD_ENDPOINT = "https://bestdori.com/api/upload";
 export const SONOLUS_TEST_SERVER_ROOT = "https://sonolus.ayachan.fun/test";
 export const NOTGARUPA_SERVER_ROOT = "https://notgarupa.sov8.cn";
 const SONOLUS_TEST_LEVELS_ENDPOINT = `${SONOLUS_TEST_SERVER_ROOT}/sonolus/levels`;
-export const BESTDORI_OFFICIAL_CHART_TEAM = "=BANDORI OFFICIAL CHART TEAM=";
 
 export function normalizeBestdoriAssetServer(value: string | null | undefined): BestdoriAssetServer {
   const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -1525,10 +1522,8 @@ export async function fetchBestdoriOfficialChartImportPayload(
       isFullLength: "musicDataType" in songInfo ? songInfo.musicDataType === "full" : null,
       title: resolveBestdoriSongTitle(songInfo),
       artist: resolveBestdoriBandArtist(songInfo, bands),
-      charter: BESTDORI_OFFICIAL_CHART_TEAM,
       difficulty: metadataDifficulty,
       difficultyLevel: resolveBestdoriSongDifficultyLevel(songInfo, normalizedDifficulty),
-      offsetMs: 0,
       mvOffsetMs: resolveBestdoriSongMvOffsetMs(songInfo),
     },
     audioFileName: resolveBestdoriSongAudioFileName(normalizedChartId, songInfo),

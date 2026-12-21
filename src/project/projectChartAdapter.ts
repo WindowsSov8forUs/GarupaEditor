@@ -19,13 +19,13 @@ export function chartProjectionError(project: Pick<ChartProjectDraft, "metadata"
 export function projectGarupaChart(project: Pick<ChartProjectDraft, "metadata" | "chart">): GarupaChartJson {
   const { chart, metadata } = project;
   const group = (id?: string) => id && id !== GLOBAL_TIMING_GROUP_ID ? id : undefined;
-  const node = (n: ChartNote, hidden: boolean): GarupaChartJsonSlideConnection | null => {
+  const node = (n: ChartNote): GarupaChartJsonSlideConnection | null => {
     const common = { beat: n.beat, lane: n.lane, width: n.width ?? 1, timingGroup: group(n.timingGroup) };
     switch (n.type) {
       case "single": return { ...common, type: "Single" };
       case "flick": return { ...common, type: "Flick" };
       case "skill": return { ...common, type: "Skill" };
-      case "hidden": return hidden ? { ...common, type: "Hidden" } : null;
+      case "hidden": return { ...common, type: "Hidden" };
       case "directional_flick_left": return { ...common, type: "Directional", direction: "Left" };
       case "directional_flick_right": return { ...common, type: "Directional", direction: "Right" };
       default: return null;
@@ -38,7 +38,7 @@ export function projectGarupaChart(project: Pick<ChartProjectDraft, "metadata" |
     const connections = chain.noteIds.flatMap(id => {
       const n = byId.get(id);
       if (!n) throw new Error(`Slide 引用不存在的节点：${id}`);
-      const value = node({ ...n, timingGroup: chain.timingGroup ?? GLOBAL_TIMING_GROUP_ID }, true);
+      const value = node({ ...n, timingGroup: chain.timingGroup ?? GLOBAL_TIMING_GROUP_ID });
       if (!value) throw new Error(`Slide 节点类型不可播放：${n.type}`);
       connected.add(id); return [value];
     });
@@ -60,8 +60,13 @@ export function projectGarupaChart(project: Pick<ChartProjectDraft, "metadata" |
     ...sortBpmEvents(chart.bpmEvents).filter(b => b.beat !== 0).map(b => ({ type: "BPM" as const, beat: b.beat, value: b.bpm })),
     ...sortSvEvents(Object.values(chart.timingGroups).flatMap(g => g.sv)).map(e => ({ type: "SV" as const,
       beat: e.beat, value: e.value, timingGroup: e.timingGroup })),
-    ...notes.filter(n => !connected.has(n.id)).flatMap(n => {
-      const value = node(n, false); return value ? [value as GarupaChartJsonTopLevelNote] : [];
+    ...notes.filter(n => !connected.has(n.id)).map(n => {
+      const value = node(n);
+      if (!value || value.type === "Hidden") {
+        const reason = n.type === "hidden" ? "隐藏节点只能放在滑条连接中。" : `顶层音符类型不可播放：${n.type}。`;
+        throw new ChartProjectionError(`第 ${n.beat} 拍的音符不合法：\n${reason}\n请修改后再演出或导出。`);
+      }
+      return value as GarupaChartJsonTopLevelNote;
     }),
     ...slides,
   ];

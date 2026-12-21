@@ -49,11 +49,9 @@ export interface ChartMetadata {
   isFullLength: boolean;
   title: string;
   artist: string;
-  charter: string;
   difficulty: Difficulty;
   difficultyLevel: string;
   bpm: number;
-  offsetMs: number;
   mvOffsetMs: number;
 }
 
@@ -252,11 +250,9 @@ export const DEFAULT_METADATA: ChartMetadata = {
   isFullLength: false,
   title: "Untitled",
   artist: "Unknown Artist",
-  charter: "Your Name",
   difficulty: "EXPERT",
   difficultyLevel: "26",
   bpm: 120,
-  offsetMs: 0,
   mvOffsetMs: 0,
 };
 
@@ -1129,14 +1125,9 @@ export function normalizeMetadata(input: Partial<ChartMetadata>): ChartMetadata 
       typeof input.artist === "string" && input.artist.trim() !== ""
         ? input.artist
         : DEFAULT_METADATA.artist,
-    charter:
-      typeof input.charter === "string" && input.charter.trim() !== ""
-        ? input.charter
-        : DEFAULT_METADATA.charter,
     difficulty: normalizeDifficulty(input.difficulty),
     difficultyLevel: normalizeDifficultyLevel(input.difficultyLevel),
     bpm: clamp(toFinite(input.bpm, DEFAULT_METADATA.bpm), 40, 300),
-    offsetMs: Math.round(clamp(toFinite(input.offsetMs, DEFAULT_METADATA.offsetMs), -5000, 5000)),
     mvOffsetMs: Math.round(clamp(toFinite(input.mvOffsetMs, DEFAULT_METADATA.mvOffsetMs), -5000, 5000)),
   };
 }
