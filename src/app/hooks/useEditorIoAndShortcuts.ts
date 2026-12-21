@@ -1537,7 +1537,7 @@ export function useEditorIoAndShortcuts(params: any) {
         ? null : await chartMediaLease.readBytes("illustBackground");
       const difficultyValue = Number(metadata.difficultyLevel);
       const resolvedDifficulty = Number.isFinite(difficultyValue) && difficultyValue >= 1
-        ? Math.trunc(difficultyValue)
+        ? difficultyValue
         : 1;
       const result = await uploadNotGarupaLevelFlow({
         garupaChartJson: currentProjection().json,
@@ -1593,7 +1593,7 @@ export function useEditorIoAndShortcuts(params: any) {
       }
       const difficultyValue = Number(metadata.difficultyLevel);
       const resolvedDifficulty = Number.isFinite(difficultyValue) && difficultyValue >= 0
-        ? Math.trunc(difficultyValue)
+        ? difficultyValue
         : undefined;
       const result = await uploadSonolusLevelFlow({
         garupaChartJson: currentProjection().json,
