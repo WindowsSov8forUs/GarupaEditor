@@ -100,8 +100,6 @@ export function SongInformationEditPage({ mode, durationSec, noteCount, notes, s
   const [audio, setAudio] = useState<File | null>();
   const [playing, setPlaying] = useState(false);
   const [audioDuration, setAudioDuration] = useState(0);
-  // The delay being typed; null shows the draft's.
-  const [delayText, setDelayText] = useState<string | null>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const player = useRef<HTMLAudioElement>(null);
   const [difficultyOpen, setDifficultyOpen] = useState(false);
@@ -218,14 +216,14 @@ export function SongInformationEditPage({ mode, durationSec, noteCount, notes, s
       }}
     </SongProfileScrollPage>;
   };
-  /** The audio page: the caption bar, then the preview button with the time HUD, the delay, upload / clear. */
+  /** The audio page: the caption bar, then the preview button with the time HUD and upload. */
   const audioPage = ({ shrink }: SongProfilePageLayout) => {
 
   // As the statistics page: the caption bar, then the content under it between the caption text's inset on
   // both sides; each line as tall as what it holds, the lines AUDIO_ITEM_GAP apart.
   const lines = statsRowLines(shrink);
   const width = lines.right - lines.left;
-  const heights = [PREVIEW_BUTTON_SIZE, DELAY_ROW_HEIGHT, PREVIEW_BUTTON_SIZE];
+  const heights = [PREVIEW_BUTTON_SIZE, PREVIEW_BUTTON_SIZE];
   const tops = heights.reduce<number[]>((acc, _height, index) =>
     [...acc, index === 0 ? lines.barBottom + AUDIO_ITEM_GAP : acc[index - 1]! + heights[index - 1]! + AUDIO_ITEM_GAP], []);
   const lineY = (index: number) => tops[index]! + heights[index]! / 2;
@@ -244,25 +242,10 @@ export function SongInformationEditPage({ mode, durationSec, noteCount, notes, s
         <EditorPlaybackClock designUnits maxSeconds={audioDuration}
           getSeconds={() => player.current?.currentTime ?? 0} />
       </div>
-      <div className="song-audio-row" style={{ ...row(1), gap: AUDIO_ITEM_GAP, ...STATS_VALUE_TEXT, ...(readOnly ? { justifyContent: "center" } : {}) }}>
-        <span>延迟</span>
-        <div style={readOnly ? { flex: "none" } : { flex: 1, minWidth: 0 }}>
-          {readOnly ? <span aria-label="延迟（毫秒）">{draft.offsetMs} ms</span> :
-          <OriginalFormInput aria-label="延迟（毫秒）" inputMode="numeric" value={delayText ?? String(draft.offsetMs)}
-            onChange={event => {
-              const next = event.currentTarget.value;
-              if (!/^-?\d*$/.test(next)) return;
-              setDelayText(next);
-              if (next !== "" && next !== "-") patch({ offsetMs: Number(next) });
-            }}
-            onBlur={() => setDelayText(null)} />}
-        </div>
-        {!readOnly && <span>ms</span>}
-      </div>
       {!readOnly && <>
         {/* Replaced, never cleared: a project always has its audio. */}
         <ProfileSmallButton text="上传音频" label="上传音频" width={width} x={lines.left}
-          y={lineY(2)} onClick={() => audioInput.current?.click()} />
+          y={lineY(1)} onClick={() => audioInput.current?.click()} />
       </>}
     </>}
   </>;

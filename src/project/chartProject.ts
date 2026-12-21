@@ -11,8 +11,9 @@ export const PROJECT_FORMAT = "GarupaEditor.ChartProject";
 export const PROJECT_VERSION = 1;
 /** 2: a non-Directional note's lane is the centre of its lane span (1: under HABAHIRO, its first lane). */
 // 3: stage command ids, like note ids, are outside the content hash.
-export const PROJECT_SEMANTICS_VERSION = 3;
-type StoredVersion = 1 | 2 | typeof PROJECT_SEMANTICS_VERSION;
+// 4: unused metadata.charter and metadata.offsetMs are removed from projects.
+export const PROJECT_SEMANTICS_VERSION = 4;
+type StoredVersion = 1 | 2 | 3 | typeof PROJECT_SEMANTICS_VERSION;
 type StoredProject<V extends StoredVersion = StoredVersion> = Omit<ChartProject, "semanticsVersion"> & { semanticsVersion: V };
 export const PROJECT_MEDIA_ROLES = ["bgm", "cover", "mv", "illustBackground"] as const;
 export type ProjectMediaRole = typeof PROJECT_MEDIA_ROLES[number];
@@ -138,9 +139,11 @@ function validateProjectAt<V extends StoredVersion>(value: unknown, semanticsVer
   requireValue(value.schemaVersion === PROJECT_VERSION && value.semanticsVersion === semanticsVersion, "不支持该版本的工程文件，请更新 GarupaEditor 后重试。");
   requireValue(identifier(value.projectId) && HASH.test(value.contentHash), "工程文件已损坏（标识或校验无效）。");
   const m = value.metadata, c = value.chart;
-  requireValue(record(m) && [m.title, m.artist, m.charter, m.difficultyLevel].every(text)
+  requireValue(record(m) && [m.title, m.artist, m.difficultyLevel].every(text)
     && ["EASY", "NORMAL", "HARD", "EXPERT", "SPECIAL"].includes(m.difficulty)
-    && typeof m.isFullLength === "boolean" && [m.bpm, m.offsetMs, m.mvOffsetMs].every(finite) && m.bpm > 0, "工程文件中的歌曲信息已损坏。");
+    && typeof m.isFullLength === "boolean" && [m.bpm, m.mvOffsetMs].every(finite) && m.bpm > 0
+    && (semanticsVersion < 4 ? text(m.charter) && finite(m.offsetMs) : !("charter" in m) && !("offsetMs" in m)),
+    "工程文件中的歌曲信息已损坏。");
   requireValue(record(c) && record(c.settings) && [c.settings.laneCount, c.settings.timeSignatureNumerator,
     c.settings.timeSignatureDenominator].every(n => finite(n) && n > 0)
     && (c.settings.habahiro === undefined || c.settings.habahiro === true)
@@ -194,7 +197,7 @@ function validateProjectAt<V extends StoredVersion>(value: unknown, semanticsVer
 export async function readChartProject(json: string): Promise<ChartProject> {
   const project: unknown = JSON.parse(json);
   const legacy = renameLegacyProjectMedia(project);
-  const version: StoredVersion = record(project) && (project.semanticsVersion === 1 || project.semanticsVersion === 2)
+  const version: StoredVersion = record(project) && (project.semanticsVersion === 1 || project.semanticsVersion === 2 || project.semanticsVersion === 3)
     ? project.semanticsVersion : PROJECT_SEMANTICS_VERSION;
   validateProjectAt(project, version);
   const content = projectContent(project) as { media: Record<string, unknown> };
@@ -204,7 +207,12 @@ export async function readChartProject(json: string): Promise<ChartProject> {
     requireValue(await projectHash({ ...content, media: { ...media, stageBackdrop: illustBackground } }) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
   } else requireValue(await projectHash(content) === project.contentHash, "工程文件内容校验失败，文件可能已被修改或损坏。");
   // Only migrate after verifying the original projection, including the original version.
-  const current: ChartProject = { ...project, semanticsVersion: PROJECT_SEMANTICS_VERSION };
+  let metadata: ChartMetadata = project.metadata;
+  if (version < 4) {
+    const { charter: _charter, offsetMs: _offsetMs, ...rest } = project.metadata as ChartMetadata & { charter?: unknown; offsetMs?: unknown };
+    metadata = rest;
+  }
+  const current: ChartProject = { ...project, semanticsVersion: PROJECT_SEMANTICS_VERSION, metadata };
   if (version === 1) {
     current.chart = { ...project.chart,
       notes: centreLegacyWideNoteLanes(project.chart.notes, project.chart.settings.habahiro === true) };

@@ -77,11 +77,28 @@ test("a version 2 manifest is verified with its original command ids before migr
     "chart": {"bpmEvents": [], "notes": [], "settings": {"laneCount": 7, "timeSignatureDenominator": 4, "timeSignatureNumerator": 4}, "slideChains": [], "stageCommands": [{"action": "wave", "beat": 8, "id": "a", "track": "chara1"}, {"action": "move_sway", "beat": 8, "id": "b", "track": "psyllium"}], "timingGroups": {}},
     "media": {"bgm": null, "cover": null, "mv": null, "illustBackground": null}, "audioFileName": "", "audioDurationSec": 0, "contentHash": "F82D368FC7A46ADB16A942ED65D3B189446CD9D6B59741DB955C04EBC31C4CDB"};
   const migrated = await readChartProject(JSON.stringify(old));
-  assert.equal(migrated.semanticsVersion, 3);
+  assert.equal(migrated.semanticsVersion, 4);
+  assert.equal("charter" in migrated.metadata, false);
+  assert.equal("offsetMs" in migrated.metadata, false);
   assert.deepEqual(migrated.chart.stageCommands, [wave, sway]);
   assert.deepEqual(await readChartProject(JSON.stringify(migrated)), migrated);
   old.chart.stageCommands[0].id = "changed";
   await assert.rejects(readChartProject(JSON.stringify(old)), /校验失败/);
+});
+
+test("a version 3 manifest verifies legacy charter and offsetMs before stripping them", async () => {
+  // Captured with 36bfdb9, independent of changes to the editor defaults.
+  const old = {"format":"GarupaEditor.ChartProject","schemaVersion":1,"semanticsVersion":3,"projectId":"stage","metadata":{"artist":"Unknown Artist","bpm":120,"charter":"Your Name","difficulty":"EXPERT","difficultyLevel":"26","isFullLength":false,"mvOffsetMs":0,"offsetMs":0,"title":"Untitled"},"chart":{"bpmEvents":[],"notes":[],"settings":{"laneCount":7,"timeSignatureDenominator":4,"timeSignatureNumerator":4},"slideChains":[],"stageCommands":[{"action":"wave","beat":8,"id":"a","track":"chara1"},{"action":"move_sway","beat":8,"id":"b","track":"psyllium"}],"timingGroups":{}},"media":{"bgm":null,"cover":null,"mv":null,"illustBackground":null},"audioFileName":"","audioDurationSec":0,"contentHash":"13DBEAF03E81C1B3EAB9FFB3FAC0C56079E8207AE9684A52DC4B2BB0CE49871E"};
+  const migrated = await readChartProject(JSON.stringify(old));
+  assert.equal(migrated.semanticsVersion, 4);
+  assert.equal("charter" in migrated.metadata, false);
+  assert.equal("offsetMs" in migrated.metadata, false);
+  assert.equal(migrated.metadata.mvOffsetMs, 0);
+  assert.deepEqual(await readChartProject(JSON.stringify(migrated)), migrated);
+  await assert.rejects(readChartProject(JSON.stringify({ ...old, metadata: { ...old.metadata, charter: "Other" } })), /校验失败/);
+  await assert.rejects(readChartProject(JSON.stringify({ ...old, metadata: { ...old.metadata, offsetMs: 10 } })), /校验失败/);
+  await assert.rejects(readChartProject(JSON.stringify({ ...migrated, metadata: { ...migrated.metadata, charter: "Legacy" } })), /歌曲信息已损坏/);
+  await assert.rejects(readChartProject(JSON.stringify({ ...migrated, metadata: { ...migrated.metadata, offsetMs: 0 } })), /歌曲信息已损坏/);
 });
 
 test("the GCP hash excludes command identity but covers values, mode and same-beat order", async () => {

@@ -1103,21 +1103,6 @@ export function useEditorIoAndShortcuts(params: any) {
     return "EASY";
   };
 
-  const resolveCommunityPostCharter = (author: unknown): string => {
-    if (!isRecord(author)) {
-      return "";
-    }
-    const nickname = typeof author.nickname === "string" ? author.nickname.trim() : "";
-    if (nickname.length > 0) {
-      return nickname;
-    }
-    const username = typeof author.username === "string" ? author.username.trim() : "";
-    if (username.length > 0) {
-      return username;
-    }
-    return "";
-  };
-
   const resolveTrimmedString = (value: unknown): string => {
     if (typeof value !== "string") {
       return "";
@@ -1262,12 +1247,8 @@ export function useEditorIoAndShortcuts(params: any) {
         title: resolveTrimmedString(payload.metadata.title),
         isFullLength: fullLength ?? false,
         artist: resolveTrimmedString(payload.metadata.artist),
-        charter: resolveTrimmedString(payload.metadata.charter),
         difficulty: resolveCommunityPostDifficulty(payload.metadata.difficulty),
         difficultyLevel: resolveTrimmedString(payload.metadata.difficultyLevel),
-        offsetMs: Number.isFinite(Number(payload.metadata.offsetMs))
-          ? Math.round(Number(payload.metadata.offsetMs))
-          : 0,
         mvOffsetMs: payload.metadata.mvOffsetMs,
       }));
       applyChartImportStatus(`已导入官方谱面 ${chartId}/${difficulty} 并同步歌曲信息`, summary,
@@ -1401,12 +1382,10 @@ export function useEditorIoAndShortcuts(params: any) {
         title: resolveTrimmedString(post.title),
         isFullLength: fullLength ?? false,
         artist: resolveTrimmedString(post.artists),
-        charter: resolveCommunityPostCharter(post.author),
         difficulty: resolveCommunityPostDifficulty(post.diff),
         difficultyLevel: Number.isFinite(Number(post.level)) && Number(post.level) > 0
           ? String(Math.round(Number(post.level)))
           : "",
-        offsetMs: 0,
         mvOffsetMs: 0,
       }));
 
@@ -1459,8 +1438,8 @@ export function useEditorIoAndShortcuts(params: any) {
       setChartMediaResources(Object.freeze({ bgm, cover, mv: null, illustBackground: null }));
       setAudioFileName(`test-${id}-bgm`); setAudioDurationSec(0);
       setMetadata((current: ChartMetadata) => ({...current, title: resolveTrimmedString(item.title),
-        artist: resolveTrimmedString(item.artists), charter: resolveTrimmedString(item.author), isFullLength: false, difficulty: "EXPERT",
-        difficultyLevel: Number.isFinite(item.rating) ? String(item.rating) : "", offsetMs: 0, mvOffsetMs: 0}));
+        artist: resolveTrimmedString(item.artists), isFullLength: false, difficulty: "EXPERT",
+        difficultyLevel: Number.isFinite(item.rating) ? String(item.rating) : "", mvOffsetMs: 0}));
       applyChartImportStatus(`已加载测试服谱面 ${id}`, summary);
       completeDownloadProgress(); finish(); return true;
     } catch (error) {
