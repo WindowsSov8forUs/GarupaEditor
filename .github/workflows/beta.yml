@@ -10,9 +10,9 @@ name: Beta Release
 # unpublished, and releases one beta with the notes of every PR merged since the last published release or beta.
 # When the batch plans a new version while the old one's betas still wait for their release, the run names the beta
 # Stable Release would take.
+# Triggered on push to main (not pull_request: closed) so GitHub Actions grants read/write cache scope on refs/heads/main.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [main]
 
 permissions:
@@ -25,7 +25,6 @@ concurrency:
 jobs:
   tag:
     name: Tag beta
-    if: github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -34,7 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -42,8 +41,7 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.event.pull_request.merge_commit_sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
         run: |
           repo="$GITHUB_REPOSITORY"
           git fetch --force --tags origin
@@ -88,6 +86,10 @@ jobs:
               gh api "repos/$repo/pulls/$number" --jq '{number, title, body, labels: [.labels[].name]}' >> "$RUNNER_TEMP/prs.jsonl"
             done
           done
+          if [ ! -s "$RUNNER_TEMP/prs.jsonl" ]; then
+            echo "::notice::没有未发布的 PR 合并，不发布测试版"
+            exit 0
+          fi
           plan="$(node scripts/release.mjs batch < "$RUNNER_TEMP/prs.jsonl")"
           echo "Batch: $plan"
           field() { node -p "JSON.parse(process.argv[1]).$1" "$plan"; }
@@ -95,10 +97,11 @@ jobs:
             echo "::notice::这批合并都带 no-beta 标签，不发布测试版"
             exit 0
           fi
+          refs="$(field 'numbers.map(number => "#" + number).join("、")')"
           planned="$(node -p "require('./package.json').version")"
           if [ -z "$(node scripts/release.mjs next-beta "$planned")" ]; then
             last="$(node scripts/release.mjs last-release)"
-            message="仓库里的版本号还是已发布的 $last，下一版还没定，这次合并（#$PR_NUMBER）没有发布测试版。决定下一版后在 dev 上运行 \`npm run set-version X.Y.Z\` 并合并进来，之后的测试版会带上这次的更新日志。"
+            message="仓库里的版本号还是已发布的 $last，下一版还没定，这次合并（$refs）没有发布测试版。决定下一版后在 dev 上运行 \`npm run set-version X.Y.Z\` 并合并进来，之后的测试版会带上这次的更新日志。"
             echo "::notice::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -134,7 +137,6 @@ jobs:
             fi
           fi
 
-          refs="$(field 'numbers.map(number => "#" + number).join("、")')"
           {
             echo "tag=v$version"
             echo "notes<<RELEASE_NOTES_EOF"
