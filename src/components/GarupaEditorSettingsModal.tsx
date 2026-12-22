@@ -129,7 +129,6 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
   const [draft, setDraft] = useState(() => fromProps(props));
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const scrollState = useRef({ value: 0 });
   const current = useRef(props);
   current.current = props;
   const sound = useOriginalUiSound();
@@ -139,7 +138,6 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
 
   useLayoutEffect(() => {
     if (props.open) {
-      scrollState.current.value = 0;
       setDraft(fromProps(current.current));
     }
   }, [props.open]);
@@ -298,7 +296,7 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
       motion="slide-left" busy={saving} onClose={() => void save()}>
       {props.open && (
         <div className="original-prefab-origin" style={{ left: pageOrigin.x, top: -pageOrigin.y }}>
-          <OriginalPageViewport model={page.model} bindings={page.bindings} scrollState={scrollState.current}
+          <OriginalPageViewport model={page.model} bindings={page.bindings}
             layout={{ scroll: "Contents/ScrollView", content: "Contents/ScrollView/Contents", bar: "Contents/ScrollBar",
               contentHeight: layout.contentHeight }}>
             {windowSection?.map((overlay, index) => (
