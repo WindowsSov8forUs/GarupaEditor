@@ -4,7 +4,7 @@ import { isNetworkUnreachable } from "../services/downloadError";
 import { userFacingReason } from "../services/userFacingError";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOriginalUiSound } from "./OriginalUiSound";
-import type { EditorSettingsModalProps } from "./EditorSettingsModal";
+import type { EditorOptionSettings } from "../chartCore";
 import { OriginalAuthoredDialog } from "./OriginalAuthoredDialog";
 import { OriginalPageViewport } from "./OriginalPageViewport";
 import { OriginalSkinSettingsPage } from "./OriginalSkinSettingsPage";
@@ -24,7 +24,19 @@ import { useOriginalSpecialSkinPreparation } from "./useOriginalSpecialSkinPrepa
 import { hasAppliedSpecialComponent, selectSpecialSkin, selectableSpecialSkins, specialSkinMaster, type SelectedSpecialSkin } from "./originalSpecialSkinSelection";
 
 /** `onSettingsError`'s message is the reason, written for users; empty when there is none to show. */
-type Props = EditorSettingsModalProps & { onSettingsError?: (message: string, unreachable?: boolean) => void };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  playbackFps: number;
+  playbackMvAlphaPercent: number;
+  playbackAllPerfectStatusDisplayMode: boolean;
+  onPlaybackFpsChange: (value: number) => void;
+  onPlaybackMvAlphaPercentChange: (value: number) => void;
+  onPlaybackAllPerfectStatusDisplayModeChange: (value: boolean) => void;
+  optionSettings: EditorOptionSettings;
+  onApplyOptionSettings: (value: EditorOptionSettings) => boolean | void | Promise<boolean | void>;
+  onSettingsError?: (message: string, unreachable?: boolean) => void;
+};
 const shell = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const tabComponents = [...shell.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);

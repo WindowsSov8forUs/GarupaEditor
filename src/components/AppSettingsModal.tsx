@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { EditorSettingsModalProps } from "./EditorSettingsModal";
+import type { EditorOptionSettings, WindowPreset } from "../chartCore";
 import { OriginalGameSettingsModal } from "./OriginalGameSettingsModal";
 import { GarupaEditorSettingsModal } from "./GarupaEditorSettingsModal";
 import { OriginalAuthoredDialog } from "./OriginalAuthoredDialog";
@@ -8,7 +8,23 @@ import { OriginalPrefabModel, ORIGINAL_PREFABS } from "./originalPrefabModel";
 import content from "../data/originalMenuContent.json";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 
-type AppSettingsModalProps = EditorSettingsModalProps & {
+type AppSettingsModalProps = {
+  open: boolean;
+  onClose: () => void;
+  windowPresetId: string;
+  playbackWindowPresetId: string;
+  playbackFps: number;
+  playbackMvAlphaPercent: number;
+  playbackAllPerfectStatusDisplayMode: boolean;
+  windowPresets: readonly WindowPreset[];
+  onWindowPresetIdChange: (value: string) => void;
+  onPlaybackWindowPresetIdChange: (value: string) => void;
+  onPlaybackFpsChange: (value: number) => void;
+  onPlaybackMvAlphaPercentChange: (value: number) => void;
+  onPlaybackAllPerfectStatusDisplayModeChange: (value: boolean) => void;
+  onApplyWindowPreset: (presetId: string) => void;
+  optionSettings: EditorOptionSettings;
+  onApplyOptionSettings: (value: EditorOptionSettings) => boolean | void | Promise<boolean | void>;
   resourcesReady: boolean;
   onReturnToTitle?: () => void;
   /** 新建工程: called once the menu has closed. */
@@ -116,8 +132,19 @@ export function AppSettingsModal(props: AppSettingsModalProps) {
         <OriginalMenuCell item={item} large={positions[index]!.large} />
       </div>)}
     </OriginalAuthoredDialog>
-    {props.resourcesReady && <OriginalGameSettingsModal {...props} open={(props.open && settingsOpen) || !!props.optionsOpen}
-      onClose={() => { setSettingsOpen(false); props.onOptionsClose?.(); }} />}
+    {props.resourcesReady && <OriginalGameSettingsModal
+      open={(props.open && settingsOpen) || !!props.optionsOpen}
+      onClose={() => { setSettingsOpen(false); props.onOptionsClose?.(); }}
+      playbackFps={props.playbackFps}
+      playbackMvAlphaPercent={props.playbackMvAlphaPercent}
+      playbackAllPerfectStatusDisplayMode={props.playbackAllPerfectStatusDisplayMode}
+      onPlaybackFpsChange={props.onPlaybackFpsChange}
+      onPlaybackMvAlphaPercentChange={props.onPlaybackMvAlphaPercentChange}
+      onPlaybackAllPerfectStatusDisplayModeChange={props.onPlaybackAllPerfectStatusDisplayModeChange}
+      optionSettings={props.optionSettings}
+      onApplyOptionSettings={props.onApplyOptionSettings}
+      onSettingsError={props.onSettingsError}
+    />}
     {props.resourcesReady && <GarupaEditorSettingsModal
       open={props.open && garupaSettingsOpen}
       onClose={() => setGarupaSettingsOpen(false)}

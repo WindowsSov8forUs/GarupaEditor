@@ -2149,14 +2149,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         windowPresetId={windowPresetId}
         playbackWindowPresetId={playbackWindowPresetId}
         playbackFps={playbackFps}
-        playbackMvMode={playbackMvMode}
         playbackMvAlphaPercent={playbackMvAlphaPercent}
         playbackAllPerfectStatusDisplayMode={playbackAllPerfectStatusDisplayMode}
         windowPresets={WINDOW_SIZE_PRESETS}
         onWindowPresetIdChange={setWindowPresetId}
         onPlaybackWindowPresetIdChange={setPlaybackWindowPresetId}
         onPlaybackFpsChange={setPlaybackFps}
-        onPlaybackMvModeChange={setPlaybackMvMode}
         onPlaybackMvAlphaPercentChange={setPlaybackMvAlphaPercent}
         onPlaybackAllPerfectStatusDisplayModeChange={setPlaybackAllPerfectStatusDisplayMode}
         onApplyWindowPreset={presetId => void applyWindowPresetById(presetId)}
