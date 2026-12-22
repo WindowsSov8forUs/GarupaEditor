@@ -73,7 +73,7 @@ jobs:
           echo "Batch: $plan"
           field() { node -p "JSON.parse(process.argv[1]).$1" "$plan"; }
           if [ "$(field release)" != "true" ]; then
-            echo "::notice::这批合并都带 no-beta 标签，不发布测试版"
+            echo "::notice::这批合并都带 skip-release 标签，不发布测试版"
             exit 0
           fi
           refs="$(field 'numbers.map(number => "#" + number).join("、")')"

@@ -143,11 +143,11 @@ export function prNotes(body, title) {
 
 /**
  * A beta for the pull requests merged since the last published release or beta, oldest first (merges close together
- * make one beta: the later run cancels the earlier). PRs labelled `no-beta` add nothing; the batch is released when
+ * make one beta: the later run cancels the earlier). PRs labelled `skip-release` add nothing; the batch is released when
  * any other is in it.
  */
 export function batch(prs) {
-  const counted = prs.filter(pr => !(pr.labels ?? []).includes("no-beta"));
+  const counted = prs.filter(pr => !(pr.labels ?? []).includes("skip-release"));
   return {
     release: counted.length > 0,
     notes: counted.map(pr => prNotes(pr.body, pr.title)).join("\n"),
