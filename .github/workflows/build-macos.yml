@@ -41,6 +41,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RAW_TAG: ${{ inputs.tag }}
           SIGNING: ${{ env.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
