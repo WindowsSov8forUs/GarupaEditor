@@ -288,20 +288,17 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
 }
 
 /**
- * The desktop editor's 窗口 section on the 演出设定 page. Each row is the page's own
- * rhythm-icon caption and size stepper, placed below the combo section with the
- * authored section gap and row pitch; the stepper wraps like the page's numbers.
+ * The desktop editor's 窗口 section for the GarupaEditor 设置 page. Each row reuses the
+ * 演出设定 page's rhythm-icon caption and size stepper with its authored row pitch, placed
+ * at the given `sectionY`; the stepper wraps like the page's numbers.
  */
 export function buildOriginalWindowSection(draft: OriginalWindowDraft,
   update: (change: (previous: OriginalWindowDraft) => OriginalWindowDraft) => void,
-  presets: readonly OriginalWindowPreset[], defaults: { window: string; playbackWindow: string }) {
+  presets: readonly OriginalWindowPreset[], defaults: { window: string; playbackWindow: string },
+  sectionY: number) {
   const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
   const root = "Contents/ScrollView/Contents";
   const rhythm = source.nodeAt(`${root}/RhythmIcon`), combo = source.nodeAt(`${root}/Combo`);
-  const rhythmLast = source.nodeAt(`${root}/RhythmIcon/VisibleTapLaneEffect`);
-  const comboLast = source.nodeAt(`${root}/Combo/ComboHorizontalPosition`);
-  const sectionY = combo.position.y + comboLast.position.y
-    - (rhythm.position.y + rhythmLast.position.y - combo.position.y);
   const rowYs = [source.nodeAt(`${root}/RhythmIcon/HiSpeed`).position.y, source.nodeAt(`${root}/RhythmIcon/NoteSize`).position.y];
   const stepper = source.components.get(569)!;
   const caption = source.nodeAt(`${root}/RhythmIcon/OptionPageCaption`);

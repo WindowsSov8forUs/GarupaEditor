@@ -19,6 +19,7 @@ const SOUNDS: Readonly<Record<number, { name: string; slot: string; cueLimit?: n
 interface OriginalUiSoundChannel {
   play(type: number): void;
   previewVolume(percent: number | null): void;
+  previewMasterVolume(percent: number | null): void;
 }
 const Context = createContext<OriginalUiSoundChannel | null>(null);
 export const useOriginalUiSound = () => useContext(Context);
@@ -35,6 +36,7 @@ export function OriginalUiSoundProvider({ volumePercent, masterPercent, onError,
   const live = useRef({ volumePercent, masterPercent, onError });
   live.current = { volumePercent, masterPercent, onError };
   const preview = useRef<number | null>(null);
+  const previewMaster = useRef<number | null>(null);
   const loaded = useRef<ReadonlyMap<string, AudioBuffer> | null>(null);
   const runtime = useRef<{ play: (type: number, buffer: AudioBuffer, gain: number, limit?: number) => void } | null>(null);
   useEffect(() => {
@@ -137,11 +139,16 @@ export function OriginalUiSoundProvider({ volumePercent, masterPercent, onError,
         throw new Error("Original UI SE volume must be in [0,100].");
       preview.current = percent;
     },
+    previewMasterVolume(percent) {
+      if (percent !== null && (!Number.isFinite(percent) || percent < 0 || percent > 100))
+        throw new Error("Original UI master volume must be in [0,100].");
+      previewMaster.current = percent;
+    },
     play(type) {
       if (type === 0) return;
       const cue = SOUNDS[type], name = cue?.name, buffer = name && loaded.current?.get(name);
       if (!buffer) return; // Preparation failures are reported by the resource owner, never replaced by another SE.
-      const gain = (preview.current ?? live.current.volumePercent) * live.current.masterPercent / 10000;
+      const gain = (preview.current ?? live.current.volumePercent) * (previewMaster.current ?? live.current.masterPercent) / 10000;
       if (!Number.isFinite(gain) || gain < 0 || gain > 1) throw new Error("Invalid original UI SE gain.");
       try { runtime.current?.play(type, buffer, gain, cue.cueLimit); }
       catch (error) { live.current.onError(`UI SE: ${String(error)}`); }
