@@ -1,0 +1,60 @@
+name: Update updater manifests
+description: Regenerate beta.json / stable.json from a published release and its signed installer assets.
+
+inputs:
+  tag:
+    description: Release tag (vX.Y.Z or vX.Y.Z-pre)
+    required: true
+  token:
+    description: GitHub token with contents write permission
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The app's updater reads beta.json (betas) or stable.json (releases), assets of the release `updater`.
+    # A published release goes into its channels' manifests unless they already offer a newer version.
+    # GET /releases/tags/$TAG returns HTTP 404 for drafts and deleted tags; skip those without failing.
+    - name: Update updater manifests
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        repo="$GITHUB_REPOSITORY"
+        work="$RUNNER_TEMP/updater"
+        rm -rf "$work"
+        mkdir -p "$work/sigs"
+        if ! gh api "repos/$repo/releases/tags/$TAG" > "$work/release.json" 2>"$work/api.err"; then
+          if grep -q "HTTP 404" "$work/api.err"; then
+            echo "::notice::$TAG 尚未发布或已被删除，跳过更新清单写入"
+            exit 0
+          fi
+          cat "$work/api.err" >&2
+          exit 1
+        fi
+        gh release download "$TAG" --repo "$repo" --pattern '*.sig' --dir "$work/sigs" || true
+        node scripts/release.mjs manifest "$work/release.json" "$work/sigs" > "$work/manifest.json"
+        if [ "$(node -p "Object.keys(require('$work/manifest.json').platforms).length")" = 0 ]; then
+          echo "::notice::$TAG 没有签名的安装包，不写入更新清单"
+          exit 0
+        fi
+        ensure_updater_release() {
+          gh release view updater --repo "$repo" >/dev/null 2>&1 && return 0
+          gh release create updater --repo "$repo" --target main --prerelease --title "自动更新清单" \
+            --notes "GarupaEditor 应用内更新读取的清单与前端文件（beta.json / stable.json：安装包；frontend-*.json 与 f-*：前端热更新），由发布流程自动维护，请勿删除。"
+        }
+        ensure_updater_release
+        version="$(node -p "require('$work/manifest.json').version")"
+        for channel in $(node --input-type=module -e "import { manifestChannels } from './scripts/release.mjs'; console.log(manifestChannels(process.argv[1]).join(' '))" "$version"); do
+          if gh release download updater --repo "$repo" --pattern "$channel.json" --output "$work/old-$channel.json" --clobber 2>/dev/null; then
+            old="$(node -p "require('$work/old-$channel.json').version")"
+            if [ "$(node scripts/release.mjs newer "$old" "$version")" = true ]; then
+              echo "$channel.json keeps $old (newer than $version)"
+              continue
+            fi
+          fi
+          cp "$work/manifest.json" "$work/$channel.json"
+          gh release upload updater "$work/$channel.json" --repo "$repo" --clobber
+          echo "$channel.json -> $version"
+        done
