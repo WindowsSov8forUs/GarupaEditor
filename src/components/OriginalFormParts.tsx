@@ -167,7 +167,7 @@ export function OriginalStepStepper({ label, text, canIncrease, canDecrease, onI
   label: string; text: string; canIncrease: boolean; canDecrease: boolean; onIncrease(): void; onDecrease(): void;
   disabled?: boolean;
   /** Typing in the value field: its text (shown in place of `text`) and its change. */
-  editable?: { value: string; onChange(value: string): void };
+  editable?: { value: string; onChange(value: string): void; onFocus?(): void; onBlur?(): void };
 }) {
   const model = useMemo(() => new OriginalPrefabModel(stepperPrefab, {
     nodes: Object.fromEntries(["SuperMinusButton", "MinusButton", "PlusButton", "SuperPlusButton", "DefaultButton"]
@@ -188,6 +188,7 @@ export function OriginalStepStepper({ label, text, canIncrease, canDecrease, onI
         const data = stepperValueText.data;
         return <input type="text" inputMode="decimal" aria-label={label} className="original-stepper-editor"
           value={editable.value} disabled={disabled} onChange={event => editable.onChange(event.target.value)}
+          onFocus={editable.onFocus} onBlur={editable.onBlur}
           style={{ left: labelRect.x, top: labelRect.y, width: labelRect.width, height: labelRect.height,
             fontSize: data.mFontSize, fontWeight: data.mFontStyle === 1 ? 700 : 400, letterSpacing: data.mSpacingX,
             color: `rgba(${data.mColor.r * 255},${data.mColor.g * 255},${data.mColor.b * 255},${data.mColor.a})`,

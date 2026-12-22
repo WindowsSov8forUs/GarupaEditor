@@ -74,6 +74,8 @@ type SettingsSnapshotV1 = {
   playbackMvMode?: boolean;
   playbackMvAlphaPercent?: number;
   playbackAllPerfectStatusDisplayMode?: boolean;
+  playbackLinePositionPercent?: number;
+  playbackFollowEnabled?: boolean;
   uploadCommunityPostContent?: string;
   uploadCommunityPostTags?: BestdoriPostTag[];
   skinSelection?: Record<string, unknown>;
@@ -169,6 +171,8 @@ export function useEditorSessionCache(params: any) {
     playbackMvMode,
     playbackMvAlphaPercent,
     playbackAllPerfectStatusDisplayMode,
+    playbackLinePositionPercent,
+    isPlaybackFollowEnabled,
     WINDOW_SIZE_PRESETS,
     normalizeMetadata,
     normalizeSettings,
@@ -203,6 +207,8 @@ export function useEditorSessionCache(params: any) {
     setPlaybackMvMode,
     setPlaybackMvAlphaPercent,
     setPlaybackAllPerfectStatusDisplayMode,
+    setPlaybackLinePositionPercent,
+    setPlaybackFollowEnabled,
     applyWindowPresetById,
     applyBestdoriSkinSelection,
     clearSelection,
@@ -319,6 +325,15 @@ export function useEditorSessionCache(params: any) {
           const resolvedPlaybackAllPerfectStatusDisplayMode =
             resolveSimulatorAllPerfectStatusDisplayMode(snapshot.playbackAllPerfectStatusDisplayMode);
           setPlaybackAllPerfectStatusDisplayMode(resolvedPlaybackAllPerfectStatusDisplayMode);
+          const rawPlaybackLinePosition = Number(snapshot.playbackLinePositionPercent);
+          const resolvedPlaybackLinePositionPercent = Number.isFinite(rawPlaybackLinePosition)
+            ? Math.max(0, Math.min(100, Math.round(rawPlaybackLinePosition)))
+            : 0;
+          setPlaybackLinePositionPercent(resolvedPlaybackLinePositionPercent);
+          const resolvedPlaybackFollowEnabled = typeof snapshot.playbackFollowEnabled === "boolean"
+            ? snapshot.playbackFollowEnabled
+            : true;
+          setPlaybackFollowEnabled(resolvedPlaybackFollowEnabled);
 
           const nextUploadCommunityPostContent = normalizeOptionalText(snapshot.uploadCommunityPostContent) ?? "";
           setUploadCommunityPostContent(nextUploadCommunityPostContent);
@@ -357,6 +372,8 @@ export function useEditorSessionCache(params: any) {
             playbackMvMode: resolvedPlaybackMvMode,
             playbackMvAlphaPercent: resolvedPlaybackMvAlphaPercent,
             playbackAllPerfectStatusDisplayMode: resolvedPlaybackAllPerfectStatusDisplayMode,
+            playbackLinePositionPercent: resolvedPlaybackLinePositionPercent,
+            playbackFollowEnabled: resolvedPlaybackFollowEnabled,
             uploadCommunityPostContent: nextUploadCommunityPostContent,
             uploadCommunityPostTags: nextUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
@@ -740,6 +757,8 @@ export function useEditorSessionCache(params: any) {
             playbackMvMode,
             playbackMvAlphaPercent,
             playbackAllPerfectStatusDisplayMode,
+            playbackLinePositionPercent,
+            playbackFollowEnabled: isPlaybackFollowEnabled,
             uploadCommunityPostContent: normalizedUploadCommunityPostContent,
             uploadCommunityPostTags: normalizedUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
@@ -775,6 +794,8 @@ export function useEditorSessionCache(params: any) {
     playbackMvMode,
     playbackMvAlphaPercent,
     playbackAllPerfectStatusDisplayMode,
+    playbackLinePositionPercent,
+    isPlaybackFollowEnabled,
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,

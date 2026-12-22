@@ -850,6 +850,7 @@ export function useEditorGeometry(params: any) {
     yToTime,
     beatToY,
     yToBeat,
+    readAnchorTime,
     handlePlayfieldScroll,
     getNoteSpanLanes,
     getLaneSpanBounds,

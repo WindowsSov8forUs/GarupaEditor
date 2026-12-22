@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { OriginalMusicFilterDialog, MusicFilterHeading, MusicFilterRadioOptions, originalMusicFilterGroupCenter,
   originalMusicFilterHeadingGap, originalMusicFilterHeadingToControl, originalMusicFilterSectionCenter, originalMusicFilterTwoRowGroupHeight,
   type MusicFilterFields } from "../OriginalMusicFilterDialog";
@@ -38,7 +39,8 @@ const ALL_TIMING_GROUPS = "\u0000all";
  */
 export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahiro, onHabahiroChange, laneCount, onLaneCountChange,
   onSongInformation, onEditSongInformation, onExportProject, exportBusy, onExportBestdoriV2, onPublishTestServer, onPublishBestdori,
-  onPublishNotGarupa, onEditCode, timingGroupView, stage }: {
+  onPublishNotGarupa, onEditCode, timingGroupView, stage,
+  playbackLinePositionPercent, onPlaybackLinePositionChange, playbackFollowEnabled, onPlaybackFollowChange }: {
   open: boolean; onClose(): void;
   /** 查看: opens the song information page. */
   onSongInformation(): void;
@@ -67,6 +69,8 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
    * get new notes.
    */
   timingGroupView?: { value: string | null; groups: readonly string[]; onChange(group: string | null): void };
+  playbackLinePositionPercent: number; onPlaybackLinePositionChange(value: number): void;
+  playbackFollowEnabled: boolean; onPlaybackFollowChange(value: boolean): void;
 }) {
   const modeTop = originalMusicFilterHeadingGap;
   const optionsTop = modeTop + HEADING_TO_OPTIONS;
@@ -81,7 +85,18 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
   // 时间组视图 (ExGarupa) follows the lane stepper as 轨道数 follows 模式, its list placed as the lane stepper.
   const timingGroupTop = laneRowTop + originalMusicFilterHeadingToControl;
   const timingGroupRowTop = timingGroupTop + originalMusicFilterHeadingToControl;
-  const stageTop = (timingGroupView ? timingGroupRowTop : laneRowTop) + originalMusicFilterHeadingToControl;
+  const [positionDraft, setPositionDraft] = useState<string | null>(null);
+  useEffect(() => { if (!open) setPositionDraft(null); }, [open]);
+  const roundedPosition = Math.round(playbackLinePositionPercent);
+  const stepPosition = (delta: number) => {
+    setPositionDraft(null);
+    onPlaybackLinePositionChange(roundedPosition + delta);
+  };
+  const playbackPosTop = (timingGroupView ? timingGroupRowTop : laneRowTop) + originalMusicFilterHeadingToControl;
+  const playbackPosRowTop = playbackPosTop + originalMusicFilterHeadingToControl;
+  const playbackFollowTop = playbackPosRowTop + originalMusicFilterHeadingToControl;
+  const playbackFollowOptionsTop = playbackFollowTop + HEADING_TO_OPTIONS;
+  const stageTop = playbackFollowOptionsTop + originalMusicFilterHeadingToControl;
   const stageEnableTop = stageTop + modeTop;
   const stageViewTop = stageEnableTop + originalMusicFilterTwoRowGroupHeight - OPTION_ROW;
   const stageOptionsTop = stageViewTop + HEADING_TO_OPTIONS;
@@ -132,6 +147,25 @@ export function EditorOptionsDrawer({ open, onClose, mode, onModeChange, habahir
                 .map(id => ({ key: id, label: timingGroupDisplayName(id) }))]} />
         </div>
       </>}
+      <MusicFilterHeading text="播放线位置" top={top + playbackPosTop} kind="difficulty" />
+      <div data-playback-line-position-row style={centred(top + playbackPosRowTop)}>
+        <OriginalStepStepper label="播放线位置" text={`${roundedPosition}%`}
+          canDecrease={roundedPosition > 0} canIncrease={roundedPosition < 100}
+          onDecrease={() => stepPosition(-5)} onIncrease={() => stepPosition(5)}
+          editable={{
+            value: positionDraft ?? `${roundedPosition}%`,
+            onFocus: () => setPositionDraft(String(roundedPosition)),
+            onBlur: () => setPositionDraft(null),
+            onChange: raw => {
+              const digits = raw.replace(/[^0-9]/g, "");
+              setPositionDraft(digits);
+              if (digits.length > 0) onPlaybackLinePositionChange(Number(digits));
+            },
+          }} />
+      </div>
+      <MusicFilterHeading text="播放时跟随" top={top + playbackFollowTop} kind="difficulty" />
+      <MusicFilterRadioOptions options={["开", "关"]} value={playbackFollowEnabled ? 0 : 1} top={top + playbackFollowOptionsTop}
+        typography={{ labelWidth: 138 }} onChange={index => onPlaybackFollowChange(index === 0)} />
       <MusicFilterHeading text="指令谱" top={top + stageTop} />
       <MusicFilterHeading text="启用指令谱" top={top + stageEnableTop} kind="difficulty" />
       <MusicFilterRadioOptions options={["是", "否"]} value={stage.enabled ? 0 : 1} top={top + stageEnableTop + HEADING_TO_OPTIONS}

@@ -1757,7 +1757,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               {flatTrackLane && <div className="editor-track-lane-tile" style={{ backgroundImage: `url("${flatTrackLane}")`, width: FIELD_WIDTH_LANES * LANE_WIDTH }} />}
             </div>
           </div>}
-          {isPlaybackPlaying && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: playbackInsetBottom,
+          {isPlaybackPlaying && vm.isPlaybackFollowEnabled && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: playbackInsetBottom,
             ...trackZone }} />}
           {isSkinReady ? (
             <div
@@ -1859,11 +1859,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                     <div ref={playbackGuideHostRef} className="playback-guide" style={{ display: "none" }}>
                       <div className="playback-guide-line" />
                       <div ref={playbackGuideLabelRef} className="playback-guide-label" aria-hidden="true" />
-                    </div>
-                  )}
-                  {isPlayToolSelected && isPlaybackPlaying && (
-                    <div ref={playbackRuntimeLineRef} className="playback-runtime-line-host" style={{ display: "none" }}>
-                      <div className="playback-runtime-line" />
                     </div>
                   )}
                 </div>
@@ -2060,6 +2055,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                   </div>
                   {stage.active && <StageBoard key={stage.expandedGroup ?? "none"} editor={stage} axis={vm.stageAxis}
                     multi={vm.isMultiSelectMode} height={scrollHostHeight} />}
+                  {isPlaybackPlaying && !vm.isPlaybackFollowEnabled && (
+                    <div ref={playbackRuntimeLineRef} className="playback-runtime-line-host"
+                      style={{ display: "none", zIndex: stage.active ? 3 : undefined }}>
+                      <div className="playback-runtime-line" />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2187,6 +2188,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         laneCount={vm.settings.laneCount} onLaneCountChange={vm.setLaneCount}
         timingGroupView={vm.isExGarupaEnabled ? { value: vm.timingGroupView, groups: vm.timingGroupIds,
           onChange: vm.setTimingGroupView } : undefined}
+        playbackLinePositionPercent={vm.playbackLinePositionPercent}
+        onPlaybackLinePositionChange={vm.setPlaybackLinePosition}
+        playbackFollowEnabled={vm.isPlaybackFollowEnabled}
+        onPlaybackFollowChange={vm.setPlaybackFollowEnabled}
         onSongInformation={() => { setEditorOptionsOpen(false); setPageStack(stack => openDetailPage(stack, "song")); }}
         onEditSongInformation={() => { setEditorOptionsOpen(false); openSongEdit(false, stack => openDetailPage(stack, "songEdit")); }}
         onExportProject={() => { setEditorOptionsOpen(false); void vm.projectFiles.save(); }} exportBusy={vm.projectFiles.busy}

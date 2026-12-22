@@ -202,7 +202,6 @@ const TIMELINE_REFERENCE_BPM = 120;
 const PLAYBACK_SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 const PLAYBACK_SE_POOL_SIZE = 8;
 const PLAYBACK_SE_TRIGGER_LEAD_SEC = 0.02;
-const PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX = 8;
 const STATIC_RENDER_WINDOW_READY_EVENT = "static-render:ready";
 /** A HABAHIRO live's field before its lane change (the simulator's habahiro-before-field). */
 const HABAHIRO_BEFORE_FIELD = "ingameskin/fieldskin/skin00";
@@ -2676,6 +2675,8 @@ function ChartEditorController() {
     playbackMvMode,
     playbackMvAlphaPercent,
     playbackAllPerfectStatusDisplayMode,
+    playbackLinePositionPercent,
+    isPlaybackFollowEnabled,
     WINDOW_SIZE_PRESETS,
     normalizeMetadata,
     normalizeSettings,
@@ -2711,6 +2712,8 @@ function ChartEditorController() {
     setPlaybackMvMode,
     setPlaybackMvAlphaPercent,
     setPlaybackAllPerfectStatusDisplayMode,
+    setPlaybackLinePositionPercent,
+    setPlaybackFollowEnabled: setIsPlaybackFollowEnabledState,
     applyWindowPresetById,
     applyBestdoriSkinSelection,
     clearSelection,
@@ -2809,6 +2812,7 @@ function ChartEditorController() {
     findNoteAtGridPoint,
     findNoteNearestAtBoardPoint,
     getNoteCenterAt,
+    readAnchorTime,
     findPlacementOverlaps,
     resolveBoardPlacement,
     finishSelectionDrag,
@@ -3260,7 +3264,7 @@ function ChartEditorController() {
   const updatePlaybackRuntimeLine = useCallback((timeSec: number) => {
     const host = playbackRuntimeLineRef.current;
     const playfield = playfieldRef.current;
-    if (!host || !playfield || !isPlayToolSelected || !playbackIsPlayingRef.current) {
+    if (!host || !playfield || !playbackIsPlayingRef.current || playbackLineModeRef.current === "follow") {
       if (host && host.style.display !== "none") {
         host.style.display = "none";
       }
@@ -3269,20 +3273,11 @@ function ChartEditorController() {
 
     const viewportHeight = Math.max(1, playfield.clientHeight);
     const viewportTop = playfield.scrollTop;
-    const playbackWorldY = timeToY(timeSec);
-    let localY = playbackWorldY - viewportTop;
-    if (playbackLineModeRef.current === "follow") {
-      const ratioFromBottom = clamp(viewportPlaybackPositionPercent / 100, 0, 1);
-      const anchorInViewport = viewportHeight * (1 - ratioFromBottom);
-      const yInViewport = playbackWorldY - viewportTop;
-      const maxScrollTop = Math.max(0, scrollContentHeight - viewportHeight);
-      const isViewportPinnedAtTop = viewportTop <= PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX;
-      const isViewportPinnedAtBottom =
-        viewportTop >= maxScrollTop - PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX;
-      localY = (isViewportPinnedAtTop || isViewportPinnedAtBottom)
-        ? Math.max(anchorInViewport, yInViewport)
-        : anchorInViewport;
-    }
+    const liveTime = Math.min(totalDurationSec, readAnchorTime(playfield));
+    const worldY = isSvPreviewEnabled
+      ? displayAxis.timeToY(liveTime) - (displayAxis.distanceAtTime(timeSec) - displayAxis.distanceAtTime(liveTime))
+      : timeToY(timeSec);
+    const localY = worldY - viewportTop;
 
     const dpr = Math.max(1, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
     const snappedLocalY = Math.round(localY * dpr) / dpr;
@@ -3301,7 +3296,7 @@ function ChartEditorController() {
     if (host.style.display !== "block") {
       host.style.display = "block";
     }
-  }, [clamp, isPlayToolSelected, viewportPlaybackPositionPercent, scrollContentHeight, timeToY]);
+  }, [displayAxis, isSvPreviewEnabled, readAnchorTime, timeToY, totalDurationSec]);
 
   const flushPlaybackGuide = useCallback(() => {
     playbackGuideRafRef.current = null;
@@ -3352,10 +3347,10 @@ function ChartEditorController() {
   }, [hasUploadedAudio, isPlayToolSelected, playbackCeilingSec, queuePlaybackGuide]);
 
   useEffect(() => {
-    if (!isPlayToolSelected || !isPlaybackPlaying) {
+    if (!isPlaybackPlaying || isPlaybackFollowEnabled) {
       hidePlaybackRuntimeLine();
     }
-  }, [hidePlaybackRuntimeLine, isPlayToolSelected, isPlaybackPlaying]);
+  }, [hidePlaybackRuntimeLine, isPlaybackFollowEnabled, isPlaybackPlaying]);
 
   const stopAllPlaybackSoundEffects = useCallback(() => {
     for (const pool of playbackSePoolBySrcRef.current.values()) {
@@ -3517,9 +3512,8 @@ function ChartEditorController() {
     if (!playfield) {
       return 0;
     }
-    const bottomY = playfield.scrollTop + playfield.clientHeight - judgeInsetBottom;
-    return clamp(yToTime(bottomY), 0, Math.max(0, playbackCeilingSec));
-  }, [clamp, playbackCeilingSec, judgeInsetBottom, yToTime]);
+    return Math.min(readAnchorTime(playfield), Math.max(0, playbackCeilingSec));
+  }, [playbackCeilingSec, readAnchorTime]);
 
   const syncPlaybackViewport = useCallback((timeSec: number) => {
     if (playbackLineModeRef.current !== "follow") {
@@ -4407,8 +4401,12 @@ function ChartEditorController() {
     setPlaybackVolumePercent((previous) => clamp(previous + delta * 5, 0, 100));
   }, [clamp]);
 
+  const setPlaybackLinePosition = useCallback((value: number) => {
+    setPlaybackLinePositionPercent(Math.round(clamp(Number.isFinite(value) ? value : 0, 0, 100)));
+  }, [clamp]);
+
   const stepPlaybackPosition = useCallback((delta: number) => {
-    setPlaybackLinePositionPercent((previous) => clamp(previous + delta, 0, 100));
+    setPlaybackLinePositionPercent((previous) => Math.round(clamp(previous + delta, 0, 100)));
   }, [clamp]);
 
   const setPlaybackFollowEnabled = useCallback((value: boolean) => {
@@ -6264,6 +6262,7 @@ function ChartEditorController() {
         playbackVolumeLabel,
         playbackPositionLabel,
         isPlaybackFollowEnabled,
+        setPlaybackLinePosition,
         setPlaybackFollowEnabled,
         canStepPlaybackSpeedDown,
         canStepPlaybackSpeedUp,
