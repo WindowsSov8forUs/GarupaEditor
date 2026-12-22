@@ -154,18 +154,27 @@ function updateDescription(offer: UpdateOffer) {
 
 function UpdateDetails({ offer }: { offer: UpdateOffer }) {
   const date = offer.kind === "frontend" ? "" : releaseDate(offer.publishedAt);
-  const notes = offer.notes.replace(/^[-*] /gm, "・").replace(/`/g, "").trim();
+  const rawNotes = offer.notes.replace(/\r\n?/g, "\n").replace(/`/g, "").trim();
+  const noteEntries = rawNotes ? rawNotes.split("\n").flatMap(line => {
+    const heading = /^###\s+(.+)$/.exec(line);
+    if (heading) return [{ heading: true, text: heading[1]!.trim() }];
+    return line.trim().length > 0 ? [{ heading: false, text: line.replace(/^[-*] /, "・") }] : [];
+  }) : [];
   const versions = `${APP_VERSION} → ${offer.version}${date ? `（${date}）` : ""}`;
   return <>
     <OriginalFormMessage lines={2} text={`发现新版本 ${versions}\n${updateDescription(offer)}`} />
-    {notes && <div className="setting-block">
+    {noteEntries.length > 0 && <div className="setting-block">
       <OriginalFormSubtitle text="更新内容" />
       <div style={{ position: "relative", padding: "12px 18px" }}>
         <OriginalSprite sprite="bg_form_text" scale={1} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
         <div className="transfer-page" aria-label="更新日志" tabIndex={0}
-          style={{ position: "relative", padding: 0, lineHeight: UPDATE_NOTES_LINE_HEIGHT,
+          style={{ position: "relative", display: "block", padding: 0, lineHeight: UPDATE_NOTES_LINE_HEIGHT,
             maxHeight: `${5 * UPDATE_NOTES_LINE_HEIGHT}em`, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-            overscrollBehavior: "contain" }}>{notes}</div>
+            overscrollBehavior: "contain" }}>
+          {noteEntries.map((entry, index) => entry.heading
+            ? <div key={index} style={{ fontWeight: 700, color: "var(--accent)", marginTop: index === 0 ? 0 : "0.4em" }}>{entry.text}</div>
+            : <div key={index}>{entry.text}</div>)}
+        </div>
       </div>
     </div>}
   </>;
