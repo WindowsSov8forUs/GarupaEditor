@@ -1,11 +1,11 @@
 // node --test scripts/release.test.mjs
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  batch, compareVersions, frontendFiles, frontendManifest, manifestChannels, updaterManifest, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes, releaseNotes,
+  batch, changelogNotes, compareVersions, frontendFiles, frontendManifest, manifestChannels, updaterManifest, lastRelease, nextBeta, outdatedPrereleases, pendingBetas, prNotes,
   wixVersion, wrapNotes,
 } from "./release.mjs";
 
@@ -31,19 +31,18 @@ test("betas are numbered after the planned version", () => {
   assert.equal(nextBeta([...TAGS, "0.4.1-beta.1", "0.4.1"], "0.5.0"), "0.5.0-beta.1");
 });
 
-const release = (tag, notes, extra = {}) => ({ tag_name: `v${tag}`, id: tag, draft: false,
-  body: notes ? `${wrapNotes(notes)}\n\n来自 #1` : "自动构建", ...extra });
+const release = (tag, extra = {}) => ({ tag_name: `v${tag}`, id: tag, draft: false, body: "自动构建", ...extra });
 
 test("the betas waiting for a release, oldest version first", () => {
   const releases = [release("0.4.0"), release("0.4.0-rc.7"), release("0.4.1-beta.1"), release("0.4.1-beta.3"),
-    release("0.4.1-beta.2"), release("0.5.0-beta.1"), release("0.5.0-beta.2", null, { draft: true })];
+    release("0.4.1-beta.2"), release("0.5.0-beta.1"), release("0.5.0-beta.2", { draft: true })];
   assert.deepEqual(pendingBetas(releases), [{ version: "0.4.1", tag: "v0.4.1-beta.3" }, { version: "0.5.0", tag: "v0.5.0-beta.1" }]);
   assert.deepEqual(pendingBetas([...releases, release("0.4.1")]), [{ version: "0.5.0", tag: "v0.5.0-beta.1" }]);
   assert.deepEqual(pendingBetas([release("0.4.0")]), []);
 });
 
 test("a release makes its round's pre-releases outdated", () => {
-  const releases = [release("0.4.0"), release("0.4.0-rc.7"), release("0.4.1-beta.1"), release("0.4.1-beta.2", null, { draft: true }),
+  const releases = [release("0.4.0"), release("0.4.0-rc.7"), release("0.4.1-beta.1"), release("0.4.1-beta.2", { draft: true }),
     release("0.5.0-beta.1")];
   assert.deepEqual(outdatedPrereleases(releases, "0.4.1").map(({ tag }) => tag), ["v0.4.1-beta.1", "v0.4.1-beta.2"]);
   assert.deepEqual(outdatedPrereleases(releases, "0.5.0").map(({ tag }) => tag), ["v0.4.1-beta.1", "v0.4.1-beta.2", "v0.5.0-beta.1"]);
@@ -67,14 +66,48 @@ test("PR notes come from the 更新日志 section", () => {
   assert.equal(prNotes("## 更新日志\n\n- \n\n## 说明\n", "fix: 标题"), "- fix: 标题");
 });
 
-test("a release gathers its betas' notes since the last release", () => {
-  const releases = [
-    release("0.5.0-beta.1", "- C"), release("0.4.1-beta.2", "- B"), release("0.4.1-beta.1", "- A"),
-    release("0.4.0"), release("0.4.0-rc.7", "- 旧的"), release("0.5.0-beta.2", "- 草稿", { draft: true }),
-  ];
-  assert.equal(releaseNotes("0.5.0", releases), "- A\n- B\n- C");
-  assert.equal(releaseNotes("0.4.1", releases), "- A\n- B");
-  assert.equal(releaseNotes("0.5.0", [...releases, release("0.4.1")]), "- C");
+test("stable release notes come from CHANGELOG.md with strict group and bullet validation", () => {
+  const sample = [
+    "# 更新日志",
+    "",
+    "## 0.6.0",
+    "<!-- 注释 -->",
+    "### 新增",
+    "- 第一条",
+    "- 第二条",
+    "",
+    "### 改进",
+    "- 改进项",
+    "",
+    "## 0.5.0",
+    "### 修复",
+    "- 旧版本条目",
+    "",
+    "# 附录",
+    "- 不应混入",
+  ].join("\n");
+  const expected = "### 新增\n\n- 第一条\n- 第二条\n\n### 改进\n\n- 改进项";
+  assert.equal(changelogNotes(sample, "0.6.0"), expected);
+  assert.equal(changelogNotes(sample, "v0.6.0"), expected);
+  assert.equal(changelogNotes(sample.replace(/\n/g, "\r\n"), "0.6.0"), expected);
+
+  assert.throws(() => changelogNotes(sample, "0.7.0"), /未找到版本/);
+  assert.throws(() => changelogNotes("## 0.6.0\n<!-- 空 -->\n## 0.5.0\n", "0.6.0"), /为空/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 修复\n", "0.6.0"), /没有条目/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 新增\n- 好\n### 修复\n", "0.6.0"), /没有条目/);
+  assert.throws(() => changelogNotes("## 0.6.0\n- 裸条目\n", "0.6.0"), /未归入分组/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 新增\n- \n", "0.6.0"), /格式不合法/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 新增\n- 父\n  - 子\n", "0.6.0"), /格式不合法/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 其他\n- 条目\n", "0.6.0"), /不支持的分组标题/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 新增\n- A\n### 新增\n- B\n", "0.6.0"), /重复分组/);
+  assert.throws(() => changelogNotes("## 0.6.0\n### 新增\n#### 子标题\n- A\n", "0.6.0"), /格式不合法/);
+
+  const realChangelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const realVersions = [...realChangelog.replace(/\r\n?/g, "\n").matchAll(/^##\s+v?(\S+)\s*$/gm)].map(match => match[1]);
+  assert.ok(realVersions.length > 0);
+  for (const version of realVersions) {
+    assert.ok(changelogNotes(realChangelog, version));
+  }
 });
 
 test("PRs merged close together make one beta", () => {

@@ -2,7 +2,7 @@ name: Stable Release
 
 # Run by hand (Actions → Stable Release → Run workflow, on main), or `gh workflow run "Stable Release"`: promotes a
 # published beta to the release X.Y.Z, built from that beta's commit. Left empty, the beta is the newest of the one
-# version whose betas wait for a release; with more than one waiting, the run lists them and asks for the tag. The notes are its betas' since the last release; once published,
+# version whose betas wait for a release; with more than one waiting, the run lists them and asks for the tag. The notes come from CHANGELOG.md on main; once published,
 # the round's pre-releases (releases and tags) are deleted. The next version is not planned here: until someone sets
 # it (`npm run set-version`), merges release no betas.
 on:
@@ -90,9 +90,9 @@ jobs:
             echo "::error::标签 v$version 已存在"
             exit 1
           fi
-          notes="$(node scripts/release.mjs release-notes "$version" < "$RUNNER_TEMP/releases.jsonl")"
-          if [ -z "$notes" ]; then
-            notes="自动构建 GarupaEditor 的多平台可安装发布包。"
+          if ! notes="$(node scripts/release.mjs changelog "$version" 2>"$RUNNER_TEMP/changelog.err")"; then
+            echo "::error::$(cat "$RUNNER_TEMP/changelog.err")"
+            exit 1
           fi
           commit="$(git rev-list -n 1 "$beta")"
           git tag "v$version" "$commit"
