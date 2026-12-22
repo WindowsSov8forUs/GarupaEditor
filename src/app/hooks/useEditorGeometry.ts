@@ -42,6 +42,7 @@ export function useEditorGeometry(params: any) {
     totalDurationSec,
     playfieldRef,
     isSkinReady,
+    didRestoreAttemptFinish,
     didInitTimelineScrollRef,
     timelineStartVersion,
     judgeInsetBottom,
@@ -203,7 +204,7 @@ export function useEditorGeometry(params: any) {
   latestAxisRef.current = { timeToY, syncSvPreviewTimeFromViewport };
   useEffect(() => {
     const { timeToY, syncSvPreviewTimeFromViewport } = latestAxisRef.current;
-    if (!isSkinReady) {
+    if (!isSkinReady || !didRestoreAttemptFinish) {
       return;
     }
 
@@ -234,7 +235,7 @@ export function useEditorGeometry(params: any) {
     anchorTimeSecRef.current = targetAnchorTime;
     syncSvPreviewTimeFromViewport(targetAnchorTime);
   }, [timelinePixelsPerSecond, playbackLinePositionPercent, beatToSec, boardHeight, clamp, didInitTimelineScrollRef,
-    timelineStartVersion, judgeInsetBottom, axisLayoutKey, isSkinReady, isSvPreviewEnabled, playfieldRef, totalDurationSec]);
+    timelineStartVersion, judgeInsetBottom, axisLayoutKey, isSkinReady, didRestoreAttemptFinish, isSvPreviewEnabled, playfieldRef, totalDurationSec]);
 
   // Under the SV view the wheel scrolls the board here, on the main thread. The note canvas lies in the scrolled content
   // and is redrawn by the main thread; a wheel scroll the browser runs on its compositor would slide the drawn notes

@@ -1749,7 +1749,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           <div className="editor-judge-anchor" aria-hidden="true" style={{ bottom: judgeInsetBottom }} />
           {stage.active && <StageHeader editor={stage}
             style={{ ...trackZone, height: judgeInsetBottom, "--stage-safe-bottom": `${uiViewport.safeInsets.bottom}px` } as CSSProperties} />}
-          {isSkinReady && <div className="editor-track-viewport" aria-hidden="true"
+          {isSkinReady && vm.settingsResourcesReady && <div className="editor-track-viewport" aria-hidden="true"
             style={{ top: -viewportTop, height: viewportHeight }}>
             <div className="editor-track-zone-background" style={trackZone} />
             {vm.settings.laneCount > 7 && <EditorLaneRangeGuides laneCount={vm.settings.laneCount} {...trackZone} />}
@@ -1759,7 +1759,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           </div>}
           {isPlaybackPlaying && vm.isPlaybackFollowEnabled && <div className="playback-line" style={{ zIndex: stage.active ? 3 : undefined, bottom: playbackInsetBottom,
             ...trackZone }} />}
-          {isSkinReady ? (
+          {isSkinReady && vm.settingsResourcesReady ? (
             <div
               className={`playfield-scroll ${selectionDrag?.isDragging ? "is-marquee-selecting" : ""} ${isToolArmed ? "is-tool-armed" : ""}`}
               ref={vm.attachViewport}

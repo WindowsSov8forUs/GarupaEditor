@@ -1,5 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MODIFIER_WHEEL_SURFACE_ATTRIBUTE } from "../modifierWheel";
+import { EDITOR_VERTICAL_ZOOM_MAX, EDITOR_VERTICAL_ZOOM_MIN } from "../editorSettingsSnapshot";
+
+const ZOOM_COMMIT_DEBOUNCE_MS = 300;
 
 export type EditorZoom = { width: number; vertical: number };
 /**
@@ -22,14 +25,18 @@ export function trackZoneGeometry(viewportWidth: number, edgeInset: number, lane
   return { width, shift: left + width / 2 - viewportWidth / 2 };
 }
 export function scaleEditorZoom(value: EditorZoom, factor: number, axis: "x" | "y" | "both"): EditorZoom {
-  const low = Math.max(axis === "y" ? 0 : 0.25 / value.width, axis === "x" ? 0 : 0.1 / value.vertical);
-  const high = Math.min(axis === "y" ? Infinity : TRACK_ZONE_WIDTH / value.width, axis === "x" ? Infinity : 10 / value.vertical);
+  const low = Math.max(axis === "y" ? 0 : 0.25 / value.width, axis === "x" ? 0 : EDITOR_VERTICAL_ZOOM_MIN / value.vertical);
+  const high = Math.min(axis === "y" ? Infinity : TRACK_ZONE_WIDTH / value.width, axis === "x" ? Infinity : EDITOR_VERTICAL_ZOOM_MAX / value.vertical);
   const applied = Math.max(low, Math.min(high, factor));
   return { width: axis === "y" ? value.width : value.width * applied,
     vertical: axis === "x" ? value.vertical : value.vertical * applied };
 }
 
-export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>, ready: boolean) {
+export function useEditorViewportZoom(
+  viewport: RefObject<HTMLDivElement | null>,
+  ready: boolean,
+  options?: { onVerticalZoomCommit?: (value: number) => void },
+) {
   const [width, setWidth] = useState(0);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const attachViewport = useCallback((node: HTMLDivElement | null) => {
@@ -39,6 +46,14 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
   // The track always fills the track zone; only the vertical axis zooms.
   const [zoom, setZoom] = useState<EditorZoom>({ width: TRACK_ZONE_WIDTH, vertical: 1 });
   const current = useRef(zoom); current.current = zoom;
+  const onCommitRef = useRef(options?.onVerticalZoomCommit);
+  onCommitRef.current = options?.onVerticalZoomCommit;
+  const cancelPendingCommitRef = useRef<(() => void) | null>(null);
+  const setVerticalZoom = useCallback((value: number) => {
+    cancelPendingCommitRef.current?.();
+    current.current = { width: current.current.width, vertical: value };
+    setZoom(previous => previous.vertical === value ? previous : { width: previous.width, vertical: value });
+  }, []);
   useLayoutEffect(() => {
     if (!element) return;
     const measure = () => { setWidth(element.clientWidth); element.scrollLeft = 0; };
@@ -46,6 +61,27 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
     // Every wheel event compounds into `pending` at once; React sees at most one zoom update per frame.
     let frame = 0;
     let pending: EditorZoom | null = null;
+    let commitTimer = 0;
+    let dirtyForCommit = false;
+    let latestVertical = current.current.vertical;
+    let activePinch = false;
+    const clearCommit = () => {
+      if (commitTimer) { window.clearTimeout(commitTimer); commitTimer = 0; }
+      dirtyForCommit = false;
+    };
+    cancelPendingCommitRef.current = clearCommit;
+    const flushCommit = () => {
+      if (commitTimer) { window.clearTimeout(commitTimer); commitTimer = 0; }
+      if (!dirtyForCommit) return;
+      dirtyForCommit = false;
+      onCommitRef.current?.(latestVertical);
+    };
+    const scheduleCommit = () => {
+      dirtyForCommit = true;
+      if (activePinch) return;
+      if (commitTimer) window.clearTimeout(commitTimer);
+      commitTimer = window.setTimeout(flushCommit, ZOOM_COMMIT_DEBOUNCE_MS);
+    };
     const apply = (factor: number, requested: "x" | "y" | "both") => {
       // Horizontal zoom is fixed at the track zone: a horizontal gesture does nothing, a combined one zooms vertically.
       if (requested === "x") return;
@@ -53,6 +89,8 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
       const previous = pending ?? current.current, next = scaleEditorZoom(previous, factor, axis);
       if (next.width === previous.width && next.vertical === previous.vertical) return;
       pending = next;
+      latestVertical = next.vertical;
+      scheduleCommit();
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
         const latest = pending;
@@ -82,6 +120,8 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
     const start = (event: TouchEvent) => {
       if (event.touches.length < 2) { singleY = event.touches[0]?.clientY ?? null; return; }
       event.preventDefault(); pinched = true; singleY = null;
+      activePinch = true;
+      if (commitTimer) { window.clearTimeout(commitTimer); commitTimer = 0; }
       const p = pair(event.touches);
       pinch = { ...p, axis: p.x > p.y * 2 ? "x" : p.y > p.x * 2 ? "y" : "both" };
     };
@@ -98,7 +138,10 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
     };
     const end = (event: TouchEvent) => {
       if (pinched) event.preventDefault();
-      if (event.touches.length < 2) pinch = null;
+      if (event.touches.length < 2) {
+        pinch = null;
+        if (activePinch) { activePinch = false; flushCommit(); }
+      }
       if (!event.touches.length) { pinched = false; singleY = null; }
     };
     element.addEventListener("wheel", wheel, { passive: false });
@@ -106,9 +149,9 @@ export function useEditorViewportZoom(viewport: RefObject<HTMLDivElement | null>
     element.addEventListener("touchmove", move, { passive: false });
     element.addEventListener("touchend", end, { passive: false });
     element.addEventListener("touchcancel", end, { passive: false });
-    return () => { if (frame) cancelAnimationFrame(frame); observer.disconnect(); element.removeEventListener("wheel", wheel); element.removeAttribute(MODIFIER_WHEEL_SURFACE_ATTRIBUTE);
+    return () => { if (frame) cancelAnimationFrame(frame); flushCommit(); if (cancelPendingCommitRef.current === clearCommit) cancelPendingCommitRef.current = null; observer.disconnect(); element.removeEventListener("wheel", wheel); element.removeAttribute(MODIFIER_WHEEL_SURFACE_ATTRIBUTE);
       element.removeEventListener("touchstart", start); element.removeEventListener("touchmove", move);
       element.removeEventListener("touchend", end); element.removeEventListener("touchcancel", end); };
   }, [element, ready]);
-  return { trackWidth: width * zoom.width, verticalZoom: zoom.vertical, viewportWidth: width, attachViewport, viewportElement: element };
+  return { trackWidth: width * zoom.width, verticalZoom: zoom.vertical, setVerticalZoom, viewportWidth: width, attachViewport, viewportElement: element };
 }

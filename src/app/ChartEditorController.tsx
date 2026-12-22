@@ -11,6 +11,7 @@ import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELEC
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
 import { useUiViewport } from "../components/useUiViewport";
 import { trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
+import { DEFAULT_EDITOR_VERTICAL_ZOOM, normalizePlaybackLinePositionPercent } from "./editorSettingsSnapshot";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
 import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
@@ -973,7 +974,16 @@ function ChartEditorController() {
   const isSkinReady = skinAssets !== null;
 
   const playfieldRef = useRef<HTMLDivElement | null>(null);
-  const { verticalZoom, viewportWidth, attachViewport, viewportElement } = useEditorViewportZoom(playfieldRef, isSkinReady);
+  const [editorVerticalZoom, setEditorVerticalZoom] = useState(DEFAULT_EDITOR_VERTICAL_ZOOM);
+  const handleVerticalZoomCommit = useCallback((value: number) => {
+    setEditorVerticalZoom(value);
+  }, []);
+  const { verticalZoom, setVerticalZoom: setViewportVerticalZoom, viewportWidth, attachViewport, viewportElement } =
+    useEditorViewportZoom(playfieldRef, isSkinReady, { onVerticalZoomCommit: handleVerticalZoomCommit });
+  const restoreEditorVerticalZoom = useCallback((value: number) => {
+    setEditorVerticalZoom(value);
+    setViewportVerticalZoom(value);
+  }, [setViewportVerticalZoom]);
   // Hidden nodes are shown and operable as notes, except those off the measure and beat lines once the board is too
   // compressed to draw its subdivision lines.
   const hideOffBeatHiddenNodes = isSubdivisionLineHidden(verticalZoom);
@@ -1158,7 +1168,7 @@ function ChartEditorController() {
   const beatStep = 1 / beatDivision;
   const noteVisualScale = clamp(appOptionSettings.rhythmNoteSizePercent / 100, 0.1, 2);
   const longLineOpacityScale = clamp(appOptionSettings.longLineBrightnessPercent / 100, 0.1, 1);
-  const verticalScale = clamp(appOptionSettings.verticalScalePercent / 100, 0.5, 2) * verticalZoom;
+  const verticalScale = verticalZoom;
   // Playback in the editor follows the settings page as 游玩 does: the song at 演出音量 - 乐曲, the note sounds at
   // 演出中的音效, both under the master volume.
   const masterVolumeScale = clamp(appOptionSettings.simulatorSettings.masterVolumePercent / 100, 0, 1);
@@ -2677,6 +2687,7 @@ function ChartEditorController() {
     playbackAllPerfectStatusDisplayMode,
     playbackLinePositionPercent,
     isPlaybackFollowEnabled,
+    editorVerticalZoom,
     WINDOW_SIZE_PRESETS,
     normalizeMetadata,
     normalizeSettings,
@@ -2714,6 +2725,7 @@ function ChartEditorController() {
     setPlaybackAllPerfectStatusDisplayMode,
     setPlaybackLinePositionPercent,
     setPlaybackFollowEnabled: setIsPlaybackFollowEnabledState,
+    restoreEditorVerticalZoom,
     applyWindowPresetById,
     applyBestdoriSkinSelection,
     clearSelection,
@@ -2833,6 +2845,7 @@ function ChartEditorController() {
     totalDurationSec,
     playfieldRef,
     isSkinReady,
+    didRestoreAttemptFinish: settingsResourcesReady,
     didInitTimelineScrollRef,
     timelineStartVersion,
     beatDivision,
@@ -4402,8 +4415,8 @@ function ChartEditorController() {
   }, [clamp]);
 
   const setPlaybackLinePosition = useCallback((value: number) => {
-    setPlaybackLinePositionPercent(Math.round(clamp(Number.isFinite(value) ? value : 0, 0, 100)));
-  }, [clamp]);
+    setPlaybackLinePositionPercent(normalizePlaybackLinePositionPercent(value));
+  }, []);
 
   const stepPlaybackPosition = useCallback((delta: number) => {
     setPlaybackLinePositionPercent((previous) => Math.round(clamp(previous + delta, 0, 100)));
@@ -5587,7 +5600,7 @@ function ChartEditorController() {
     onCurveToolConnectionClick: applyCurveToolOnConnection,
   });
   useCanvasPlayfieldBackend({
-    enabled: isSkinReady && isCanvasResourceReady,
+    enabled: isSkinReady && isCanvasResourceReady && settingsResourcesReady,
     fullWidthGrid: stageEditor.active,
     trackCanvasRef: playfieldTrackCanvasRef,
     noteCanvasRef: playfieldNoteCanvasRef,

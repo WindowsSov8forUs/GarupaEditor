@@ -31,8 +31,7 @@ type SettingsChildPage = "display" | "options";
 type PercentKey =
   | "rhythmNoteSizePercent"
   | "longLineBrightnessPercent"
-  | "noteSeVolumePercent"
-  | "verticalScalePercent";
+  | "noteSeVolumePercent";
 type SettingTitleWidth = "full" | "fit";
 
 const RHYTHM_NOTE_SPEED_MIN = 1;
@@ -732,15 +731,6 @@ export function EditorSettingsModal({
                         onStep={(delta) => stepOptionPercent("noteSeVolumePercent", delta, 0, 100)}
                       />
 
-                      <PercentStepper
-                        title="纵向比例"
-                        value={draftOptionSettings.verticalScalePercent}
-                        min={50}
-                        max={200}
-                        smallStep={10}
-                        largeStep={50}
-                        onStep={(delta) => stepOptionPercent("verticalScalePercent", delta, 50, 200)}
-                      />
 
                       <div className="setting-block app-option-mode-block">
                         <span className="setting-title-strip">模式</span>

@@ -1,6 +1,7 @@
 import { isPlainRecord, isRecord } from "../../isRecord";
 import { decodeBase64 } from "../../base64";
 import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSettingsCache";
+import { parseSettingsSnapshot, restoreEditorPreferencesFromSnapshot } from "../editorSettingsSnapshot";
 import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
 import { captureChartProject } from "../../project/projectResources";
@@ -76,6 +77,7 @@ type SettingsSnapshotV1 = {
   playbackAllPerfectStatusDisplayMode?: boolean;
   playbackLinePositionPercent?: number;
   playbackFollowEnabled?: boolean;
+  editorVerticalZoom?: number;
   uploadCommunityPostContent?: string;
   uploadCommunityPostTags?: BestdoriPostTag[];
   skinSelection?: Record<string, unknown>;
@@ -173,6 +175,7 @@ export function useEditorSessionCache(params: any) {
     playbackAllPerfectStatusDisplayMode,
     playbackLinePositionPercent,
     isPlaybackFollowEnabled,
+    editorVerticalZoom,
     WINDOW_SIZE_PRESETS,
     normalizeMetadata,
     normalizeSettings,
@@ -209,6 +212,7 @@ export function useEditorSessionCache(params: any) {
     setPlaybackAllPerfectStatusDisplayMode,
     setPlaybackLinePositionPercent,
     setPlaybackFollowEnabled,
+    restoreEditorVerticalZoom,
     applyWindowPresetById,
     applyBestdoriSkinSelection,
     clearSelection,
@@ -252,19 +256,13 @@ export function useEditorSessionCache(params: any) {
         // Settings that cannot be read take their defaults and are named in one notice; they never stop the
         // chart from being restored.
         let settingsNotice: string | null = null;
-        let parsedSettings: unknown = null;
-        if (typeof loadedSettingsJson === "string" && loadedSettingsJson.trim().length > 0) {
-          try {
-            parsedSettings = JSON.parse(loadedSettingsJson) as unknown;
-          } catch (error) {
-            appLog("error", "settings.cache-unreadable", { error });
-          }
-          if (!isPlainRecord(parsedSettings)) {
-            if (parsedSettings !== null) appLog("error", "settings.cache-unreadable", { reason: "root is not an object" });
-            settingsNotice = "设置数据已损坏，已恢复为默认设置。";
-          }
+        const parsedResult = parseSettingsSnapshot(loadedSettingsJson);
+        if (parsedResult.corrupt) {
+          appLog("error", "settings.cache-unreadable", parsedResult.error !== undefined ? { error: parsedResult.error } : { reason: "root is not an object" });
+          settingsNotice = "设置数据已损坏，已恢复为默认设置。";
         }
-        if (isPlainRecord(parsedSettings)) {
+        const parsedSettings = parsedResult.snapshot;
+        if (parsedSettings !== null) {
           const snapshot = parsedSettings as Partial<SettingsSnapshotV1>;
           const appOptions = isPlainRecord(snapshot.appOptionSettings)
             ? (snapshot.appOptionSettings as Partial<EditorOptionSettings>)
@@ -325,15 +323,13 @@ export function useEditorSessionCache(params: any) {
           const resolvedPlaybackAllPerfectStatusDisplayMode =
             resolveSimulatorAllPerfectStatusDisplayMode(snapshot.playbackAllPerfectStatusDisplayMode);
           setPlaybackAllPerfectStatusDisplayMode(resolvedPlaybackAllPerfectStatusDisplayMode);
-          const rawPlaybackLinePosition = Number(snapshot.playbackLinePositionPercent);
-          const resolvedPlaybackLinePositionPercent = Number.isFinite(rawPlaybackLinePosition)
-            ? Math.max(0, Math.min(100, Math.round(rawPlaybackLinePosition)))
-            : 0;
+          const restoredPrefs = restoreEditorPreferencesFromSnapshot(parsedSettings);
+          const resolvedPlaybackLinePositionPercent = restoredPrefs.playbackLinePositionPercent;
           setPlaybackLinePositionPercent(resolvedPlaybackLinePositionPercent);
-          const resolvedPlaybackFollowEnabled = typeof snapshot.playbackFollowEnabled === "boolean"
-            ? snapshot.playbackFollowEnabled
-            : true;
+          const resolvedPlaybackFollowEnabled = restoredPrefs.playbackFollowEnabled;
           setPlaybackFollowEnabled(resolvedPlaybackFollowEnabled);
+          const resolvedEditorVerticalZoom = restoredPrefs.editorVerticalZoom;
+          restoreEditorVerticalZoom(resolvedEditorVerticalZoom);
 
           const nextUploadCommunityPostContent = normalizeOptionalText(snapshot.uploadCommunityPostContent) ?? "";
           setUploadCommunityPostContent(nextUploadCommunityPostContent);
@@ -374,6 +370,7 @@ export function useEditorSessionCache(params: any) {
             playbackAllPerfectStatusDisplayMode: resolvedPlaybackAllPerfectStatusDisplayMode,
             playbackLinePositionPercent: resolvedPlaybackLinePositionPercent,
             playbackFollowEnabled: resolvedPlaybackFollowEnabled,
+            editorVerticalZoom: resolvedEditorVerticalZoom,
             uploadCommunityPostContent: nextUploadCommunityPostContent,
             uploadCommunityPostTags: nextUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
@@ -759,6 +756,7 @@ export function useEditorSessionCache(params: any) {
             playbackAllPerfectStatusDisplayMode,
             playbackLinePositionPercent,
             playbackFollowEnabled: isPlaybackFollowEnabled,
+            editorVerticalZoom,
             uploadCommunityPostContent: normalizedUploadCommunityPostContent,
             uploadCommunityPostTags: normalizedUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
@@ -796,6 +794,7 @@ export function useEditorSessionCache(params: any) {
     playbackAllPerfectStatusDisplayMode,
     playbackLinePositionPercent,
     isPlaybackFollowEnabled,
+    editorVerticalZoom,
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,

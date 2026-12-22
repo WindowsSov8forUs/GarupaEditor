@@ -89,7 +89,6 @@ export interface EditorOptionSettings {
   colorAssistEnabled: boolean;
   mirrorEnabled: boolean;
   noteSeVolumePercent: number;
-  verticalScalePercent: number;
   spRhythmNoteEnabled: boolean;
   exGarupaEnabled: boolean;
 }
@@ -274,7 +273,6 @@ export const DEFAULT_EDITOR_OPTION_SETTINGS: EditorOptionSettings = {
   colorAssistEnabled: true,
   mirrorEnabled: false,
   noteSeVolumePercent: 70,
-  verticalScalePercent: 100,
   spRhythmNoteEnabled: true,
   exGarupaEnabled: true,
 };
@@ -1187,9 +1185,6 @@ export function normalizeEditorOptionSettings(
   const noteSeVolumePercent = clamp(
     toFinite(input.noteSeVolumePercent, DEFAULT_EDITOR_OPTION_SETTINGS.noteSeVolumePercent), 0, 100,
   );
-  const verticalScalePercent = Math.round(
-    clamp(toFinite(input.verticalScalePercent, DEFAULT_EDITOR_OPTION_SETTINGS.verticalScalePercent), 50, 200),
-  );
 
   return {
     simulatorSettings: normalizeSimulatorMenuSettings(input.simulatorSettings),
@@ -1216,7 +1211,6 @@ export function normalizeEditorOptionSettings(
         ? input.mirrorEnabled
         : DEFAULT_EDITOR_OPTION_SETTINGS.mirrorEnabled,
     noteSeVolumePercent,
-    verticalScalePercent,
     spRhythmNoteEnabled:
       typeof input.spRhythmNoteEnabled === "boolean"
         ? input.spRhythmNoteEnabled
