@@ -15,13 +15,7 @@ import { useOriginalSkinSound } from "./useOriginalSkinSound";
 import { OriginalSettingsGuide, type OriginalSettingsGuideKey } from "./OriginalSettingsGuide";
 import { OriginalRhythmAdjustDialog } from "./OriginalRhythmAdjustDialog";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData } from "./originalPrefabModel";
-import { buildOriginalSettingsPage, buildOriginalWindowSection, RECORDING_ENCODER_HOST, RECORDING_ENCODER_LIST_WIDTH,
-  type OriginalSettingsDraft } from "./originalSettingsPage";
-import { OriginalScrollPopupList } from "./OriginalScrollPopupList";
-import { useRecordingEncoders } from "./useRecordingEncoders";
-import { effectiveRecordingEncoder } from "../app/videoExport/videoEncoderChoice";
-import { isDesktopRuntime } from "../app/mobileRuntime";
-import { DEFAULT_PLAYBACK_WINDOW_PRESET_ID, DEFAULT_WINDOW_PRESET_ID } from "../chartCore";
+import { buildOriginalSettingsPage, type OriginalSettingsDraft } from "./originalSettingsPage";
 import { OriginalPageVisible, type OriginalButtonBinding } from "./OriginalPrefabView";
 import { resolveOriginalPreviewSkin } from "../simulator/public/settings";
 import { OriginalSpecialSkinRow } from "./OriginalSpecialSkinRow";
@@ -35,10 +29,8 @@ const shell = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!)
 const tabComponents = [...shell.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
 const fromProps = (props: Props): OriginalSettingsDraft => ({ options: props.optionSettings, fps: props.playbackFps,
-  mv: props.playbackMvMode, alpha: props.playbackMvAlphaPercent, combo: props.playbackAllPerfectStatusDisplayMode,
-  window: props.windowPresetId, playbackWindow: props.playbackWindowPresetId });
+  alpha: props.playbackMvAlphaPercent, combo: props.playbackAllPerfectStatusDisplayMode });
 const SYSTEM_TAB = 3, SYSTEM_TAB_CAPTION = "系统设置";
-const windowDefaults = { window: DEFAULT_WINDOW_PRESET_ID, playbackWindow: DEFAULT_PLAYBACK_WINDOW_PRESET_ID };
 
 export function OriginalGameSettingsModal(props: Props) {
   const [draft, setDraft] = useState(() => fromProps(props));
@@ -120,28 +112,8 @@ export function OriginalGameSettingsModal(props: Props) {
   // Prepare all retained settings pages before presenting the dialog so a first
   // tab visit does not start image decoding or create its preview renderer.
   if (props.open && ready) for (let index = 0; index < 4; index++) visitedPages.current.add(index);
-  // 系统设置 → 录制: the encoders this device can record with, once it has answered.
-  const recordingEncoders = useRecordingEncoders();
-  const pages = useMemo(() => Array.from({ length: 4 }, (_, index) => {
-    const page = buildOriginalSettingsPage(index, draft, setDraft, setGuide, () => setRhythmAdjust(true), recordingEncoders !== null);
-    if (index !== 3 || recordingEncoders === null) return page;
-    const chosen = effectiveRecordingEncoder(draft.options.simulatorSettings.recordingEncoder, recordingEncoders);
-    const options = recordingEncoders.length > 0 ? recordingEncoders.map(item => ({ key: item.kind, label: item.label }))
-      : [{ key: "none", label: "无可用编码器" }];
-    const choose = (key: string) => {
-      if (key !== "hardware" && key !== "software") return;
-      setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings,
-        recordingEncoder: key } } }));
-    };
-    // The host sprite's box takes no taps (textures are pictures); the list inside it does.
-    const list = <div style={{ pointerEvents: "auto", width: "100%", height: "100%" }}>
-      <OriginalScrollPopupList label="编码器" width={RECORDING_ENCODER_LIST_WIDTH} options={options} oneLine
-        value={chosen ?? "none"} onChange={choose} /></div>;
-    return { ...page, bindings: { ...page.bindings, textures: { ...page.bindings.textures, [RECORDING_ENCODER_HOST]: list } } };
-  }), [draft, recordingEncoders]);
-  // Window sizes exist only for desktop windows.
-  const windowSection = useMemo(() => isDesktopRuntime()
-    ? buildOriginalWindowSection(draft, setDraft, props.windowPresets, windowDefaults) : undefined, [draft, props.windowPresets]);
+  const pages = useMemo(() => Array.from({ length: 4 }, (_, index) =>
+    buildOriginalSettingsPage(index, draft, setDraft, setGuide, () => setRhythmAdjust(true))), [draft]);
   const commitSpecial = (special: SelectedSpecialSkin) => {
     setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings,
       skin: { ...old.options.simulatorSettings.skin, special: hasAppliedSpecialComponent(special) ? special : { kind: "none" } },
@@ -201,12 +173,8 @@ export function OriginalGameSettingsModal(props: Props) {
     try {
       const accepted = await props.onApplyOptionSettings(draft.options);
       if (accepted === false) { finish("Settings application rejected"); return; }
-      props.onPlaybackFpsChange(draft.fps); props.onPlaybackMvModeChange(draft.mv);
+      props.onPlaybackFpsChange(draft.fps);
       props.onPlaybackMvAlphaPercentChange(draft.alpha); props.onPlaybackAllPerfectStatusDisplayModeChange(draft.combo);
-      if (isDesktopRuntime()) {
-        props.onPlaybackWindowPresetIdChange(draft.playbackWindow);
-        if (draft.window !== props.windowPresetId) { props.onWindowPresetIdChange(draft.window); props.onApplyWindowPreset(draft.window); }
-      }
       finish(); setReady(false); props.onClose();
     } catch (error) {
       finish(error);
@@ -254,8 +222,7 @@ export function OriginalGameSettingsModal(props: Props) {
             onKind={setSpecialKind} onSelect={() => { if (enabledSpecial.kind !== "none") setSpecialDialog(enabledSpecial.kind); }}
             onDetail={() => { if (enabledSpecial.kind !== "none") { setSpecialDetail(enabledSpecial); setSpecialDialog("detail"); } }} />}
           draft={draft} visible={index === tab} onError={props.onSettingsError} scrollState={scrollStates.current[index]} />
-          : <OriginalPageViewport model={pages[index]!.model} bindings={pages[index]!.bindings} scrollState={scrollStates.current[index]}
-            overlays={index === 0 ? windowSection : undefined} />}
+          : <OriginalPageViewport model={pages[index]!.model} bindings={pages[index]!.bindings} scrollState={scrollStates.current[index]} />}
       </div></OriginalPageVisible.Provider>)}
     </div>}
   </OriginalAuthoredDialog>
