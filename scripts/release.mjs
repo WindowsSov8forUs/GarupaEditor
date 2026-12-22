@@ -18,11 +18,11 @@
 //                                                    while <planned> is not past the last release)
 //   node scripts/release.mjs last-release             the newest release (no pre-release part) among the tags
 //   node scripts/release.mjs pr-notes                 the PR body's 更新日志 section (env PR_BODY, PR_TITLE)
+//   node scripts/release.mjs changelog <version>      a release's notes from root CHANGELOG.md
 //   node scripts/release.mjs batch                    a beta for the PRs merged since the last published one
 //                                                    (one PR per line on stdin: {number, title, body, labels})
 // With GitHub's release list on stdin (a JSON array, or one release per line):
 //   node scripts/release.mjs pending                  the betas waiting for their release, oldest version first
-//   node scripts/release.mjs release-notes <version>  a release's notes: its betas' since the last release
 //   node scripts/release.mjs outdated <version>       the pre-releases a release of <version> makes outdated
 
 import { execFileSync } from "node:child_process";
@@ -155,17 +155,61 @@ export function batch(prs) {
   };
 }
 
-/** A release's notes: its pre-releases' since the last release before it, oldest first. */
-export function releaseNotes(version, releases) {
-  const tags = releases.filter(release => !release.draft && parseVersion(release.tag_name)).map(release => release.tag_name.replace(/^v/, ""));
-  const since = lastRelease(tags.filter(tag => compareVersions(tag, version) < 0));
-  return releases
-    .filter(release => !release.draft && parseVersion(release.tag_name))
-    .map(release => ({ version: release.tag_name.replace(/^v/, ""), notes: notesOf(release.body) }))
-    .filter(({ version: tag, notes }) => notes && !isRelease(tag) && compareVersions(tag, since) > 0 && compareVersions(tag, version) < 0)
-    .sort((a, b) => compareVersions(a.version, b.version))
-    .map(({ notes }) => notes)
-    .join("\n");
+const CHANGELOG_GROUPS = new Set(["新增", "改进", "修复"]);
+
+/** Extract and validate a stable release's notes section from CHANGELOG.md text. */
+export function changelogNotes(text, version) {
+  const normalizedVersion = String(version ?? "").trim().replace(/^v/, "");
+  requireVersion(normalizedVersion);
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  const escaped = normalizedVersion.replace(/\./g, "\\.");
+  const headerRe = new RegExp(`^##\\s+v?${escaped}\\s*$`);
+  const start = lines.findIndex(line => headerRe.test(line));
+  if (start < 0) {
+    throw new Error(`CHANGELOG.md 中未找到版本 ${normalizedVersion} 的更新日志小节`);
+  }
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex(line => /^#{1,2}\s/.test(line));
+  const sectionLines = end < 0 ? rest : rest.slice(0, end);
+
+  const groups = [];
+  const seen = new Set();
+  let current = null;
+  for (const line of sectionLines) {
+    if (line.trim().length === 0) continue;
+    const heading = /^###\s+(.+)$/.exec(line);
+    if (heading) {
+      const group = heading[1].trim();
+      if (!CHANGELOG_GROUPS.has(group)) {
+        throw new Error(`版本 ${normalizedVersion} 的更新日志存在不支持的分组标题：${line}`);
+      }
+      if (seen.has(group)) {
+        throw new Error(`版本 ${normalizedVersion} 的更新日志存在重复分组：${group}`);
+      }
+      seen.add(group);
+      current = { group, items: [] };
+      groups.push(current);
+      continue;
+    }
+    const bullet = /^-\s+(.+)$/.exec(line);
+    if (bullet) {
+      if (!current) {
+        throw new Error(`版本 ${normalizedVersion} 的更新日志存在未归入分组的条目：${line}`);
+      }
+      current.items.push(`- ${bullet[1].trim()}`);
+      continue;
+    }
+    throw new Error(`版本 ${normalizedVersion} 的更新日志格式不合法：${line}`);
+  }
+  if (groups.length === 0) {
+    throw new Error(`版本 ${normalizedVersion} 的更新日志小节为空`);
+  }
+  for (const { group, items } of groups) {
+    if (items.length === 0) {
+      throw new Error(`版本 ${normalizedVersion} 的更新日志分组「${group}」下没有条目`);
+    }
+  }
+  return groups.map(({ group, items }) => `### ${group}\n\n${items.join("\n")}`).join("\n\n");
 }
 
 function repositoryTags() {
@@ -305,9 +349,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       break;
     }
     case "newer": out(String(compareVersions(String(argument).replace(/^v/, ""), String(process.argv[4]).replace(/^v/, "")) > 0)); break;
-    case "release-notes": out(releaseNotes(String(argument ?? "").replace(/^v/, ""), readReleases())); break;
+    case "changelog": {
+      try {
+        const file = join(ROOT, "CHANGELOG.md");
+        if (!existsSync(file)) throw new Error("未找到根目录 CHANGELOG.md");
+        out(changelogNotes(readFileSync(file, "utf8"), argument));
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+        process.exit(1);
+      }
+      break;
+    }
     default:
-      process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|batch|pending|release-notes|outdated …\n");
+      process.stderr.write("usage: release.mjs set|wix|next-beta|last-release|pr-notes|changelog|batch|pending|outdated …\n");
       process.exit(2);
   }
 }
