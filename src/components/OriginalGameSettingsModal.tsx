@@ -42,7 +42,6 @@ const tabComponents = [...shell.components.values()].filter(item => item.kind ==
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
 const fromProps = (props: Props): OriginalSettingsDraft => ({ options: props.optionSettings, fps: props.playbackFps,
   alpha: props.playbackMvAlphaPercent, combo: props.playbackAllPerfectStatusDisplayMode });
-const SYSTEM_TAB = 3, SYSTEM_TAB_CAPTION = "系统设置";
 
 export function OriginalGameSettingsModal(props: Props) {
   const [draft, setDraft] = useState(() => fromProps(props));
@@ -206,13 +205,11 @@ export function OriginalGameSettingsModal(props: Props) {
       mSpriteName: active ? item.data.tabActiveSpriteName : item.data.tabDeactiveSpriteName,
     };
     // The system tab holds no notification settings here (those rows are hidden): it is captioned without 通知.
-    const caption = item.data.tabIndex === SYSTEM_TAB ? { mText: SYSTEM_TAB_CAPTION } : {};
-    components[originalRef(item.data.captionLabel)] = { ...caption, mColor: active
+    components[originalRef(item.data.captionLabel)] = { mColor: active
       ? { r: 1, g: 59 / 255, b: 114 / 255, a: 1 } : { r: 1, g: 1, b: 1, a: 1 } };
     const button = shell.componentAt(item.node, "StarUIButton")!;
     buttons[button.id] = { role: "tab", selected: active, navigationIndex: item.data.tabIndex,
-      label: item.data.tabIndex === SYSTEM_TAB ? SYSTEM_TAB_CAPTION
-        : shell.text(shell.components.get(originalRef(item.data.captionLabel))!),
+      label: shell.text(shell.components.get(originalRef(item.data.captionLabel))!),
       action: () => setDraft(old => ({ ...old, options: { ...old.options,
         simulatorSettings: { ...old.options.simulatorSettings, lastTab: item.data.tabIndex } } })),
     };

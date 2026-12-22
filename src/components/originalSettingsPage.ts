@@ -13,7 +13,7 @@ import fieldSkinSelection from "../data/originalFieldSkinSelection.json";
 import runtime from "../data/originalSettingsRuntime.json";
 import radioLayout from "../data/originalSettingsRadioLayout.json";
 import type { SimulatorMenuSettings } from "../app/simulator/menuSettings";
-import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
+import { OriginalPrefabModel, ORIGINAL_PREFABS, ORIGINAL_WORDING, originalRef, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
 import type { OriginalButtonBinding, OriginalRadioBinding, OriginalSliderBinding, OriginalViewBindings } from "./OriginalPrefabView";
 import { ORIGINAL_SCROLL_POPUP_WIDTH, originalScrollPopupBox } from "./OriginalScrollPopupList";
 
@@ -96,6 +96,18 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
   };
   const boolean = (controllerId: number, value: boolean, onChange: (value: boolean) => void) =>
     radio(controllerId, value ? 0 : 1, index => onChange(index === 0));
+  const disabledRadio = (controllerId: number, index: number) => {
+    const controller = source.components.get(controllerId)!;
+    radios[originalRef(controller.data.radioButtonManager)] = { index, disabled: true };
+  };
+  const disabledNumber = (id: number, text: string) => {
+    const controller = source.components.get(id)!;
+    const label = originalRef(controller.data.label ?? controller.data.valueLabel);
+    components[label] = { mText: text };
+    for (const button of source.components.values()) {
+      if (button.kind === "StarUIButton" && source.isWithin(button.node, controller.node)) buttons[button.id] = { disabled: true };
+    }
+  };
   const volume = (id: number, value: number, changed: (value: number) => void, minimum = 0) => {
     const controller = source.components.get(id)!;
     const title = [...source.components.values()].find(item => item.kind === "UILabel" &&
@@ -103,6 +115,19 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     sliders[originalRef(controller.data.slider)] = { value, onChange: percent => changed(Math.fround(Math.max(minimum / 100, percent / 100)) * 100), label: title ? source.text(title) : "" };
     components[originalRef(controller.data.valueLabel)] = { mText: originalSoundVolumeLabel(value) };
     buttons[originalRef(controller.data.defaultButton)] = { action: () => changed(70) };
+  };
+  const disabledVolume = (id: number) => {
+    const controller = source.components.get(id)!;
+    const title = [...source.components.values()].find(item => item.kind === "UILabel" &&
+      source.isWithin(item.node, controller.node) && source.nodes.get(item.node)?.path.endsWith("/bg/text"));
+    sliders[originalRef(controller.data.slider)] = { value: 0, label: title ? source.text(title) : "" };
+    components[originalRef(controller.data.valueLabel)] = { mText: originalSoundVolumeLabel(0) };
+    buttons[originalRef(controller.data.defaultButton)] = { disabled: true };
+  };
+  const wording = (key: string) => {
+    const value = ORIGINAL_WORDING[key];
+    if (value === undefined) throw new Error(`Missing original wording ${key}.`);
+    return value.replace(/\\n/g, "\n");
   };
   if (page === 0) {
     if (openRhythmAdjust) buttons[465] = { action: openRhythmAdjust };
@@ -133,54 +158,43 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
       value => option("longLineBrightnessPercent", value), value => `${value}%`, LONG_NOTE_LINE_BRIGHTNESS_DEFAULT);
   } else if (page === 1) {
     const root = "Contents/ScrollView/Contents";
-    // Expose implemented settings, not disabled controls for absent game systems.
-    hideChildren(root, ["LiveVibration", "MemberIllustCutin", "3DLive"]);
-    hideChildren(`${root}/LiveMode`, ["Cutin3DMode", "ResolutionType", "Cutin3DModeDescription", "LowLatencySoundMode"]);
-    hideChildren(`${root}/LiveMode/Grid`, ["LowLatencySoundModeDescription", "ResolutionTypeDescription"]);
-    hideChildren(`${root}/LiveEffect`, ["LightFever", "LightMode", "DisplaySkillWindow", "DisplaySkillEffect", "DisplayStageEffect"]);
-    hideChildren(`${root}/LiveEffect/DisplayAllPerfectStatus`, ["MedleyComboStatusCheckBox"]);
-    // Description is the server MV-download retention notice, not playback help.
-    hideChildren(`${root}/MV`, ["MVModeQuality", "MVLiveModeQuality", "HoldMVData", "Description"]);
-    hideChildren(`${root}/LiveSoundVolume`, ["VoiceSlider"]);
-    // The custom background is shown as the Light mode card background; there
-    // is no deck to choose the card from (leader / random).
-    hideChildren(`${root}/LightMode`, ["LightModeIllust", "Description"]);
-    // Keep the authored controls and columns, closing the removed rows/sections. 動作モード keeps its authored
-    // place; each row below it is the authored pitch between two plain rows (ResolutionType to HighFrequencyMode).
-    const row = 123;
-    // The FPS note keeps its first line only: the second (fixed 60 FPS under the MV and 3D modes) does not hold in
-    // the editor, which has no 3D mode and plays an MV at the chosen rate. The section below moves up by that line.
-    const fpsNote = source.components.get(701)!, noteLine = 25;
+    // LowLatencySoundMode is always hidden in the original client (10.1.4); all other authored rows stay visible,
+    // with unimplemented features rendered disabled at their factual or original default values.
+    hideChildren(`${root}/LiveMode`, ["LowLatencySoundMode"]);
+    hideChildren(`${root}/LiveMode/Grid`, ["LowLatencySoundModeDescription"]);
+    const blockNames: Readonly<Record<string, string>> = {
+      liveEffectBlockTransform: "LiveEffect",
+      memberIllustCutInBlockTransform: "MemberIllustCutin",
+      live3dBlockTransform: "3DLive",
+      mvBlockTransform: "MV",
+      lightModeBlockTransform: "LightMode",
+      liveSoundVolumeBlockTransform: "LiveSoundVolume",
+      liveVibrationBlockTransform: "LiveVibration",
+    };
+    for (const block of runtime.effectBlocks) {
+      const name = blockNames[block.field];
+      if (name) place(`${root}/${name}`, block.position[1]!);
+    }
+    // UIGrid#870 (cellHeight 25, hideInactive 1) repositions HighFrequencyModeDescription below ResolutionTypeDescription.
+    place(`${root}/LiveMode/Grid/HighFrequencyModeDescription`, -25);
+    // initialize3DQualityRecommendLabel (10.1.4 0x38fdcf8): fallback index 1 ("标准") sits at x = 156.
+    place(`${root}/3DLive/Star3DLiveQuality/label`, source.nodeAt(`${root}/3DLive/Star3DLiveQuality/label`).position.y, 156);
+    // Runtime ※ descriptions (first line only for FPS note; the MV/3D fixed-60 line does not hold in the editor).
+    const fpsNote = source.components.get(701)!;
+    components[839] = { mText: wording("dialog_liveSettings_3dCutinModeMessage") };
+    components[718] = { mText: wording("dialog_liveSettings_inGameResolutionAdvice") };
     components[fpsNote.id] = { mText: source.text(fpsNote).split("\n")[0] };
-    place(`${root}/LiveMode/HighFrequencyMode`, -50 - row);
-    place(`${root}/LiveMode/Grid`, -158 - row);
-    place(`${root}/LiveMode/Grid/HighFrequencyModeDescription`, 0);
-    // LiveEffect keeps two rows in the first column at the authored 122 pitch so full-width title bars do not overlap.
-    // Each section below is followed by the next at the authored LiveEffect → MV pitch (its last row, then 127).
-    const section = 127;
-    const liveEffectY = -363 - row + noteLine, mvY = liveEffectY - 172 - section, lightY = mvY - 49 - section;
-    place(`${root}/LiveEffect`, liveEffectY);
-    place(`${root}/LiveEffect/DisplayFastSlow`, -50, -476);
-    place(`${root}/LiveEffect/DisplayAllPerfectStatus`, -172, -476);
-    place(`${root}/MV`, mvY);
-    place(`${root}/MV/MVBrightness`, -49, -476);
-    // Light mode keeps the original order after MV.
-    place(`${root}/LightMode`, lightY);
-    place(`${root}/LightMode/LightModeBrightness`, -50);
-    place(`${root}/LiveSoundVolume`, lightY - 50 - section);
-    // 動作モード shares its row with the hidden 3Dカットインモード (left): it moves to the row's start, its bar keeping its
-    // right end at the page edge and its choices lined up with the FPS row's.
-    const graphicsBar = source.componentAt(source.nodeAt(`${root}/LiveMode/GraphicsMode/SubTitle/base`).id, "UISprite")!;
-    const graphicsBarX = source.nodeAt(`${root}/LiveMode/GraphicsMode/SubTitle/base`).position.x;
-    const rowStartX = source.nodeAt(`${root}/LiveMode/HighFrequencyMode/SubTitle/base`).position.x;
-    place(`${root}/LiveMode/GraphicsMode/SubTitle/base`, 0, rowStartX);
-    components[graphicsBar.id] = { mWidth: graphicsBar.data.mWidth + graphicsBarX - rowStartX };
-    place(`${root}/LiveMode/GraphicsMode/Body`, source.nodeAt(`${root}/LiveMode/GraphicsMode/Body`).position.y,
-      source.nodeAt(`${root}/LiveMode/HighFrequencyMode/Body`).position.x);
-    // 動作モード without its Live2D choice (the editor has no Live2D mode): 通常 and 軽量 take the first two places.
+    components[824] = { mText: wording("dialog_liveSettings_cutin3DMode_Message") };
+    components[829] = { mText: wording("dialog_liveSettings_cutinLive2dMode_Message") };
+    components[682] = { mText: wording("dialog_liveSettings_cutinLightMode_Message") };
+    // 動作モード retains all 3 original options with Live2D disabled.
     const graphicsManager = originalRef(source.components.get(790)!.data.radioButtonManager);
-    components[graphicsManager] = { radioButtonNameList: ["dialog_liveSettings_InGameModeNormal", "dialog_liveSettings_InGameModeLight"] };
-    radio(790, draft.options.simulatorSettings.lightGraphicsMode ? 1 : 0, index => native("lightGraphicsMode", index === 1));
+    radios[graphicsManager] = {
+      index: draft.options.simulatorSettings.lightGraphicsMode ? 2 : 1,
+      disabledOptions: [0],
+      onChange: index => native("lightGraphicsMode", index === 2),
+    };
+    checkboxes[697] = { checked: false, disabled: true };
     radio(598, draft.fps === 120 ? 0 : 1, index => update(old => ({ ...old, fps: index === 0 ? 120 : 60 })));
     boolean(676, !draft.options.simulatorSettings.hideFastSlow, value => native("hideFastSlow", !value));
     boolean(863, draft.combo, value => update(old => ({ ...old, combo: value })));
@@ -189,11 +203,31 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
       value => native("lightModeBrightness", value), value => `${value}%`, LIGHT_MODE_BRIGHTNESS_DEFAULT);
     volume(825, draft.options.simulatorSettings.musicVolumePercent, value => native("musicVolumePercent", value), 0.01);
     volume(684, draft.options.noteSeVolumePercent, value => option("noteSeVolumePercent", value));
+    // Disabled unimplemented rows at factual or original default values.
+    disabledRadio(713, 1); // 3D切入模式 OFF
+    disabledRadio(761, 0); // 演出画面清晰度 标准
+    disabledRadio(837, 0); // 舞台演出 标准
+    disabledRadio(857, 1); // FEVER 演出 轻量
+    disabledRadio(692, 1); // 技能窗口 OFF
+    disabledRadio(702, 1); // 技能效果 OFF
+    disabledRadio(834, 1); // 团队演出规则 OFF
+    disabledRadio(817, 2); // 3D切入 OFF (3 options)
+    disabledRadio(812, 2); // MV切入 OFF (3 options)
+    disabledRadio(712, 2); // 普通切入 OFF (3 options)
+    disabledRadio(784, 1); // 3D切入画质 标准
+    disabledNumber(838, "70%"); // 3D演出模式亮度 (100 - 30)
+    disabledNumber(779, "80%"); // 3D切入模式亮度 (100 - 20)
+    disabledRadio(602, 0); // MV播放画质 高
+    disabledRadio(706, 0); // MV演出模式画质 高
+    disabledRadio(729, 0); // MV资源保留 ON
+    disabledRadio(754, 0); // 轻量模式背景设置 随机队员
+    disabledVolume(793); // 演出语音 0
+    disabledRadio(596, 1); // 点击时振动 OFF
   } else if (page === 2) {
     // LiveSkinSettings.initSpecialSkinRow: insert the authored row and move the
     // ordinary choices to the source next-row position (-615).
     place("Contents/ScrollView/Contents/MovableContents", -615);
-    nodes[source.nodeAt("Contents/ScrollView/Contents/MovableContents/ROW3/IsFixecBG").id] = { active: false };
+    disabledRadio(249, 1); // 活动演出背景 OFF
     const settings = draft.options.simulatorSettings.skin;
     const skin = (key: keyof typeof settings, value: number | boolean) => update(old => ({ ...old,
       options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings,
@@ -256,12 +290,20 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     }
   }
   if (page === 3) {
-    hideChildren("Contents/ScrollView/Contents", ["Row_Download", "UnderMultiPlayMVDownloadCaution", "Row_System"]);
-    hideChildren("Contents/ScrollView/Contents/SystemVolumeRow", ["ROW3"]);
+    // SystemTabPage.onInitialize (10.1.4 0x3902668 / 0x3902c7c / 0x3902d50 / 0x39026cc) hides the mutually exclusive
+    // "already downloaded" labels and the multi-play caution text so download buttons do not overlap.
+    hideChildren("Contents/ScrollView/Contents/Row_Download", ["label"]);
+    hideChildren("Contents/ScrollView/Contents/Row_Download/FullVoice/Body", ["ON"]);
+    hideChildren("Contents/ScrollView/Contents/Row_Download/LiveResource/Body", ["AlreadyDownload"]);
+    hideChildren("Contents/ScrollView/Contents/Row_Download/MVData/AllDownload", ["AlreadyDownload"]);
     volume(345, draft.options.simulatorSettings.systemBgmVolumePercent,
       value => native("systemBgmVolumePercent", value), 0.01);
     volume(477, draft.options.simulatorSettings.systemSeVolumePercent,
       value => native("systemSeVolumePercent", value));
+    disabledVolume(461); // 系统语音 0
+    for (const id of [379, 485, 479, 457, 358, 458, 456]) disabledRadio(id, 1); // 系统 7 项 OFF
+    for (const id of [495, 349, 484, 466]) buttons[id] = { disabled: true }; // 下载/清除 4 按钮置灰
+    for (const id of [474, 481]) disabledRadio(id, 1); // 通知 2 项 OFF
   }
   const model = new OriginalPrefabModel(source.prefab, { components, nodes });
   // OptionRadioButtonBase.Init overrides the raw radio prefab before page-specific setters.
