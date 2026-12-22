@@ -206,13 +206,33 @@ function radioText(key: string): string {
   if (key === "word_off") return "OFF";
   return ORIGINAL_WORDING[key] ?? "";
 }
-function RadioGroupView({ model, component, binding, beforeClick }: { model: OriginalPrefabModel;
-  component: OriginalComponent; binding?: OriginalRadioBinding; beforeClick?: (type: number) => void }) {
+type RadioGroupProps = { model: OriginalPrefabModel;
+  component: OriginalComponent; binding?: OriginalRadioBinding; beforeClick?: (type: number) => void };
+function radioStart(model: OriginalPrefabModel, component: OriginalComponent) {
+  const startNode = [...model.nodes.values()].find(node => node.transformId === originalRef(component.data.startPosTransform));
+  return startNode ? model.transform(startNode.id) : null;
+}
+function radioGroupSnapshot(model: OriginalPrefabModel, component: OriginalComponent, binding?: OriginalRadioBinding) {
+  const data = component.data;
+  return JSON.stringify([
+    component.id, data.RawNameFlag, data.columnCount, data.widthMargin, data.heightMargin,
+    data.radioButtonNameList, radioStart(model, component),
+    binding && { ...binding, onChange: undefined, renderOption: undefined },
+  ]);
+}
+function areRadioGroupPropsEqual(prev: RadioGroupProps, next: RadioGroupProps) {
+  return prev.beforeClick === next.beforeClick
+    && prev.binding?.onChange === next.binding?.onChange
+    && prev.binding?.renderOption === next.binding?.renderOption
+    && radioGroupSnapshot(prev.model, prev.component, prev.binding)
+      === radioGroupSnapshot(next.model, next.component, next.binding);
+}
+function RadioGroupViewInner({ model, component, binding, beforeClick }: RadioGroupProps) {
   const [printedWidths, setPrintedWidths] = useState<Readonly<Record<number, number>>>({});
   const data = component.data;
-  const startNode = [...model.nodes.values()].find(node => node.transformId === originalRef(data.startPosTransform));
-  if (!startNode) return null;
-  const start = model.transform(startNode.id), labels = data.radioButtonNameList as string[];
+  const start = radioStart(model, component);
+  if (!start) return null;
+  const labels = data.radioButtonNameList as string[];
   return <div role="radiogroup" data-original-radio={component.id}>
     {labels.map((key, index) => {
       const text = data.RawNameFlag ? key : radioText(key);
@@ -394,4 +414,5 @@ function SliderView({ model, component, binding }: { model: OriginalPrefabModel;
 const SpriteView = memo(SpriteViewInner);
 const LabelView = memo(LabelViewInner);
 const ButtonView = memo(ButtonViewInner);
+const RadioGroupView = memo(RadioGroupViewInner, areRadioGroupPropsEqual);
 export const OriginalPrefabView = memo(OriginalPrefabViewInner);
