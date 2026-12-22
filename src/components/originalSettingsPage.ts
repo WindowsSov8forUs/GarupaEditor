@@ -18,17 +18,21 @@ import type { OriginalButtonBinding, OriginalRadioBinding, OriginalSliderBinding
 import { ORIGINAL_SCROLL_POPUP_WIDTH, originalScrollPopupBox } from "./OriginalScrollPopupList";
 
 /**
- * The 录制 section on the 系统设置 page holds the encoder list: it is drawn in place of the おすすめストーリー紹介 title
- * bar's sprite (this id), under the 画面固定 bar renamed 编码器, the list's row lined up with the bar's ends.
+ * The 录制 section (borrowed from 系统设置's Row_System) holds the encoder list: it is drawn in place of the
+ * おすすめストーリー紹介 title bar's sprite (this id), under the 画面固定 bar renamed 编码器, the list's row lined up
+ * with the bar's ends.
  */
 export const RECORDING_ENCODER_HOST = 453;
-const RECORDING_ENCODER_BAR_WIDTH = 920, RECORDING_ENCODER_INDENT = 24;
+export const RECORDING_ENCODER_BAR_WIDTH = 920;
+export const RECORDING_ENCODER_INDENT = 24;
 /** The list's own width such that its row spans the bar from the indent to the bar's right end. */
 export const RECORDING_ENCODER_LIST_WIDTH = RECORDING_ENCODER_BAR_WIDTH - RECORDING_ENCODER_INDENT
   - (originalScrollPopupBox().width - ORIGINAL_SCROLL_POPUP_WIDTH);
 
 export interface OriginalSettingsDraft {
-  options: EditorOptionSettings; fps: number; mv: boolean; alpha: number; combo: boolean;
+  options: EditorOptionSettings; fps: number; alpha: number; combo: boolean;
+}
+export interface OriginalWindowDraft {
   /** Editor and simulator window preset ids (desktop only). */
   window: string; playbackWindow: string;
 }
@@ -37,7 +41,7 @@ export const ORIGINAL_SETTINGS_PAGES = ["livesettingstabpage", "liveeffectvolume
 type PageUpdate = (change: (previous: OriginalSettingsDraft) => OriginalSettingsDraft) => void;
 
 export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsDraft, update: PageUpdate,
-  openGuide?: (key: OriginalSettingsGuideKey) => void, openRhythmAdjust?: () => void, recordingSection = false) {
+  openGuide?: (key: OriginalSettingsGuideKey) => void, openRhythmAdjust?: () => void) {
   const source = new OriginalPrefabModel(ORIGINAL_PREFABS[ORIGINAL_SETTINGS_PAGES[page]!]!);
   const components: Record<number, OriginalData> = {};
   const nodes: NonNullable<OriginalOverrides["nodes"]> extends Readonly<infer T> ? T : never = {};
@@ -136,7 +140,7 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     hideChildren(`${root}/LiveEffect`, ["LightFever", "LightMode", "DisplaySkillWindow", "DisplaySkillEffect", "DisplayStageEffect"]);
     hideChildren(`${root}/LiveEffect/DisplayAllPerfectStatus`, ["MedleyComboStatusCheckBox"]);
     // Description is the server MV-download retention notice, not playback help.
-    hideChildren(`${root}/MV`, ["MVLiveModeQuality", "HoldMVData", "Description"]);
+    hideChildren(`${root}/MV`, ["MVModeQuality", "MVLiveModeQuality", "HoldMVData", "Description"]);
     hideChildren(`${root}/LiveSoundVolume`, ["VoiceSlider"]);
     // The custom background is shown as the Light mode card background; there
     // is no deck to choose the card from (leader / random).
@@ -151,14 +155,15 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     place(`${root}/LiveMode/HighFrequencyMode`, -50 - row);
     place(`${root}/LiveMode/Grid`, -158 - row);
     place(`${root}/LiveMode/Grid/HighFrequencyModeDescription`, 0);
-    // Each one-row section below is followed by the next at the authored LiveEffect → MV pitch (its row, then 127).
+    // LiveEffect keeps two rows in the first column at the authored 122 pitch so full-width title bars do not overlap.
+    // Each section below is followed by the next at the authored LiveEffect → MV pitch (its last row, then 127).
     const section = 127;
-    const liveEffectY = -363 - row + noteLine, mvY = liveEffectY - 50 - section, lightY = mvY - 49 - section;
+    const liveEffectY = -363 - row + noteLine, mvY = liveEffectY - 172 - section, lightY = mvY - 49 - section;
     place(`${root}/LiveEffect`, liveEffectY);
-    for (const name of ["DisplayFastSlow", "DisplayAllPerfectStatus"])
-      place(`${root}/LiveEffect/${name}`, -50);
+    place(`${root}/LiveEffect/DisplayFastSlow`, -50, -476);
+    place(`${root}/LiveEffect/DisplayAllPerfectStatus`, -172, -476);
     place(`${root}/MV`, mvY);
-    place(`${root}/MV/MVBrightness`, -49, -156);
+    place(`${root}/MV/MVBrightness`, -49, -476);
     // Light mode keeps the original order after MV.
     place(`${root}/LightMode`, lightY);
     place(`${root}/LightMode/LightModeBrightness`, -50);
@@ -179,11 +184,6 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     radio(598, draft.fps === 120 ? 0 : 1, index => update(old => ({ ...old, fps: index === 0 ? 120 : 60 })));
     boolean(676, !draft.options.simulatorSettings.hideFastSlow, value => native("hideFastSlow", !value));
     boolean(863, draft.combo, value => update(old => ({ ...old, combo: value })));
-    // The editor selects its supplied MV rather than a server-side movie quality.
-    const mvMode = source.components.get(602)!;
-    components[601] = { mText: source.components.get(732)!.data.mText };
-    components[originalRef(mvMode.data.radioButtonManager)] = { radioButtonNameList: ["word_on", "word_off"] };
-    boolean(602, draft.mv, value => update(old => ({ ...old, mv: value })));
     number(657, draft.alpha, 30, 100, 10, value => update(old => ({ ...old, alpha: value })), value => `${value}%`);
     number(757, draft.options.simulatorSettings.lightModeBrightness, LIGHT_MODE_BRIGHTNESS_MIN, LIGHT_MODE_BRIGHTNESS_MAX, 10,
       value => native("lightModeBrightness", value), value => `${value}%`, LIGHT_MODE_BRIGHTNESS_DEFAULT);
@@ -256,27 +256,8 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
     }
   }
   if (page === 3) {
-    hideChildren("Contents/ScrollView/Contents", ["Row_Download", "UnderMultiPlayMVDownloadCaution",
-      ...recordingSection ? [] : ["Row_System"]]);
+    hideChildren("Contents/ScrollView/Contents", ["Row_Download", "UnderMultiPlayMVDownloadCaution", "Row_System"]);
     hideChildren("Contents/ScrollView/Contents/SystemVolumeRow", ["ROW3"]);
-    // 录制: the original's システム row, moved up by the hidden ボイス row (its pitch from the SE row), keeping its caption
-    // and one item: 画面固定's title bar as 编码器, widened to the volume rows' bars, and the encoder list under it.
-    const system = "Contents/ScrollView/Contents/Row_System";
-    place(system, -600 + (368 - 211));
-    hideChildren(system, ["BatteryCaution", "LifeBoostCheck", "Description", "EnableInteractionTalkCostumeDialog",
-      "AutoSelectMusicNotification", "EnableInteractionTalkCostumeDialogDescription", "ShowHiSpeedDialogCheck",
-      "AutoSelectDescription", "HiSpeedDescription"]);
-    hideChildren(`${system}/ScreenOrientation`, ["Body"]);
-    hideChildren(`${system}/RecommendStory`, ["Body"]);
-    hideChildren(`${system}/RecommendStory/SubTitle/base`, ["label"]);
-    components[433] = { mText: "录制" };
-    components[443] = { mText: "编码器" };
-    components[418] = { mWidth: RECORDING_ENCODER_BAR_WIDTH };
-    const box = originalScrollPopupBox(RECORDING_ENCODER_LIST_WIDTH);
-    // The list's row sits under the bar with the volume rows' bar-to-control gap, its left end on the Body's indent
-    // (the host is left-middle pivoted).
-    place(`${system}/RecommendStory`, -51 - 62, -476 + RECORDING_ENCODER_INDENT);
-    components[RECORDING_ENCODER_HOST] = { mWidth: box.width, mHeight: box.height };
     volume(345, draft.options.simulatorSettings.systemBgmVolumePercent,
       value => native("systemBgmVolumePercent", value), 0.01);
     volume(477, draft.options.simulatorSettings.systemSeVolumePercent,
@@ -307,19 +288,17 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
 }
 
 /**
- * The desktop editor's 窗口 section on the 演出设定 page. Each row is the page's own
- * rhythm-icon caption and size stepper, placed below the combo section with the
- * authored section gap and row pitch; the stepper wraps like the page's numbers.
+ * The desktop editor's 窗口 section for the GarupaEditor 设置 page. Each row reuses the
+ * 演出设定 page's rhythm-icon caption and size stepper with its authored row pitch, placed
+ * at the given `sectionY`; the stepper wraps like the page's numbers.
  */
-export function buildOriginalWindowSection(draft: OriginalSettingsDraft, update: PageUpdate,
-  presets: readonly OriginalWindowPreset[], defaults: { window: string; playbackWindow: string }) {
+export function buildOriginalWindowSection(draft: OriginalWindowDraft,
+  update: (change: (previous: OriginalWindowDraft) => OriginalWindowDraft) => void,
+  presets: readonly OriginalWindowPreset[], defaults: { window: string; playbackWindow: string },
+  sectionY: number) {
   const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
   const root = "Contents/ScrollView/Contents";
   const rhythm = source.nodeAt(`${root}/RhythmIcon`), combo = source.nodeAt(`${root}/Combo`);
-  const rhythmLast = source.nodeAt(`${root}/RhythmIcon/VisibleTapLaneEffect`);
-  const comboLast = source.nodeAt(`${root}/Combo/ComboHorizontalPosition`);
-  const sectionY = combo.position.y + comboLast.position.y
-    - (rhythm.position.y + rhythmLast.position.y - combo.position.y);
   const rowYs = [source.nodeAt(`${root}/RhythmIcon/HiSpeed`).position.y, source.nodeAt(`${root}/RhythmIcon/NoteSize`).position.y];
   const stepper = source.components.get(569)!;
   const caption = source.nodeAt(`${root}/RhythmIcon/OptionPageCaption`);

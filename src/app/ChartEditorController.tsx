@@ -11,6 +11,7 @@ import { editorHiddenButtonHeight, editorNoteHeight, editorNoteTokenWidth, SELEC
 import { useEditorScrollExtent } from "./hooks/useEditorScrollExtent";
 import { useUiViewport } from "../components/useUiViewport";
 import { trackZoneGeometry, useEditorViewportZoom } from "./hooks/useEditorViewportZoom";
+import { DEFAULT_EDITOR_VERTICAL_ZOOM, normalizePlaybackLinePositionPercent } from "./editorSettingsSnapshot";
 import { holdAuxiliaryPreparation } from "./RoutePresentation";
 import { useChartProjectFiles } from "./hooks/useChartProjectFiles";
 import { projectDraft, type ChartProject, type ChartProjectDraft, type ProjectEditorMode } from "../project/chartProject";
@@ -202,7 +203,6 @@ const TIMELINE_REFERENCE_BPM = 120;
 const PLAYBACK_SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 const PLAYBACK_SE_POOL_SIZE = 8;
 const PLAYBACK_SE_TRIGGER_LEAD_SEC = 0.02;
-const PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX = 8;
 const STATIC_RENDER_WINDOW_READY_EVENT = "static-render:ready";
 /** A HABAHIRO live's field before its lane change (the simulator's habahiro-before-field). */
 const HABAHIRO_BEFORE_FIELD = "ingameskin/fieldskin/skin00";
@@ -425,7 +425,6 @@ function ChartEditorController() {
   const [isPlayToolSelected, setIsPlayToolSelected] = useState(false);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
   const [playbackSpeedIndex, setPlaybackSpeedIndex] = useState(() => PLAYBACK_SPEED_OPTIONS.indexOf(1));
-  const [playbackVolumePercent, setPlaybackVolumePercent] = useState(100);
   const [playbackLinePositionPercent, setPlaybackLinePositionPercent] = useState(0);
   const [playbackBottomInsetRatio, setPlaybackBottomInsetRatio] = useState(0);
   const viewportPlaybackPositionPercent = 100 * playbackBottomInsetRatio
@@ -974,7 +973,16 @@ function ChartEditorController() {
   const isSkinReady = skinAssets !== null;
 
   const playfieldRef = useRef<HTMLDivElement | null>(null);
-  const { verticalZoom, viewportWidth, attachViewport, viewportElement } = useEditorViewportZoom(playfieldRef, isSkinReady);
+  const [editorVerticalZoom, setEditorVerticalZoom] = useState(DEFAULT_EDITOR_VERTICAL_ZOOM);
+  const handleVerticalZoomCommit = useCallback((value: number) => {
+    setEditorVerticalZoom(value);
+  }, []);
+  const { verticalZoom, setVerticalZoom: setViewportVerticalZoom, viewportWidth, attachViewport, viewportElement } =
+    useEditorViewportZoom(playfieldRef, isSkinReady, { onVerticalZoomCommit: handleVerticalZoomCommit });
+  const restoreEditorVerticalZoom = useCallback((value: number) => {
+    setEditorVerticalZoom(value);
+    setViewportVerticalZoom(value);
+  }, [setViewportVerticalZoom]);
   // Hidden nodes are shown and operable as notes, except those off the measure and beat lines once the board is too
   // compressed to draw its subdivision lines.
   const hideOffBeatHiddenNodes = isSubdivisionLineHidden(verticalZoom);
@@ -1159,7 +1167,7 @@ function ChartEditorController() {
   const beatStep = 1 / beatDivision;
   const noteVisualScale = clamp(appOptionSettings.rhythmNoteSizePercent / 100, 0.1, 2);
   const longLineOpacityScale = clamp(appOptionSettings.longLineBrightnessPercent / 100, 0.1, 1);
-  const verticalScale = clamp(appOptionSettings.verticalScalePercent / 100, 0.5, 2) * verticalZoom;
+  const verticalScale = verticalZoom;
   // Playback in the editor follows the settings page as 游玩 does: the song at 演出音量 - 乐曲, the note sounds at
   // 演出中的音效, both under the master volume.
   const masterVolumeScale = clamp(appOptionSettings.simulatorSettings.masterVolumePercent / 100, 0, 1);
@@ -1225,8 +1233,6 @@ function ChartEditorController() {
   const currentPlaybackSpeed = PLAYBACK_SPEED_OPTIONS[Math.max(0, playbackSpeedIndex)] ?? 1;
   const playbackTotalLabel = hasUploadedAudio ? formatDuration(playbackCeilingSec) : "?";
   const playbackSpeedLabel = `${Number(currentPlaybackSpeed.toFixed(2))}x`;
-  const playbackVolumeLabel = `${Math.round(playbackVolumePercent)}`;
-  const playbackPositionLabel = `${Math.round(playbackLinePositionPercent)}%`;
   const getPlaybackNowLabel = useCallback(
     () => formatDuration(playbackNowSecRef.current),
     [formatDuration],
@@ -2676,6 +2682,9 @@ function ChartEditorController() {
     playbackMvMode,
     playbackMvAlphaPercent,
     playbackAllPerfectStatusDisplayMode,
+    playbackLinePositionPercent,
+    isPlaybackFollowEnabled,
+    editorVerticalZoom,
     WINDOW_SIZE_PRESETS,
     normalizeMetadata,
     normalizeSettings,
@@ -2711,6 +2720,9 @@ function ChartEditorController() {
     setPlaybackMvMode,
     setPlaybackMvAlphaPercent,
     setPlaybackAllPerfectStatusDisplayMode,
+    setPlaybackLinePositionPercent,
+    setPlaybackFollowEnabled: setIsPlaybackFollowEnabledState,
+    restoreEditorVerticalZoom,
     applyWindowPresetById,
     applyBestdoriSkinSelection,
     clearSelection,
@@ -2809,6 +2821,7 @@ function ChartEditorController() {
     findNoteAtGridPoint,
     findNoteNearestAtBoardPoint,
     getNoteCenterAt,
+    readAnchorTime,
     findPlacementOverlaps,
     resolveBoardPlacement,
     finishSelectionDrag,
@@ -2829,6 +2842,7 @@ function ChartEditorController() {
     totalDurationSec,
     playfieldRef,
     isSkinReady,
+    didRestoreAttemptFinish: settingsResourcesReady,
     didInitTimelineScrollRef,
     timelineStartVersion,
     beatDivision,
@@ -3260,7 +3274,7 @@ function ChartEditorController() {
   const updatePlaybackRuntimeLine = useCallback((timeSec: number) => {
     const host = playbackRuntimeLineRef.current;
     const playfield = playfieldRef.current;
-    if (!host || !playfield || !isPlayToolSelected || !playbackIsPlayingRef.current) {
+    if (!host || !playfield || !playbackIsPlayingRef.current || playbackLineModeRef.current === "follow") {
       if (host && host.style.display !== "none") {
         host.style.display = "none";
       }
@@ -3269,20 +3283,11 @@ function ChartEditorController() {
 
     const viewportHeight = Math.max(1, playfield.clientHeight);
     const viewportTop = playfield.scrollTop;
-    const playbackWorldY = timeToY(timeSec);
-    let localY = playbackWorldY - viewportTop;
-    if (playbackLineModeRef.current === "follow") {
-      const ratioFromBottom = clamp(viewportPlaybackPositionPercent / 100, 0, 1);
-      const anchorInViewport = viewportHeight * (1 - ratioFromBottom);
-      const yInViewport = playbackWorldY - viewportTop;
-      const maxScrollTop = Math.max(0, scrollContentHeight - viewportHeight);
-      const isViewportPinnedAtTop = viewportTop <= PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX;
-      const isViewportPinnedAtBottom =
-        viewportTop >= maxScrollTop - PLAYBACK_VIEWPORT_EDGE_TOLERANCE_PX;
-      localY = (isViewportPinnedAtTop || isViewportPinnedAtBottom)
-        ? Math.max(anchorInViewport, yInViewport)
-        : anchorInViewport;
-    }
+    const liveTime = Math.min(totalDurationSec, readAnchorTime(playfield));
+    const worldY = isSvPreviewEnabled
+      ? displayAxis.timeToY(liveTime) - (displayAxis.distanceAtTime(timeSec) - displayAxis.distanceAtTime(liveTime))
+      : timeToY(timeSec);
+    const localY = worldY - viewportTop;
 
     const dpr = Math.max(1, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
     const snappedLocalY = Math.round(localY * dpr) / dpr;
@@ -3301,7 +3306,7 @@ function ChartEditorController() {
     if (host.style.display !== "block") {
       host.style.display = "block";
     }
-  }, [clamp, isPlayToolSelected, viewportPlaybackPositionPercent, scrollContentHeight, timeToY]);
+  }, [displayAxis, isSvPreviewEnabled, readAnchorTime, timeToY, totalDurationSec]);
 
   const flushPlaybackGuide = useCallback(() => {
     playbackGuideRafRef.current = null;
@@ -3352,10 +3357,10 @@ function ChartEditorController() {
   }, [hasUploadedAudio, isPlayToolSelected, playbackCeilingSec, queuePlaybackGuide]);
 
   useEffect(() => {
-    if (!isPlayToolSelected || !isPlaybackPlaying) {
+    if (!isPlaybackPlaying || isPlaybackFollowEnabled) {
       hidePlaybackRuntimeLine();
     }
-  }, [hidePlaybackRuntimeLine, isPlayToolSelected, isPlaybackPlaying]);
+  }, [hidePlaybackRuntimeLine, isPlaybackFollowEnabled, isPlaybackPlaying]);
 
   const stopAllPlaybackSoundEffects = useCallback(() => {
     for (const pool of playbackSePoolBySrcRef.current.values()) {
@@ -3517,9 +3522,8 @@ function ChartEditorController() {
     if (!playfield) {
       return 0;
     }
-    const bottomY = playfield.scrollTop + playfield.clientHeight - judgeInsetBottom;
-    return clamp(yToTime(bottomY), 0, Math.max(0, playbackCeilingSec));
-  }, [clamp, playbackCeilingSec, judgeInsetBottom, yToTime]);
+    return Math.min(readAnchorTime(playfield), Math.max(0, playbackCeilingSec));
+  }, [playbackCeilingSec, readAnchorTime]);
 
   const syncPlaybackViewport = useCallback((timeSec: number) => {
     if (playbackLineModeRef.current !== "follow") {
@@ -3557,11 +3561,11 @@ function ChartEditorController() {
     if (existingContext) {
       const existingGain = playbackSeMasterGainRef.current;
       if (existingGain) {
-        existingGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * noteSeVolumeScale;
+        existingGain.gain.value = noteSeVolumeScale;
       }
       const existingBgmGain = playbackBgmGainRef.current;
       if (existingBgmGain) {
-        existingBgmGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * musicVolumeScale;
+        existingBgmGain.gain.value = musicVolumeScale;
       }
       return existingContext;
     }
@@ -3575,10 +3579,10 @@ function ChartEditorController() {
     try {
       const context = new AudioContextCtor({ latencyHint: "interactive" });
       const masterGain = context.createGain();
-      masterGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * noteSeVolumeScale;
+      masterGain.gain.value = noteSeVolumeScale;
       masterGain.connect(context.destination);
       const bgmGain = context.createGain();
-      bgmGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * musicVolumeScale;
+      bgmGain.gain.value = musicVolumeScale;
       bgmGain.connect(context.destination);
       playbackSeAudioContextRef.current = context;
       playbackSeMasterGainRef.current = masterGain;
@@ -3587,7 +3591,7 @@ function ChartEditorController() {
     } catch {
       return null;
     }
-  }, [clamp, musicVolumeScale, noteSeVolumeScale, playbackVolumePercent]);
+  }, [musicVolumeScale, noteSeVolumeScale]);
 
   const decodePlaybackAudioBuffer = useCallback(async (
     src: string,
@@ -3784,7 +3788,7 @@ function ChartEditorController() {
       return;
     }
     const sources = resolvePlaybackSeSources(runtimeSe);
-    const oneShotVolume = clamp(playbackVolumePercent / 100, 0, 1) * noteSeVolumeScale;
+    const oneShotVolume = noteSeVolumeScale;
     const audioContext = ensurePlaybackSeAudioContext();
 
     const getOneShotPlayer = (src: string): HTMLAudioElement => {
@@ -4042,7 +4046,6 @@ function ChartEditorController() {
     playbackSlideLoopRangesByEnd,
     playbackSlideLoopRangesByStart,
     noteSeVolumeScale,
-    playbackVolumePercent,
   ]);
 
   const playbackTickHandlerRef = useRef<() => void>(() => {});
@@ -4177,7 +4180,6 @@ function ChartEditorController() {
     hasUploadedAudio,
     playbackCeilingSec,
     playbackTotalLabel,
-    playbackVolumePercent,
     preloadPlaybackSeBuffers,
     decodePlaybackBgmBuffer,
     resetPlaybackSoundStateAt,
@@ -4392,10 +4394,6 @@ function ChartEditorController() {
 
   const canStepPlaybackSpeedDown = playbackSpeedIndex > 0;
   const canStepPlaybackSpeedUp = playbackSpeedIndex < PLAYBACK_SPEED_OPTIONS.length - 1;
-  const canStepPlaybackVolumeDown = playbackVolumePercent > 0;
-  const canStepPlaybackVolumeUp = playbackVolumePercent < 100;
-  const canStepPlaybackPositionDown = playbackLinePositionPercent > 0;
-  const canStepPlaybackPositionUp = playbackLinePositionPercent < 100;
 
   const stepPlaybackSpeed = useCallback((delta: number) => {
     setPlaybackSpeedIndex((previous) =>
@@ -4403,13 +4401,9 @@ function ChartEditorController() {
     );
   }, [clamp]);
 
-  const stepPlaybackVolume = useCallback((delta: number) => {
-    setPlaybackVolumePercent((previous) => clamp(previous + delta * 5, 0, 100));
-  }, [clamp]);
-
-  const stepPlaybackPosition = useCallback((delta: number) => {
-    setPlaybackLinePositionPercent((previous) => clamp(previous + delta, 0, 100));
-  }, [clamp]);
+  const setPlaybackLinePosition = useCallback((value: number) => {
+    setPlaybackLinePositionPercent(normalizePlaybackLinePositionPercent(value));
+  }, []);
 
   const setPlaybackFollowEnabled = useCallback((value: boolean) => {
     setIsPlaybackFollowEnabledState(value);
@@ -4717,17 +4711,17 @@ function ChartEditorController() {
   useEffect(() => {
     const audio = playbackAudioRef.current;
     if (audio) {
-      audio.volume = clamp(playbackVolumePercent / 100, 0, 1) * musicVolumeScale;
+      audio.volume = musicVolumeScale;
     }
     const seMasterGain = playbackSeMasterGainRef.current;
     if (seMasterGain) {
-      seMasterGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * noteSeVolumeScale;
+      seMasterGain.gain.value = noteSeVolumeScale;
     }
     const bgmGain = playbackBgmGainRef.current;
     if (bgmGain) {
-      bgmGain.gain.value = clamp(playbackVolumePercent / 100, 0, 1) * musicVolumeScale;
+      bgmGain.gain.value = musicVolumeScale;
     }
-  }, [clamp, musicVolumeScale, noteSeVolumeScale, playbackVolumePercent]);
+  }, [musicVolumeScale, noteSeVolumeScale]);
 
   useEffect(() => {
     void preloadPlaybackSeBuffers(appliedSkinResources?.se ?? null);
@@ -4735,8 +4729,8 @@ function ChartEditorController() {
 
   // Read at setup only: speed and volume changes are applied to the live audio by their own effects, and
   // must not stop playback or drop the decoded (and time-stretched) BGM.
-  const playbackAudioSetupRef = useRef({ stopPlayback, speed: currentPlaybackSpeed, volume: playbackVolumePercent / 100 * musicVolumeScale });
-  playbackAudioSetupRef.current = { stopPlayback, speed: currentPlaybackSpeed, volume: playbackVolumePercent / 100 * musicVolumeScale };
+  const playbackAudioSetupRef = useRef({ stopPlayback, speed: currentPlaybackSpeed, volume: musicVolumeScale });
+  playbackAudioSetupRef.current = { stopPlayback, speed: currentPlaybackSpeed, volume: musicVolumeScale };
   useEffect(() => {
     const setup = playbackAudioSetupRef.current;
     setup.stopPlayback();
@@ -5589,7 +5583,7 @@ function ChartEditorController() {
     onCurveToolConnectionClick: applyCurveToolOnConnection,
   });
   useCanvasPlayfieldBackend({
-    enabled: isSkinReady && isCanvasResourceReady,
+    enabled: isSkinReady && isCanvasResourceReady && settingsResourcesReady,
     fullWidthGrid: stageEditor.active,
     trackCanvasRef: playfieldTrackCanvasRef,
     noteCanvasRef: playfieldNoteCanvasRef,
@@ -6041,9 +6035,9 @@ function ChartEditorController() {
         mvDarkness: 100 - playbackMvAlphaPercent,
         skin: appOptionSettings.simulatorSettings.skin,
         masterGainPercent: appOptionSettings.simulatorSettings.masterVolumePercent,
-        bgmGainPercent: playbackVolumePercent * appOptionSettings.simulatorSettings.musicVolumePercent / 100,
+        bgmGainPercent: appOptionSettings.simulatorSettings.musicVolumePercent,
         // The simulator applies the master volume itself (masterGainPercent).
-        seGainPercent: playbackVolumePercent * clamp(appOptionSettings.noteSeVolumePercent / 100, 0, 1),
+        seGainPercent: clamp(appOptionSettings.noteSeVolumePercent, 0, 100),
         requestedWindowWidth: width,
         requestedWindowHeight: height,
       });
@@ -6078,7 +6072,6 @@ function ChartEditorController() {
     playbackFps,
     playbackMvMode,
     playbackAllPerfectStatusDisplayMode,
-    playbackVolumePercent,
     playbackWindowPresetId,
     resourceManager,
     showDialog,
@@ -6124,8 +6117,8 @@ function ChartEditorController() {
         mvDarkness: 100 - playbackMvAlphaPercent,
         skin: appOptionSettings.simulatorSettings.skin,
         masterGainPercent: appOptionSettings.simulatorSettings.masterVolumePercent,
-        bgmGainPercent: playbackVolumePercent * appOptionSettings.simulatorSettings.musicVolumePercent / 100,
-        seGainPercent: playbackVolumePercent * clamp(appOptionSettings.noteSeVolumePercent / 100, 0, 1),
+        bgmGainPercent: appOptionSettings.simulatorSettings.musicVolumePercent,
+        seGainPercent: clamp(appOptionSettings.noteSeVolumePercent, 0, 100),
         requestedWindowWidth: options.width,
         requestedWindowHeight: options.height,
       });
@@ -6147,7 +6140,7 @@ function ChartEditorController() {
       showDialog(failureText("视频录制失败", error, "video-export.failed"), "error");
     }
   }, [appOptionSettings, chartMediaResources, chartPlayableDurationSec, metadata, playbackAllPerfectStatusDisplayMode, playbackFps,
-    playbackMvMode, playbackMvAlphaPercent, playbackVolumePercent, project, resourceManager, showDialog]);
+    playbackMvMode, playbackMvAlphaPercent, project, resourceManager, showDialog]);
 
   /**
    * 创建工程's 确定: a new project in place of the current one (the program's cached project with it), holding what
@@ -6261,19 +6254,12 @@ function ChartEditorController() {
         getPlaybackNowLabel,
         playbackTotalLabel,
         playbackSpeedLabel,
-        playbackVolumeLabel,
-        playbackPositionLabel,
         isPlaybackFollowEnabled,
+        setPlaybackLinePosition,
         setPlaybackFollowEnabled,
         canStepPlaybackSpeedDown,
         canStepPlaybackSpeedUp,
-        canStepPlaybackVolumeDown,
-        canStepPlaybackVolumeUp,
-        canStepPlaybackPositionDown,
-        canStepPlaybackPositionUp,
         stepPlaybackSpeed,
-        stepPlaybackVolume,
-        stepPlaybackPosition,
         timingGroupIds,
         isTimingGroupPanelOpen,
         setIsTimingGroupPanelOpen: setTimingGroupPanelOpenForMode,
