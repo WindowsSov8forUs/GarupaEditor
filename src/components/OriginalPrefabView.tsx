@@ -1,4 +1,4 @@
-import { memo, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { OriginalSprite } from "./OriginalUi";
 import { originalSurfaceRow } from "./useOriginalSurface";
 import { originalSpriteDrawingRect, originalUiRound, ORIGINAL_PROGRESS_HIDE_THRESHOLD } from "./originalSpriteGeometry";
@@ -356,7 +356,10 @@ function SliderView({ model, component, binding }: { model: OriginalPrefabModel;
     {fraction >= ORIGINAL_PROGRESS_HIDE_THRESHOLD &&
       <SpriteView model={view} component={view.components.get(foreground.id)!} />}
     {[...view.components.values()].filter(item => item.kind === "UISprite" && view.isWithin(item.node, thumb.id))
-      .map(item => <SpriteView key={item.id} model={view} component={item} />)}
+      .map(item => <Fragment key={item.id}>
+        <SpriteView model={view} component={item} />
+        {!binding.onChange && <SpriteView model={view} component={item} tint={{ r: 0, g: 0, b: 0, a: 0.5 }} />}
+      </Fragment>)}
     <div className="original-prefab-slider-hit" role="slider" tabIndex={binding.onChange ? 0 : -1}
       aria-disabled={!binding.onChange} aria-label={binding.label}
       data-original-slider={component.id} aria-valuemin={0} aria-valuemax={100} aria-valuenow={binding.value}
