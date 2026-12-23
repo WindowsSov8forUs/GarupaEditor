@@ -1,10 +1,10 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { OriginalPrefabView, type OriginalViewBindings } from "./OriginalPrefabView";
 import { OriginalPrefabModel, originalRef } from "./originalPrefabModel";
 
 export interface OriginalPageScrollState { value: number }
 
-export function OriginalPageViewport({ model, bindings, children, scrollState, layout }: {
+function OriginalPageViewportInner({ model, bindings, children, scrollState, layout }: {
   model: OriginalPrefabModel; bindings: OriginalViewBindings; children?: ReactNode;
   scrollState?: OriginalPageScrollState;
   layout?: { scroll: string; content: string; bar: string; contentHeight?: number };
@@ -118,3 +118,5 @@ export function OriginalPageViewport({ model, bindings, children, scrollState, l
       }} />}
   </>;
 }
+
+export const OriginalPageViewport = memo(OriginalPageViewportInner);

@@ -285,7 +285,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
     const includeStandardStage = mvResource.value === null;
     const lightMode = includeStandardStage && originalLiveSettings.lightGraphicsMode && score.value.mode.sessionMode === "live" &&
       (chart.value.isMultiRangeNotes || recipe.request.config.skin.selectedSpecial.kind !== "collabo");
-    // The practice room retains its stage and uses the selected brightness on the characters.
+    // The practice room retains its stage and applies the selected brightness to both the backdrop and the characters.
     const characterBrightness = score.value.mode.isEnablePractice && originalLiveSettings.lightGraphicsMode
       ? originalLiveSettings.core.lightModeBrightness / 100 : 1;
     const presentation = await this.derivePresentation(recipe, includeStandardStage && !lightMode ? characterBrightness : null);
@@ -367,6 +367,7 @@ class ProductionRecipeEngineBuilder implements SimulatorRecipeEngineBuilder {
                 // StandardBackgroundModule.LoadResources also removes stage effects in practice.
                 !score.value.mode.isEnablePractice,
                 lightMode ? Object.freeze({ brightness: originalLiveSettings.core.lightModeBrightness }) : null,
+                characterBrightness,
               );
               if (created.status !== "ok") return fromIntegrity(created);
               firstView.scene = created.value;

@@ -86,9 +86,10 @@ export async function createPixiStartupDirectionScene(
   decoder: PixiTextureDecoder,
   isFullLength: boolean,
   surfaceLayout: OriginalSurfaceLayout,
-  includeStandardStage = true,
-  includeStageEffects = true,
-  lightMode: PixiStartupLightMode | null = null,
+  includeStandardStage: boolean,
+  includeStageEffects: boolean,
+  lightMode: PixiStartupLightMode | null,
+  backdropBrightness: number,
 ): Promise<SimulatorResult<PixiStartupDirectionScene>> {
   const prepared = [] as Texture[];
   const images = includeStandardStage
@@ -127,6 +128,7 @@ export async function createPixiStartupDirectionScene(
       includeStandardStage,
       includeStageEffects,
       lightMode,
+      backdropBrightness,
     ));
   } catch {
     for (const texture of prepared) texture.destroy(true);
@@ -165,6 +167,7 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     includeStandardStage: boolean,
     includeStageEffects: boolean,
     private readonly lightMode: PixiStartupLightMode | null,
+    private readonly backdropBrightness: number,
   ) {
     this.backgroundRoot.sortableChildren = false;
     this.foregroundRoot.sortableChildren = false;
@@ -280,9 +283,9 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
     this.stagePsyllium = standardStageEffects ? new PixiStagePsyllium(common.stagePsyllium) : null;
     if (this.stagePsyllium !== null) this.backgroundRoot.addChild(this.stagePsyllium.root);
     this.backgroundRoot.addChild(this.darkCover);
-    // InGameStageControllerBase.initDarkCoverTexture hides it in Light mode
-    // outside practice. Practice may run the Light module, but BgManager.initPracticeMode keeps the
-    // practice room ahead of the card, so a practice scene always takes the standard branch here.
+    // InGameStageControllerBase.initDarkCoverTexture hides it in Light mode outside practice.
+    // RhythmGameStartData.get_BackgroundModuleType (10.2.0 0x345330c) always routes practice
+    // (InGameMode == 10) to StandardBackgroundModule, so practice always keeps the standard branch here.
     if (includeStandardStage && lightMode === null) {
       // Queue3490 is independent of BgCover (3400): ShowScreenALittle fades
       // this widget's RGB from white to quarter-gray while retaining alpha1.
@@ -342,8 +345,8 @@ class OwnedPixiStartupDirectionScene implements PixiStartupDirectionScene {
       this.stageBackdrop.width = 1920 * trsScale * rootScale;
       this.stageBackdrop.height = 1440 * trsScale * rootScale;
       // The same ColorFader from the serialized color; Light mode ends at
-      // LightModeIllustBrightness × 0.01 instead of white.
-      const target = this.lightMode === null ? 1 : this.lightMode.brightness / 100;
+      // LightModeIllustBrightness × 0.01 (and practice under Light mode uses backdropBrightness) instead of white.
+      const target = this.lightMode === null ? this.backdropBrightness : this.lightMode.brightness / 100;
       const brightness = 0.5 + (target - 0.5) * state.stageColorProgress;
       this.stageBackdrop.tint = [brightness, brightness, brightness];
       // Ordinary SetStageStatus is a no-op; the stage stays behind BgCover

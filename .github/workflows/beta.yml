@@ -3,7 +3,7 @@ name: Beta Release
 # A pull request merged into main is released as the next beta of the version the repository plans (package.json,
 # set by hand with `npm run set-version`): X.Y.Z-beta.N. While that is still the last release's version (the next
 # one not decided), nothing is released (the run says so); its notes go into the first beta after. The notes
-# are the PR body's 更新日志 section (its title when it has none). A PR labelled `no-beta` (docs, CI) releases
+# are the PR body's 更新日志 section (its title when it has none). A PR labelled `skip-release` (docs, CI) releases
 # nothing by itself (except a version bump that unlocks earlier unreleased PRs).
 #
 # `plan` is read-only with no concurrency group and only decides whether this push is worth acquiring `beta-release`.
@@ -85,7 +85,7 @@ jobs:
           if [ ! -s "$RUNNER_TEMP/commit-prs.jsonl" ]; then
             echo "::notice::没有未发布的 PR 合并，不发布测试版"
           else
-            echo "::notice::这次合并带 no-beta 标签，不发布测试版"
+            echo "::notice::这次合并带 skip-release 标签，不发布测试版"
           fi
 
   release:

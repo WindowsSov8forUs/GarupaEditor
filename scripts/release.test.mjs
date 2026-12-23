@@ -113,9 +113,9 @@ test("stable release notes come from CHANGELOG.md with strict group and bullet v
 test("PRs merged close together make one beta", () => {
   const pr = (number, labels = [], body = `## 更新日志\n- 改动 ${number}`) => ({ number, title: `PR ${number}`, body, labels });
   assert.deepEqual(batch([pr(1), pr(2)]), { release: true, notes: "- 改动 1\n- 改动 2", numbers: [1, 2] });
-  // A no-beta PR after one that was not released yet: that one is still released.
-  assert.deepEqual(batch([pr(1), pr(2, ["no-beta"])]), { release: true, notes: "- 改动 1", numbers: [1] });
-  assert.equal(batch([pr(3, ["no-beta"])]).release, false);
+  // A skip-release PR after one that was not released yet: that one is still released.
+  assert.deepEqual(batch([pr(1), pr(2, ["skip-release"])]), { release: true, notes: "- 改动 1", numbers: [1] });
+  assert.equal(batch([pr(3, ["skip-release"])]).release, false);
   assert.equal(batch([pr(6, [], "没有更新日志")]).notes, "- PR 6");
 });
 

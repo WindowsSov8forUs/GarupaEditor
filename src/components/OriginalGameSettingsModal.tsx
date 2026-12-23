@@ -42,7 +42,6 @@ const tabComponents = [...shell.components.values()].filter(item => item.kind ==
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
 const fromProps = (props: Props): OriginalSettingsDraft => ({ options: props.optionSettings, fps: props.playbackFps,
   alpha: props.playbackMvAlphaPercent, combo: props.playbackAllPerfectStatusDisplayMode });
-const SYSTEM_TAB = 3, SYSTEM_TAB_CAPTION = "系统设置";
 
 export function OriginalGameSettingsModal(props: Props) {
   const [draft, setDraft] = useState(() => fromProps(props));
@@ -124,8 +123,47 @@ export function OriginalGameSettingsModal(props: Props) {
   // Prepare all retained settings pages before presenting the dialog so a first
   // tab visit does not start image decoding or create its preview renderer.
   if (props.open && ready) for (let index = 0; index < 4; index++) visitedPages.current.add(index);
-  const pages = useMemo(() => Array.from({ length: 4 }, (_, index) =>
-    buildOriginalSettingsPage(index, draft, setDraft, setGuide, () => setRhythmAdjust(true))), [draft]);
+  // Each page only rebuilds when its own fields change; add any new draft field read by a page here.
+  const openRhythmAdjust = useCallback(() => setRhythmAdjust(true), []);
+  const { options, fps, alpha, combo } = draft;
+  const sim = options.simulatorSettings;
+  const page0 = useMemo(() => buildOriginalSettingsPage(0, draft, setDraft, setGuide, openRhythmAdjust), [
+    options.rhythmNoteSpeed,
+    options.rhythmNoteSizePercent,
+    sim.judgementAdjustValue,
+    sim.judgementAdjustValueB,
+    sim.suddenRate,
+    sim.suddenLane,
+    sim.hideCombo,
+    sim.displayComboPosition,
+    options.simultaneousLineEnabled,
+    options.colorAssistEnabled,
+    options.mirrorEnabled,
+    options.clickEffectEnabled,
+    options.longLineBrightnessPercent,
+    openRhythmAdjust,
+  ]);
+  const page1 = useMemo(() => buildOriginalSettingsPage(1, draft, setDraft, setGuide, openRhythmAdjust), [
+    sim.lightGraphicsMode,
+    fps,
+    sim.hideFastSlow,
+    combo,
+    alpha,
+    sim.lightModeBrightness,
+    sim.musicVolumePercent,
+    options.noteSeVolumePercent,
+    openRhythmAdjust,
+  ]);
+  const page2 = useMemo(() => buildOriginalSettingsPage(2, draft, setDraft, setGuide, openRhythmAdjust), [
+    sim.skin,
+    openRhythmAdjust,
+  ]);
+  const page3 = useMemo(() => buildOriginalSettingsPage(3, draft, setDraft, setGuide, openRhythmAdjust), [
+    sim.systemBgmVolumePercent,
+    sim.systemSeVolumePercent,
+    openRhythmAdjust,
+  ]);
+  const pages = [page0, page1, page2, page3];
   const commitSpecial = (special: SelectedSpecialSkin) => {
     setDraft(old => ({ ...old, options: { ...old.options, simulatorSettings: { ...old.options.simulatorSettings,
       skin: { ...old.options.simulatorSettings.skin, special: hasAppliedSpecialComponent(special) ? special : { kind: "none" } },
@@ -205,14 +243,11 @@ export function OriginalGameSettingsModal(props: Props) {
     components[originalRef(item.data.tabSprite)] = {
       mSpriteName: active ? item.data.tabActiveSpriteName : item.data.tabDeactiveSpriteName,
     };
-    // The system tab holds no notification settings here (those rows are hidden): it is captioned without 通知.
-    const caption = item.data.tabIndex === SYSTEM_TAB ? { mText: SYSTEM_TAB_CAPTION } : {};
-    components[originalRef(item.data.captionLabel)] = { ...caption, mColor: active
+    components[originalRef(item.data.captionLabel)] = { mColor: active
       ? { r: 1, g: 59 / 255, b: 114 / 255, a: 1 } : { r: 1, g: 1, b: 1, a: 1 } };
     const button = shell.componentAt(item.node, "StarUIButton")!;
     buttons[button.id] = { role: "tab", selected: active, navigationIndex: item.data.tabIndex,
-      label: item.data.tabIndex === SYSTEM_TAB ? SYSTEM_TAB_CAPTION
-        : shell.text(shell.components.get(originalRef(item.data.captionLabel))!),
+      label: shell.text(shell.components.get(originalRef(item.data.captionLabel))!),
       action: () => setDraft(old => ({ ...old, options: { ...old.options,
         simulatorSettings: { ...old.options.simulatorSettings, lastTab: item.data.tabIndex } } })),
     };

@@ -198,7 +198,13 @@
     "dialog_rhythmAdjust_resultEnd": "END",
     "dialog_rhythmAdjust_resultStart": "START",
     "dialog_rhythmAdjust_title": "判定调节",
-    "dialog_liveSettings_highFrequencyModeCaution": "※根据您当前所使用的设备有可能出现无法流畅运行的情况\\n※MV演出模式、3D演出模式时将固定为「60FPS」。"
+    "dialog_liveSettings_highFrequencyModeCaution": "※根据您当前所使用的设备有可能出现无法流畅运行的情况\\n※MV演出模式、3D演出模式时将固定为「60FPS」。",
+    "dialog_liveSettings_3dCutinModeMessage": "※将「3D切入模式」设定为ON之后，3D角色将在切入场景中登场。\\n　如设定为OFF，将按照设定的动作模式进行演出。",
+    "dialog_liveSettings_inGameResolutionAdvice": "※「演出画面清晰度」设置为低时，演出中的动作可能出现减弱的情况。",
+    "dialog_liveSettings_cutin3DMode_Message": "※3D角色将在「3D切入模式」的切入场景中登场。",
+    "dialog_liveSettings_cutinLive2dMode_Message": "※Live2D角色将在「Live2D模式」的切入场景中登场。",
+    "dialog_liveSettings_cutinLightMode_Message": "※「轻量模式」不会显示切入场景。",
+    "dialog_liveSettings_bgLightMode_Message": "※将演出的动作模式设定为「轻量模式」时，\\n「背景亮度」也会应用于「排练」的背景。"
   },
   "literals": {
     "レーン・判定ライン": "按键条・判定线",
