@@ -1,66 +1,80 @@
 import { useMemo } from "react";
-import { OriginalPrefabView, type OriginalButtonBinding } from "./OriginalPrefabView";
+import { OriginalPrefabView } from "./OriginalPrefabView";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef, type OriginalData } from "./originalPrefabModel";
 
 // The settings window's tab strip (RhythmGameSettingDialog Pages/SwitchTab): its bar (TabBase) and LockableTabButtons,
-// taken out as a prefab of its own so it can sit anywhere at any width.
+// split into subtrees so any number of equal tabs can span any width.
 const source = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
-const rootNode = source.nodeAt("Pages/SwitchTab");
-const prefab = source.subtree(rootNode.id);
-const layout = new OriginalPrefabModel(prefab);
-const base = layout.componentAt(layout.nodeAt("SwitchTab/TabBase").id, "UISprite")!;
-const sourceTabs = [...layout.components.values()].filter(item => item.kind === "LockableTabButton")
+const basePrefab = source.subtree(source.nodeAt("Pages/SwitchTab").id);
+const baseLayout = new OriginalPrefabModel(basePrefab);
+const base = baseLayout.componentAt(baseLayout.nodeAt("SwitchTab/TabBase").id, "UISprite")!;
+const sourceTabs = [...baseLayout.components.values()].filter(item => item.kind === "LockableTabButton")
   .sort((a, b) => a.data.tabIndex - b.data.tabIndex);
 /** The authored gap between neighbouring tabs (their spacing less their width), in design px. */
-const TAB_GAP = layout.transform(sourceTabs[1]!.node).x - layout.transform(sourceTabs[0]!.node).x
-  - (layout.components.get(originalRef(sourceTabs[0]!.data.tabSprite))!.data.mWidth as number);
+const TAB_GAP = baseLayout.transform(sourceTabs[1]!.node).x - baseLayout.transform(sourceTabs[0]!.node).x
+  - (baseLayout.components.get(originalRef(sourceTabs[0]!.data.tabSprite))!.data.mWidth as number);
 const ACTIVE_LABEL = { r: 1, g: 59 / 255, b: 114 / 255, a: 1 };
 const INACTIVE_LABEL = { r: 1, g: 1, b: 1, a: 1 };
+const LABEL_PADDING = 16;
+
+// Extract first, middle, and last tab subtrees once; inner tabs reuse the middle template.
+const tabTemplates = [sourceTabs[0]!, sourceTabs[1]!, sourceTabs[sourceTabs.length - 1]!].map(tab => {
+  const prefab = baseLayout.subtree(tab.node);
+  const layout = new OriginalPrefabModel(prefab);
+  return {
+    prefab,
+    rootId: tab.node,
+    lockNodes: Object.fromEntries(
+      [tab.data.lockSprite, tab.data.lockCoverSprite].map(ref => [layout.components.get(originalRef(ref))!.node, { active: false }]),
+    ),
+    spriteId: originalRef(tab.data.tabSprite),
+    activeSprite: tab.data.tabActiveSpriteName as string,
+    inactiveSprite: tab.data.tabDeactiveSpriteName as string,
+    labelId: originalRef(tab.data.captionLabel),
+    collider: layout.componentAt(tab.node, "BoxCollider2D"),
+    buttonId: layout.componentAt(tab.node, "StarUIButton")!.id,
+  };
+});
+const hiddenTabs = Object.fromEntries(sourceTabs.map(tab => [tab.node, { active: false }]));
 
 /**
- * The settings window's tab strip with caller tabs (2 to 4), `width` wide: the bar and equal tabs across it, the
- * outer ones with the edge tab sprites and the inner ones with the middle tab sprites, as the source strip has them.
+ * The settings window's tab strip with caller tabs, `width` wide: the bar and equal tabs across it, the outer ones
+ * with the edge tab sprites and the inner ones with the middle tab sprites, as the source strip has them.
  */
 export function OriginalTabSwitch<Key extends string>({ tabs, selected, onSelect, width, ariaLabel }: {
   tabs: readonly { key: Key; label: string }[]; selected: Key; onSelect(key: Key): void; width: number; ariaLabel: string;
 }) {
-  const count = Math.max(1, Math.min(sourceTabs.length, tabs.length));
+  const count = tabs.length;
   const cell = width / count, tabWidth = cell - TAB_GAP;
-  // Source tabs: the first and last (edge sprites) for the outer tabs, the middle ones for the rest.
-  const used = tabs.slice(0, count).map((_, index) =>
-    index === 0 ? sourceTabs[0]! : index === count - 1 ? sourceTabs[sourceTabs.length - 1]! : sourceTabs[index]!);
-  const model = useMemo(() => {
-    const nodeOverrides: Record<number, { active?: boolean; x?: number }> = {};
-    const components: Record<number, OriginalData> = { [base.id]: { mWidth: width } };
-    for (const tab of sourceTabs) {
-      const index = used.indexOf(tab);
-      if (index < 0) { nodeOverrides[tab.node] = { active: false }; continue; }
-      const item = tabs[index]!, active = item.key === selected;
-      for (const ref of [tab.data.lockSprite, tab.data.lockCoverSprite]) {
-        nodeOverrides[layout.components.get(originalRef(ref))!.node] = { active: false };
-      }
-      nodeOverrides[tab.node] = { x: -width / 2 + (index + 0.5) * cell };
-      components[originalRef(tab.data.tabSprite)] = {
-        mSpriteName: active ? tab.data.tabActiveSpriteName : tab.data.tabDeactiveSpriteName, mWidth: tabWidth };
-      components[originalRef(tab.data.captionLabel)] = { mText: item.label, mColor: active ? ACTIVE_LABEL : INACTIVE_LABEL,
-        mWidth: tabWidth - 24 };
-      const collider = layout.componentAt(tab.node, "BoxCollider2D");
-      if (collider) components[collider.id] = { m_Size: { ...collider.data.m_Size, x: tabWidth } };
-    }
-    return new OriginalPrefabModel(prefab, { nodes: nodeOverrides, components });
-    // `used` follows from `tabs` and `count`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, count, selected, width, cell, tabWidth]);
-  const buttons: Record<number, OriginalButtonBinding> = {};
-  used.forEach((tab, index) => {
-    const item = tabs[index]!;
-    buttons[layout.componentAt(tab.node, "StarUIButton")!.id] = { label: item.label, role: "tab",
-      selected: item.key === selected, navigationIndex: index, action: () => onSelect(item.key) };
-  });
-  const box = model.rect(model.components.get(base.id)!);
+  const barModel = useMemo(
+    () => new OriginalPrefabModel(basePrefab, { nodes: hiddenTabs, components: { [base.id]: { mWidth: width } } }),
+    [width],
+  );
+  const tabModels = useMemo(() => tabs.map((item, index) => {
+    const template = index === 0 ? tabTemplates[0]! : index === count - 1 ? tabTemplates[2]! : tabTemplates[1]!;
+    const active = item.key === selected;
+    const components: Record<number, OriginalData> = {
+      [template.spriteId]: { mSpriteName: active ? template.activeSprite : template.inactiveSprite, mWidth: tabWidth },
+      [template.labelId]: { mText: item.label, mColor: active ? ACTIVE_LABEL : INACTIVE_LABEL,
+        mWidth: Math.max(1, tabWidth - LABEL_PADDING), mMaxLineCount: 1 },
+    };
+    if (template.collider) components[template.collider.id] = { m_Size: { ...template.collider.data.m_Size, x: tabWidth } };
+    const model = new OriginalPrefabModel(template.prefab, {
+      nodes: { ...template.lockNodes, [template.rootId]: { x: -width / 2 + (index + 0.5) * cell } },
+      components,
+    });
+    return { key: item.key, label: item.label, active, index, buttonId: template.buttonId, model };
+  }), [tabs, count, selected, width, cell, tabWidth]);
+  const box = barModel.rect(barModel.components.get(base.id)!);
   return <div role="tablist" aria-label={ariaLabel} style={{ position: "relative", flex: "0 0 auto", width: box.width, height: box.height }}>
     <div className="original-prefab-origin" style={{ left: -box.x, top: -box.y }}>
-      <OriginalPrefabView model={model} bindings={{ buttons }} />
+      <OriginalPrefabView model={barModel} />
+      {tabModels.map(tab => (
+        <OriginalPrefabView key={tab.key} model={tab.model} bindings={{
+          buttons: { [tab.buttonId]: { label: tab.label, role: "tab", selected: tab.active,
+            navigationIndex: tab.index, action: () => onSelect(tab.key) } },
+        }} />
+      ))}
     </div>
   </div>;
 }

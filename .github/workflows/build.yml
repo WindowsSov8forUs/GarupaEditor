@@ -85,6 +85,8 @@ jobs:
     name: ${{ matrix.name }}
     needs: create-release
     runs-on: ${{ matrix.runner }}
+    # Normal builds take about 10 minutes; a hung runner would otherwise hold the release for up to 6 hours.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

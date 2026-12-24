@@ -1,12 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { appLog, startOperation } from "../logging/applicationLogger";
-import { isNetworkUnreachable } from "../services/downloadError";
-import { userFacingReason } from "../services/userFacingError";
-import { DEFAULT_PLAYBACK_WINDOW_PRESET_ID, DEFAULT_WINDOW_PRESET_ID, type EditorOptionSettings, type WindowPreset } from "../chartCore";
+import { memo, useMemo, type ReactNode } from "react";
+import { DEFAULT_PLAYBACK_WINDOW_PRESET_ID, DEFAULT_WINDOW_PRESET_ID, type WindowPreset } from "../chartCore";
 import { isDesktopRuntime } from "../app/mobileRuntime";
 import { effectiveRecordingEncoder, type VideoEncoderKind } from "../app/videoExport/videoEncoderChoice";
-import { OriginalAuthoredDialog } from "./OriginalAuthoredDialog";
-import { OriginalPageViewport } from "./OriginalPageViewport";
+import { OriginalPageViewport, type OriginalPageScrollState } from "./OriginalPageViewport";
 import { OriginalPrefabView, type OriginalButtonBinding, type OriginalSliderBinding, type OriginalViewBindings } from "./OriginalPrefabView";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
 import { originalSoundVolumeLabel } from "./originalSettingsValues";
@@ -14,40 +10,26 @@ import { buildOriginalWindowSection, RECORDING_ENCODER_BAR_WIDTH, RECORDING_ENCO
   RECORDING_ENCODER_LIST_WIDTH, type OriginalWindowDraft } from "./originalSettingsPage";
 import { OriginalScrollPopupList, originalScrollPopupBox } from "./OriginalScrollPopupList";
 import { useRecordingEncoders } from "./useRecordingEncoders";
-import { useOriginalUiSound } from "./OriginalUiSound";
 
-export interface GarupaEditorSettingsModalProps {
-  open: boolean;
-  onClose: () => void;
-  optionSettings: EditorOptionSettings;
-  onApplyOptionSettings: (settings: EditorOptionSettings) => Promise<boolean | void> | boolean | void;
+export interface OriginalEditorSettingsPageProps {
   windowPresetId: string;
   playbackWindowPresetId: string;
   windowPresets: readonly WindowPreset[];
-  onWindowPresetIdChange: (presetId: string) => void;
-  onPlaybackWindowPresetIdChange: (presetId: string) => void;
-  onApplyWindowPreset: (presetId: string) => void;
-  onSettingsError?: (message: string, unreachable?: boolean) => void;
-}
-
-interface GarupaSettingsDraft extends OriginalWindowDraft {
   recordingEncoder: VideoEncoderKind;
   masterVolumePercent: number;
+  scrollState?: OriginalPageScrollState;
+  onWindowChange: (change: (previous: OriginalWindowDraft) => OriginalWindowDraft) => void;
+  onRecordingEncoderChange: (encoder: VideoEncoderKind) => void;
+  onMasterVolumeChange: (percent: number) => void;
 }
 
-const shellSource = new OriginalPrefabModel(ORIGINAL_PREFABS.rhythmgamesettingdialog!);
 const systemSource = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
 const windowPageSource = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
 const windowContentId = windowPageSource.nodeAt("Contents/ScrollView/Contents").id;
 
 const scrollPanel = systemSource.componentAt(systemSource.nodeAt("Contents/ScrollView").id, "UIPanel")!;
-const scrollBarNode = systemSource.nodeAt("Contents/ScrollBar");
-const scrollBarBg = systemSource.componentAt(systemSource.nodeAt("Contents/ScrollBar/Background").id, "UISprite")!;
-// Reclaim the vertical room vacated by hiding Pages/SwitchTab while keeping the 18-unit margin below Header.
-const CLIP_EXPAND = 54;
-const CLIP_CENTER_Y = (scrollPanel.data.mClipRange.y as number) + CLIP_EXPAND / 2;
-const CLIP_HEIGHT = (scrollPanel.data.mClipRange.w as number) + CLIP_EXPAND;
-const CLIP_TOP_Y = CLIP_CENTER_Y + CLIP_HEIGHT / 2;
+const CLIP_HEIGHT = scrollPanel.data.mClipRange.w as number;
+const CLIP_TOP_Y = (scrollPanel.data.mClipRange.y as number) + CLIP_HEIGHT / 2;
 const measureBoundsRelY = (
   model: OriginalPrefabModel,
   rootPath: string,
@@ -69,7 +51,8 @@ const measureBoundsRelY = (
   return { min: minY - rootY, max: maxY - rootY };
 };
 
-const FIRST_SECTION_Y = systemSource.nodeAt("Contents/ScrollView/Contents/SystemVolumeRow").position.y + CLIP_EXPAND;
+// Keep the same top offset and section rhythm as systemtabpage (tab 4), without the old standalone CLIP_EXPAND.
+const FIRST_SECTION_Y = systemSource.nodeAt("Contents/ScrollView/Contents/SystemVolumeRow").position.y;
 // Match systemtabpage's authored visual gap between ROW3's slider thumb bottom and Row_System's caption top.
 const row3WorldY = systemSource.transform(systemSource.nodeAt("Contents/ScrollView/Contents/SystemVolumeRow/ROW3").id).y;
 const row3ThumbBottom = row3WorldY + measureBoundsRelY(
@@ -108,44 +91,25 @@ const VOLUME_SECTION_BELOW_Y = -measureBoundsRelY(
 const BOTTOM_PADDING = scrollPanel.data.mClipSoftness.y as number;
 
 const windowDefaults = { window: DEFAULT_WINDOW_PRESET_ID, playbackWindow: DEFAULT_PLAYBACK_WINDOW_PRESET_ID };
-const fromProps = (props: GarupaEditorSettingsModalProps): GarupaSettingsDraft => ({
-  window: props.windowPresetId,
-  playbackWindow: props.playbackWindowPresetId,
-  recordingEncoder: props.optionSettings.simulatorSettings.recordingEncoder,
-  masterVolumePercent: props.optionSettings.simulatorSettings.masterVolumePercent,
-});
-
-const pageOrigin = shellSource.transform(shellSource.nodeAt("Pages/PageRoot").id);
-const shellHiddenNodes: Record<number, { active: boolean }> = {
-  [shellSource.nodeAt("Pages/SwitchTab").id]: { active: false },
-  [shellSource.nodeAt("etc").id]: { active: false },
-};
 
 /**
- * GarupaEditor 设置: dedicated page reusing the original settings dialog shell and controls for editor-specific
- * preferences (window size on desktop, recording encoder, and master volume).
+ * 编辑器・模拟器设置: fifth tab inside the settings window reusing systemtabpage's clip range and controls for
+ * editor-specific preferences (window sizes on desktop, recording encoder, and master volume).
  */
-export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps) {
-  const [draft, setDraft] = useState(() => fromProps(props));
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const current = useRef(props);
-  current.current = props;
-  const sound = useOriginalUiSound();
+function OriginalEditorSettingsPageInner({
+  windowPresetId,
+  playbackWindowPresetId,
+  windowPresets,
+  recordingEncoder,
+  masterVolumePercent,
+  scrollState,
+  onWindowChange,
+  onRecordingEncoderChange,
+  onMasterVolumeChange,
+}: OriginalEditorSettingsPageProps) {
   const desktop = isDesktopRuntime();
   const recordingEncoders = useRecordingEncoders();
   const hasRecording = recordingEncoders !== null;
-
-  useLayoutEffect(() => {
-    if (props.open) {
-      setDraft(fromProps(current.current));
-    }
-  }, [props.open]);
-
-  useLayoutEffect(() => {
-    sound?.previewMasterVolume(props.open ? draft.masterVolumePercent : null);
-    return () => sound?.previewMasterVolume(null);
-  }, [sound, props.open, draft.masterVolumePercent]);
 
   const layout = useMemo(() => {
     let cursorY = FIRST_SECTION_Y;
@@ -162,13 +126,13 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
   const windowSection = useMemo(() => {
     if (layout.windowY === null) return undefined;
     return buildOriginalWindowSection(
-      { window: draft.window, playbackWindow: draft.playbackWindow },
-      change => setDraft(old => ({ ...old, ...change({ window: old.window, playbackWindow: old.playbackWindow }) })),
-      props.windowPresets,
+      { window: windowPresetId, playbackWindow: playbackWindowPresetId },
+      onWindowChange,
+      windowPresets,
       windowDefaults,
       layout.windowY,
     );
-  }, [draft.window, draft.playbackWindow, props.windowPresets, layout.windowY]);
+  }, [windowPresetId, playbackWindowPresetId, onWindowChange, windowPresets, layout.windowY]);
 
   const page = useMemo(() => {
     const nodes: NonNullable<OriginalOverrides["nodes"]> extends Readonly<infer T> ? T : never = {};
@@ -183,12 +147,6 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
       nodes[node.id] = { ...nodes[node.id], y, ...(x === undefined ? {} : { x }) };
     };
 
-    components[scrollPanel.id] = {
-      mClipRange: { ...scrollPanel.data.mClipRange, y: CLIP_CENTER_Y, w: CLIP_HEIGHT },
-    };
-    nodes[scrollBarNode.id] = { y: scrollBarNode.position.y + CLIP_EXPAND };
-    components[scrollBarBg.id] = { mHeight: (scrollBarBg.data.mHeight as number) + CLIP_EXPAND };
-
     hideChildren("Contents/ScrollView/Contents", [
       "Row_Download",
       "UnderMultiPlayMVDownloadCaution",
@@ -196,7 +154,7 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
     ]);
     hideChildren("Contents/ScrollView/Contents/SystemVolumeRow", ["ROW2", "ROW3"]);
 
-    const textures: Record<number, React.ReactNode> = {};
+    const textures: Record<number, ReactNode> = {};
     if (layout.recordingY !== null && recordingEncoders !== null) {
       const system = "Contents/ScrollView/Contents/Row_System";
       place(system, layout.recordingY);
@@ -213,13 +171,13 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
       components[418] = { mWidth: RECORDING_ENCODER_BAR_WIDTH };
       place(`${system}/RecommendStory`, RECORDING_ENCODER_Y, -476 + RECORDING_ENCODER_INDENT);
       components[RECORDING_ENCODER_HOST] = { mWidth: RECORDING_ENCODER_BOX.width, mHeight: RECORDING_ENCODER_BOX.height };
-      const chosen = effectiveRecordingEncoder(draft.recordingEncoder, recordingEncoders);
+      const chosen = effectiveRecordingEncoder(recordingEncoder, recordingEncoders);
       const options = recordingEncoders.length > 0
         ? recordingEncoders.map(item => ({ key: item.kind, label: item.label }))
         : [{ key: "none", label: "无可用编码器" }];
       const choose = (key: string) => {
         if (key !== "hardware" && key !== "software") return;
-        setDraft(old => ({ ...old, recordingEncoder: key }));
+        onRecordingEncoderChange(key);
       };
       textures[RECORDING_ENCODER_HOST] = (
         <div style={{ pointerEvents: "auto", width: "100%", height: "100%" }}>
@@ -233,78 +191,37 @@ export function GarupaEditorSettingsModal(props: GarupaEditorSettingsModalProps)
     components[389] = { mText: "音量" };
     components[380] = { mText: "总音量" };
     sliders[438] = {
-      value: draft.masterVolumePercent,
+      value: masterVolumePercent,
       label: "总音量",
       onChange: percent => {
         const next = Math.min(100, Math.max(0, Math.fround(percent / 100) * 100));
-        setDraft(old => ({ ...old, masterVolumePercent: next }));
+        onMasterVolumeChange(next);
       },
     };
-    components[394] = { mText: originalSoundVolumeLabel(draft.masterVolumePercent) };
-    buttons[360] = { action: () => setDraft(old => ({ ...old, masterVolumePercent: 100 })) };
+    components[394] = { mText: originalSoundVolumeLabel(masterVolumePercent) };
+    buttons[360] = { action: () => onMasterVolumeChange(100) };
 
     const model = new OriginalPrefabModel(systemSource.prefab, { components, nodes });
     const bindings: OriginalViewBindings = { buttons, sliders, textures };
     return { model, bindings };
-  }, [draft.masterVolumePercent, draft.recordingEncoder, layout.recordingY, layout.volumeY, recordingEncoders]);
+  }, [masterVolumePercent, recordingEncoder, layout.recordingY, layout.volumeY, recordingEncoders, onRecordingEncoderChange, onMasterVolumeChange]);
 
-  const save = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    const finish = startOperation("settings.garupa-apply");
-    try {
-      const nextOptions: EditorOptionSettings = {
-        ...props.optionSettings,
-        simulatorSettings: {
-          ...props.optionSettings.simulatorSettings,
-          masterVolumePercent: draft.masterVolumePercent,
-          recordingEncoder: draft.recordingEncoder,
-        },
-      };
-      const accepted = await props.onApplyOptionSettings(nextOptions);
-      if (accepted === false) { finish("Settings application rejected"); return; }
-      if (desktop) {
-        props.onPlaybackWindowPresetIdChange(draft.playbackWindow);
-        if (draft.window !== props.windowPresetId) {
-          props.onWindowPresetIdChange(draft.window);
-          props.onApplyWindowPreset(draft.window);
-        }
-      }
-      finish();
-      props.onClose();
-    } catch (error) {
-      finish(error);
-      appLog("error", "settings.garupa-apply-failed", { error });
-      props.onSettingsError?.(userFacingReason(error) ?? "", isNetworkUnreachable(error));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
+  const viewportLayout = useMemo(() => ({
+    scroll: "Contents/ScrollView",
+    content: "Contents/ScrollView/Contents",
+    bar: "Contents/ScrollBar",
+    contentHeight: layout.contentHeight,
+  }), [layout.contentHeight]);
 
-  const shellModel = useMemo(() => new OriginalPrefabModel(shellSource.prefab, {
-    nodes: shellHiddenNodes,
-    components: { 101: { mText: "GarupaEditor 设置" } },
-  }), []);
-  const shellBindings: OriginalViewBindings = {
-    buttons: { 127: { action: () => void save(), label: shellSource.text(shellSource.components.get(124)!) } },
-  };
+  const windowOverlays = useMemo(() => windowSection?.map((overlay, index) => (
+    <OriginalPrefabView key={index} model={overlay.model} root={windowContentId} bindings={overlay.bindings} />
+  )), [windowSection]);
 
   return (
-    <OriginalAuthoredDialog open={props.open} model={shellModel} bindings={shellBindings}
-      motion="slide-left" busy={saving} onClose={() => void save()}>
-      {props.open && (
-        <div className="original-prefab-origin" style={{ left: pageOrigin.x, top: -pageOrigin.y }}>
-          <OriginalPageViewport model={page.model} bindings={page.bindings}
-            layout={{ scroll: "Contents/ScrollView", content: "Contents/ScrollView/Contents", bar: "Contents/ScrollBar",
-              contentHeight: layout.contentHeight }}>
-            {windowSection?.map((overlay, index) => (
-              <OriginalPrefabView key={index} model={overlay.model} root={windowContentId} bindings={overlay.bindings} />
-            ))}
-          </OriginalPageViewport>
-        </div>
-      )}
-    </OriginalAuthoredDialog>
+    <OriginalPageViewport model={page.model} bindings={page.bindings} scrollState={scrollState} layout={viewportLayout}>
+      {windowOverlays}
+    </OriginalPageViewport>
   );
 }
+
+export const OriginalEditorSettingsPage = memo(OriginalEditorSettingsPageInner);

@@ -18,7 +18,7 @@ export interface SimulatorMenuSettings {
   readonly masterVolumePercent: number;
   readonly systemSeVolumePercent: number;
   readonly systemBgmVolumePercent: number;
-  /** The encoder recordings use (系统设置 → 录制): the graphics card's or the WebView's software one. */
+  /** The encoder recordings use (编辑器・模拟器设置 → 录制): the graphics card's or the WebView's software one. */
   readonly recordingEncoder: "hardware" | "software";
   readonly skin: SimulatorOriginalSkinSettings;
   readonly rememberedCollaboSkin?: Extract<SimulatorOriginalSkinSettings["special"], { kind: "collabo" }>;
@@ -43,7 +43,7 @@ export function normalizeSimulatorMenuSettings(value: unknown): SimulatorMenuSet
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Simulator 设置缓存格式无效。");
   const item = value as Record<string, unknown>;
   for (const [key, min, max] of [
-    ["lastTab", 0, 3], ["judgementAdjustValue", -30, 30], ["judgementAdjustValueB", -5, 5],
+    ["lastTab", 0, 4], ["judgementAdjustValue", -30, 30], ["judgementAdjustValueB", -5, 5],
   ] as const) {
     if (!Number.isInteger(item[key]) || (item[key] as number) < min || (item[key] as number) > max) {
       throw new Error(`Simulator 设置 ${key} 必须是 ${min}～${max} 的整数。`);

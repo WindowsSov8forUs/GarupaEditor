@@ -330,7 +330,7 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
 }
 
 /**
- * The desktop editor's 窗口 section for the GarupaEditor 设置 page. Each row reuses the
+ * The desktop editor's 窗口 section for the 编辑器・模拟器设置 tab. Each row reuses the
  * 演出设定 page's rhythm-icon caption and size stepper with its authored row pitch, placed
  * at the given `sectionY`; the stepper wraps like the page's numbers.
  */

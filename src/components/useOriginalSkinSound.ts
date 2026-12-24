@@ -3,7 +3,7 @@ import { userFacingReason } from "../services/userFacingError";
 import { appLog } from "../logging/applicationLogger";
 import { resourceFailureAsError } from "../resources/contracts";
 import { originalSkinResourceRef } from "../resources/originalSkinResourceRef";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApplicationResourceManager } from "../resources/applicationResourceContext";
 import { type ResourceConsumerLease } from "../resources/contracts";
 import { CURRENT_NORMAL_SOUND_SKINS } from "../simulator/public/settings";
@@ -12,6 +12,7 @@ type Sounds = { resource: string; tap: string; flick: string };
 export function useOriginalSkinSound(setting: number, gain: number, onError?: (message: string, unreachable?: boolean) => void,
   mode: "preview" | "one-shot" = "preview", selectedResource?: string) {
   const manager = useApplicationResourceManager(), report = useRef(onError); report.current = onError;
+  const gainRef = useRef(gain); gainRef.current = gain;
   const resource = selectedResource ?? `sound/tapseskin/${CURRENT_NORMAL_SOUND_SKINS.find(row => row.setting === setting)?.bundleName}`;
   const [sounds, setSounds] = useState<Sounds | null>(null);
   const player = useRef<HTMLAudioElement | null>(null);
@@ -64,8 +65,9 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
   }, [manager, resource, stop]);
   const play = useCallback((type: "tap" | "flick") => {
     if (!sounds || sounds.resource !== resource) return;
-    if (!Number.isFinite(gain) || gain < 0 || gain > 1) {
-      appLog("error", "skin-preview.sound-volume-invalid", { gain }); report.current?.("音效无法播放。"); return;
+    const currentGain = gainRef.current;
+    if (!Number.isFinite(currentGain) || currentGain < 0 || currentGain > 1) {
+      appLog("error", "skin-preview.sound-volume-invalid", { gain: currentGain }); report.current?.("音效无法播放。"); return;
     }
     if (mode === "preview") player.current?.pause();
     const audio = new Audio(sounds[type]);
@@ -74,12 +76,13 @@ export function useOriginalSkinSound(setting: number, gain: number, onError?: (m
       oneShots.current.add(audio);
       audio.addEventListener("ended", () => oneShots.current.delete(audio), { once: true });
     }
-    audio.volume = gain;
+    audio.volume = currentGain;
     void audio.play().catch(error => {
       oneShots.current.delete(audio);
       appLog("error", "skin-preview.sound-play-failed", { error });
       report.current?.("音效无法播放。");
     });
-  }, [sounds, resource, gain, mode]);
-  return { ready: sounds?.resource === resource, play, stop };
+  }, [sounds, resource, mode]);
+  const ready = sounds?.resource === resource;
+  return useMemo(() => ({ ready, play, stop }), [ready, play, stop]);
 }

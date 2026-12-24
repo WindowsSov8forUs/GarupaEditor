@@ -52,7 +52,7 @@ export function OriginalMenuCell({ item, large }: { item: OriginalMenuItem; larg
   const box = model.rect(icon);
   return <>
     <OriginalPrefabView model={model} bindings={{ omit: item.icon ? undefined : new Set([iconId]),
-      buttons: { [button.id]: { label: item.label.replace(/\s*\n+\s*/g, " "), action: item.action } } }} />
+      buttons: { [button.id]: { label: item.label, action: item.action } } }} />
     {item.image && !item.icon && <img src={item.image} alt="" aria-hidden="true" style={{ position: "absolute",
       left: box.x + box.width * (1 - (item.imageScale ?? 1)) / 2, top: box.y + box.height * (1 - (item.imageScale ?? 1)) / 2,
       width: box.width * (item.imageScale ?? 1), height: box.height * (item.imageScale ?? 1), pointerEvents: "none",
