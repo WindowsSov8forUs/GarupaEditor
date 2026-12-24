@@ -1,4 +1,4 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo } from "react";
 import { DEFAULT_PLAYBACK_WINDOW_PRESET_ID, DEFAULT_WINDOW_PRESET_ID, type WindowPreset } from "../chartCore";
 import { isDesktopRuntime } from "../app/mobileRuntime";
 import { effectiveRecordingEncoder, type VideoEncoderKind } from "../app/videoExport/videoEncoderChoice";
@@ -6,10 +6,14 @@ import { OriginalPageViewport, type OriginalPageScrollState } from "./OriginalPa
 import { OriginalPrefabView, type OriginalButtonBinding, type OriginalSliderBinding, type OriginalViewBindings } from "./OriginalPrefabView";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
 import { originalSoundVolumeLabel } from "./originalSettingsValues";
-import { buildOriginalWindowSection, RECORDING_ENCODER_BAR_WIDTH, RECORDING_ENCODER_HOST, RECORDING_ENCODER_INDENT,
-  RECORDING_ENCODER_LIST_WIDTH, type OriginalWindowDraft } from "./originalSettingsPage";
 import { OriginalScrollPopupList, originalScrollPopupBox } from "./OriginalScrollPopupList";
 import { useRecordingEncoders } from "./useRecordingEncoders";
+
+export interface OriginalWindowDraft {
+  /** Editor and simulator window preset ids (desktop only). */
+  window: string;
+  playbackWindow: string;
+}
 
 export interface OriginalEditorSettingsPageProps {
   windowPresetId: string;
@@ -25,7 +29,48 @@ export interface OriginalEditorSettingsPageProps {
 
 const systemSource = new OriginalPrefabModel(ORIGINAL_PREFABS.systemtabpage!);
 const windowPageSource = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
-const windowContentId = windowPageSource.nodeAt("Contents/ScrollView/Contents").id;
+const windowContentPath = "Contents/ScrollView/Contents";
+const windowContentId = windowPageSource.nodeAt(windowContentPath).id;
+const rhythmNode = windowPageSource.nodeAt(`${windowContentPath}/RhythmIcon`);
+const comboNode = windowPageSource.nodeAt(`${windowContentPath}/Combo`);
+const hiSpeedNode = windowPageSource.nodeAt(`${windowContentPath}/RhythmIcon/HiSpeed`);
+const hiSpeedBarNode = windowPageSource.nodeAt(`${windowContentPath}/RhythmIcon/HiSpeed/SubTitle/base`);
+const hiSpeedBarSprite = windowPageSource.componentAt(hiSpeedBarNode.id, "UISprite")!;
+const captionNode = windowPageSource.nodeAt(`${windowContentPath}/RhythmIcon/OptionPageCaption`);
+const captionLabel = [...windowPageSource.components.values()].find(
+  item => item.kind === "UILabel" && windowPageSource.isWithin(item.node, captionNode.id),
+)!;
+
+const measureStepperSpan = (columnPath: string) => {
+  const minus = windowPageSource.rect(windowPageSource.componentAt(windowPageSource.nodeAt(`${columnPath}/Body/MinusButton`).id, "UISprite")!);
+  const plus = windowPageSource.rect(windowPageSource.componentAt(windowPageSource.nodeAt(`${columnPath}/Body/PlusButton`).id, "UISprite")!);
+  return { left: minus.x, width: plus.x + plus.width - minus.x };
+};
+
+const WINDOW_COLUMNS = [
+  { key: "window" as const, nodeName: "NoteSize", label: "分辨率", defaultId: DEFAULT_WINDOW_PRESET_ID },
+  { key: "playbackWindow" as const, nodeName: "LongNoteLineBrightness", label: "模拟器分辨率", defaultId: DEFAULT_PLAYBACK_WINDOW_PRESET_ID },
+].map(({ key, nodeName, label, defaultId }) => {
+  const path = `${windowContentPath}/RhythmIcon/${nodeName}`;
+  const node = windowPageSource.nodeAt(path);
+  const body = windowPageSource.nodeAt(`${path}/Body`);
+  const titleLabel = [...windowPageSource.components.values()].find(
+    item => item.kind === "UILabel" && windowPageSource.isWithin(item.node, node.id)
+      && windowPageSource.nodes.get(item.node)?.path.endsWith("/SubTitle/base/label"),
+  )!;
+  const defaultNode = windowPageSource.nodeAt(`${path}/Body/DefaultButton`);
+  return {
+    key,
+    label,
+    defaultId,
+    node,
+    body,
+    titleLabel,
+    defaultButton: windowPageSource.componentAt(defaultNode.id, "StarUIButton")!,
+    defaultSprite: windowPageSource.componentAt(defaultNode.id, "UISprite")!,
+    span: measureStepperSpan(path),
+  };
+});
 
 const scrollPanel = systemSource.componentAt(systemSource.nodeAt("Contents/ScrollView").id, "UIPanel")!;
 const CLIP_HEIGHT = scrollPanel.data.mClipRange.w as number;
@@ -70,16 +115,26 @@ const CAPTION_TOP_OFFSET = measureBoundsRelY(
   systemSource,
   "Contents/ScrollView/Contents/SystemVolumeRow/ROW1/Caption",
 ).max;
-// Measure visible sprites for NoteSize/HiSpeed so valueText's invisible box padding does not inflate the gap above 录制.
-const WINDOW_SECTION_BELOW_Y = -measureBoundsRelY(
-  windowPageSource,
-  "Contents/ScrollView/Contents/RhythmIcon",
-  (path, kind) => kind === "UISprite" && /\/(OptionPageCaption|HiSpeed|NoteSize)(\/|$)/.test(path),
-).min;
-// Keep the 62-unit bar-to-control pitch used when 录制 / 编码器 sat on 系统设置 (58c9fd2).
+
+// Both resolution columns share HiSpeed's top row y and NoteSize's body offset (eliminating the 1px prefab delta on LongNoteLineBrightness/Body).
+const WINDOW_ROW_Y = hiSpeedNode.position.y;
+const WINDOW_BODY_OFFSET_Y = WINDOW_COLUMNS[0]!.body.position.y;
+const WINDOW_CONTROL_OFFSET_Y = WINDOW_ROW_Y + WINDOW_BODY_OFFSET_Y;
+const WINDOW_POPUP_BOX = originalScrollPopupBox(WINDOW_COLUMNS[0]!.span.width);
+const WINDOW_DEFAULT_BUTTON_HEIGHT = WINDOW_COLUMNS[0]!.defaultSprite.data.mHeight as number;
+const WINDOW_CONTROL_DEPTH = WINDOW_COLUMNS[0]!.defaultSprite.data.mDepth as number;
+// Bottom of the single window row: whichever of the dropdown hit box or 恢复默认 button sits lower.
+const WINDOW_SECTION_BELOW_Y = -(WINDOW_CONTROL_OFFSET_Y - Math.max(WINDOW_POPUP_BOX.height, WINDOW_DEFAULT_BUTTON_HEIGHT) / 2);
+
+// Align the encoder title bar and dropdown 1:1 with HiSpeed's full-width bar (1160 * 0.8 = 928, spanning -476..+452)
+// and keep the same subtitle-to-control offset (-NoteSize/Body.position.y = 55) as the resolution rows above.
+const encoderBarNode = systemSource.nodeAt("Contents/ScrollView/Contents/Row_System/ScreenOrientation/SubTitle/base");
+const encoderBarWorld = systemSource.transform(encoderBarNode.id);
+const RECORDING_ENCODER_BAR_WIDTH = hiSpeedBarSprite.data.mWidth as number;
+const RECORDING_ENCODER_LIST_WIDTH = RECORDING_ENCODER_BAR_WIDTH * windowPageSource.transform(hiSpeedBarNode.id).scaleX;
+const RECORDING_ENCODER_LEFT = encoderBarWorld.x;
 const RECORDING_LABEL_Y = systemSource.nodeAt("Contents/ScrollView/Contents/Row_System/ScreenOrientation").position.y;
-const RECORDING_ENCODER_ROW_GAP = 62;
-const RECORDING_ENCODER_Y = RECORDING_LABEL_Y - RECORDING_ENCODER_ROW_GAP;
+const RECORDING_ENCODER_Y = RECORDING_LABEL_Y + WINDOW_BODY_OFFSET_Y;
 const RECORDING_ENCODER_BOX = originalScrollPopupBox(RECORDING_ENCODER_LIST_WIDTH);
 const RECORDING_SECTION_BELOW_Y = -(RECORDING_ENCODER_Y - RECORDING_ENCODER_BOX.height / 2);
 // Include BGMVolume/value label bounds so the bottom readout never clips against the scroll edge.
@@ -90,11 +145,21 @@ const VOLUME_SECTION_BELOW_Y = -measureBoundsRelY(
 ).min;
 const BOTTOM_PADDING = scrollPanel.data.mClipSoftness.y as number;
 
-const windowDefaults = { window: DEFAULT_WINDOW_PRESET_ID, playbackWindow: DEFAULT_PLAYBACK_WINDOW_PRESET_ID };
+// OriginalScrollPopupList's outer container is its hit box (width + 12 × 50), 6px wider on every side than the visual frame.
+const popupHostStyle = (visualLeft: number, visualWidth: number, centerY: number) => {
+  const box = originalScrollPopupBox(visualWidth);
+  return {
+    position: "absolute" as const,
+    left: visualLeft - (box.width - visualWidth) / 2,
+    top: -centerY - box.height / 2,
+    zIndex: WINDOW_CONTROL_DEPTH,
+    pointerEvents: "auto" as const,
+  };
+};
 
 /**
  * 编辑器・模拟器设置: fifth tab inside the settings window reusing systemtabpage's clip range and controls for
- * editor-specific preferences (window sizes on desktop, recording encoder, and master volume).
+ * editor-specific preferences (desktop window sizes, recording encoder, and master volume).
  */
 function OriginalEditorSettingsPageInner({
   windowPresetId,
@@ -123,16 +188,39 @@ function OriginalEditorSettingsPageInner({
     return { windowY, recordingY, volumeY, contentHeight };
   }, [desktop, hasRecording]);
 
+  const windowOptions = useMemo(
+    () => windowPresets.map(preset => ({ key: preset.id, label: `${preset.width}x${preset.height}` })),
+    [windowPresets],
+  );
+
   const windowSection = useMemo(() => {
     if (layout.windowY === null) return undefined;
-    return buildOriginalWindowSection(
-      { window: windowPresetId, playbackWindow: playbackWindowPresetId },
-      onWindowChange,
-      windowPresets,
-      windowDefaults,
-      layout.windowY,
-    );
-  }, [windowPresetId, playbackWindowPresetId, onWindowChange, windowPresets, layout.windowY]);
+    const keptIds = new Set([captionNode.id, ...WINDOW_COLUMNS.map(col => col.node.id)]);
+    const nodes: Record<number, { active?: boolean; y?: number }> = {
+      [comboNode.id]: { active: false },
+      [rhythmNode.id]: { y: layout.windowY },
+    };
+    const components: Record<number, OriginalData> = { [captionLabel.id]: { mText: "窗口" } };
+    const buttons: Record<number, OriginalButtonBinding> = {};
+    for (const child of windowPageSource.nodes.values()) {
+      if (child.parent === rhythmNode.id && !keptIds.has(child.id)) nodes[child.id] = { active: false };
+    }
+    for (const col of WINDOW_COLUMNS) {
+      nodes[col.node.id] = { y: WINDOW_ROW_Y };
+      nodes[col.body.id] = { y: WINDOW_BODY_OFFSET_Y };
+      for (const name of ["MinusButton", "PlusButton", "baseImage"]) {
+        nodes[windowPageSource.nodeAt(`${col.body.path}/${name}`).id] = { active: false };
+      }
+      components[col.titleLabel.id] = { mText: col.label };
+      buttons[col.defaultButton.id] = {
+        action: () => onWindowChange(previous => ({ ...previous, [col.key]: col.defaultId })),
+      };
+    }
+    return {
+      model: new OriginalPrefabModel(windowPageSource.prefab, { nodes, components }),
+      bindings: { buttons } satisfies OriginalViewBindings,
+    };
+  }, [layout.windowY, onWindowChange]);
 
   const page = useMemo(() => {
     const nodes: NonNullable<OriginalOverrides["nodes"]> extends Readonly<infer T> ? T : never = {};
@@ -142,9 +230,9 @@ function OriginalEditorSettingsPageInner({
     const hideChildren = (path: string, names: readonly string[]) => {
       for (const name of names) nodes[systemSource.nodeAt(`${path}/${name}`).id] = { active: false };
     };
-    const place = (path: string, y: number, x?: number) => {
+    const place = (path: string, y: number) => {
       const node = systemSource.nodeAt(path);
-      nodes[node.id] = { ...nodes[node.id], y, ...(x === undefined ? {} : { x }) };
+      nodes[node.id] = { ...nodes[node.id], y };
     };
 
     hideChildren("Contents/ScrollView/Contents", [
@@ -154,37 +242,18 @@ function OriginalEditorSettingsPageInner({
     ]);
     hideChildren("Contents/ScrollView/Contents/SystemVolumeRow", ["ROW2", "ROW3"]);
 
-    const textures: Record<number, ReactNode> = {};
-    if (layout.recordingY !== null && recordingEncoders !== null) {
+    if (layout.recordingY !== null) {
       const system = "Contents/ScrollView/Contents/Row_System";
       place(system, layout.recordingY);
       hideChildren(system, [
         "BatteryCaution", "LifeBoostCheck", "Description", "EnableInteractionTalkCostumeDialog",
         "AutoSelectMusicNotification", "EnableInteractionTalkCostumeDialogDescription", "ShowHiSpeedDialogCheck",
-        "AutoSelectDescription", "HiSpeedDescription",
+        "AutoSelectDescription", "HiSpeedDescription", "RecommendStory",
       ]);
       hideChildren(`${system}/ScreenOrientation`, ["Body"]);
-      hideChildren(`${system}/RecommendStory`, ["Body"]);
-      hideChildren(`${system}/RecommendStory/SubTitle/base`, ["label"]);
       components[433] = { mText: "录制" };
       components[443] = { mText: "编码器" };
       components[418] = { mWidth: RECORDING_ENCODER_BAR_WIDTH };
-      place(`${system}/RecommendStory`, RECORDING_ENCODER_Y, -476 + RECORDING_ENCODER_INDENT);
-      components[RECORDING_ENCODER_HOST] = { mWidth: RECORDING_ENCODER_BOX.width, mHeight: RECORDING_ENCODER_BOX.height };
-      const chosen = effectiveRecordingEncoder(recordingEncoder, recordingEncoders);
-      const options = recordingEncoders.length > 0
-        ? recordingEncoders.map(item => ({ key: item.kind, label: item.label }))
-        : [{ key: "none", label: "无可用编码器" }];
-      const choose = (key: string) => {
-        if (key !== "hardware" && key !== "software") return;
-        onRecordingEncoderChange(key);
-      };
-      textures[RECORDING_ENCODER_HOST] = (
-        <div style={{ pointerEvents: "auto", width: "100%", height: "100%" }}>
-          <OriginalScrollPopupList label="编码器" width={RECORDING_ENCODER_LIST_WIDTH} options={options} oneLine
-            value={chosen ?? "none"} onChange={choose} />
-        </div>
-      );
     }
 
     place("Contents/ScrollView/Contents/SystemVolumeRow", layout.volumeY);
@@ -202,9 +271,9 @@ function OriginalEditorSettingsPageInner({
     buttons[360] = { action: () => onMasterVolumeChange(100) };
 
     const model = new OriginalPrefabModel(systemSource.prefab, { components, nodes });
-    const bindings: OriginalViewBindings = { buttons, sliders, textures };
+    const bindings: OriginalViewBindings = { buttons, sliders };
     return { model, bindings };
-  }, [masterVolumePercent, recordingEncoder, layout.recordingY, layout.volumeY, recordingEncoders, onRecordingEncoderChange, onMasterVolumeChange]);
+  }, [masterVolumePercent, layout.recordingY, layout.volumeY, onMasterVolumeChange]);
 
   const viewportLayout = useMemo(() => ({
     scroll: "Contents/ScrollView",
@@ -213,13 +282,42 @@ function OriginalEditorSettingsPageInner({
     contentHeight: layout.contentHeight,
   }), [layout.contentHeight]);
 
-  const windowOverlays = useMemo(() => windowSection?.map((overlay, index) => (
-    <OriginalPrefabView key={index} model={overlay.model} root={windowContentId} bindings={overlay.bindings} />
-  )), [windowSection]);
+  const windowOverlay = useMemo(() => windowSection ? (
+    <OriginalPrefabView model={windowSection.model} root={windowContentId} bindings={windowSection.bindings} />
+  ) : null, [windowSection]);
+
+  const windowPopups = useMemo(() => {
+    if (layout.windowY === null) return null;
+    const centerY = layout.windowY + WINDOW_CONTROL_OFFSET_Y;
+    const values = { window: windowPresetId, playbackWindow: playbackWindowPresetId };
+    return WINDOW_COLUMNS.map(col => (
+      <div key={col.key} style={popupHostStyle(col.span.left, col.span.width, centerY)}>
+        <OriginalScrollPopupList label={col.label} width={col.span.width} options={windowOptions} oneLine
+          value={values[col.key]} onChange={key => onWindowChange(previous => ({ ...previous, [col.key]: key }))} />
+      </div>
+    ));
+  }, [layout.windowY, windowOptions, windowPresetId, playbackWindowPresetId, onWindowChange]);
+
+  const encoderPopup = useMemo(() => {
+    if (layout.recordingY === null || recordingEncoders === null) return null;
+    const chosen = effectiveRecordingEncoder(recordingEncoder, recordingEncoders);
+    const options = recordingEncoders.length > 0
+      ? recordingEncoders.map(item => ({ key: item.kind, label: item.label }))
+      : [{ key: "none", label: "无可用编码器" }];
+    return (
+      <div style={popupHostStyle(RECORDING_ENCODER_LEFT, RECORDING_ENCODER_LIST_WIDTH, layout.recordingY + RECORDING_ENCODER_Y)}>
+        <OriginalScrollPopupList label="编码器" width={RECORDING_ENCODER_LIST_WIDTH} options={options} oneLine
+          value={chosen ?? "none"}
+          onChange={key => { if (key === "hardware" || key === "software") onRecordingEncoderChange(key); }} />
+      </div>
+    );
+  }, [layout.recordingY, recordingEncoders, recordingEncoder, onRecordingEncoderChange]);
 
   return (
     <OriginalPageViewport model={page.model} bindings={page.bindings} scrollState={scrollState} layout={viewportLayout}>
-      {windowOverlays}
+      {windowOverlay}
+      {windowPopups}
+      {encoderPopup}
     </OriginalPageViewport>
   );
 }
