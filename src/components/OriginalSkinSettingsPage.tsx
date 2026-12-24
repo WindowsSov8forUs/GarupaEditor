@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo, type ReactNode } from "react";
 import { useUiViewport } from "./useUiViewport";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, originalRef } from "./originalPrefabModel";
 import { OriginalPrefabView, type OriginalViewBindings } from "./OriginalPrefabView";
@@ -8,7 +8,6 @@ import { OriginalSkinPreview } from "./OriginalSkinPreview";
 import type { OriginalAnimatedSkinResources } from "./useOriginalAnimatedSkinResources";
 import type { useOriginalSkinSound } from "./useOriginalSkinSound";
 import type { OriginalPreviewParticlePack } from "../simulator/public/previewParticles";
-import type { OriginalSettingsDraft } from "./originalSettingsPage";
 import selection from "../data/originalSkinSelection.json";
 import fieldSkinLogos from "../data/originalFieldSkinLogos.json";
 import { useApplicationResourceUrl } from "../resources/applicationResourceContext";
@@ -34,8 +33,9 @@ function SampleRow({ directional, images }: { directional: boolean; images?: rea
   </div>;
 }
 
-export function OriginalSkinSettingsPage({ model, bindings, draft, resources, animated, effects, sound, onError, scrollState, specialRow, visible = true }: {
-  model: OriginalPrefabModel; bindings: OriginalViewBindings; draft: OriginalSettingsDraft;
+function OriginalSkinSettingsPageInner({ model, bindings, fieldSkin, noteSpeed, noteSize, lineBrightness, resources, animated, effects, sound, onError, scrollState, specialRow, visible = true }: {
+  model: OriginalPrefabModel; bindings: OriginalViewBindings;
+  fieldSkin: number; noteSpeed: number; noteSize: number; lineBrightness: number;
   resources: OriginalSkinPreviewResources; animated: OriginalAnimatedSkinResources | null;
   effects: OriginalPreviewParticlePack | null; sound: ReturnType<typeof useOriginalSkinSound>;
   onError?: (message: string) => void;
@@ -57,7 +57,7 @@ export function OriginalSkinSettingsPage({ model, bindings, draft, resources, an
     if (!visible) sound.stop();
     return sound.stop;
   }, [visible, sound.stop]);
-  const fieldLogo = fieldSkinLogos.rows.find(row => row.setting === draft.options.simulatorSettings.skin.fieldSkin);
+  const fieldLogo = fieldSkinLogos.rows.find(row => row.setting === fieldSkin);
   const fieldController = model.components.get(278)!;
   const fieldLogoLoader = model.components.get(originalRef(fieldController.data.bandLogoLoader))!;
   const fieldLogoTexture = originalRef(fieldLogoLoader.data.texture);
@@ -75,12 +75,14 @@ export function OriginalSkinSettingsPage({ model, bindings, draft, resources, an
     },
     textures: { ...bindings.textures,
       [fieldLogoTexture]: fieldLogo ? <FieldBandLogo bandId={fieldLogo.bandId} /> : null,
-      272: <OriginalSkinPreview resources={resources} animated={animated} effects={effects} speed={draft.options.rhythmNoteSpeed}
-        noteSize={draft.options.rhythmNoteSizePercent} lineBrightness={draft.options.longLineBrightnessPercent} visible={visible} onError={onError} />,
+      272: <OriginalSkinPreview resources={resources} animated={animated} effects={effects} speed={noteSpeed}
+        noteSize={noteSize} lineBrightness={lineBrightness} visible={visible} onError={onError} />,
     },
-  }), [bindings, resources, animated, effects, fieldLogo, fieldLogoTexture, draft.options.rhythmNoteSpeed, draft.options.rhythmNoteSizePercent, draft.options.longLineBrightnessPercent, visible, onError, sound.ready, sound.play]);
+  }), [bindings, resources, animated, effects, fieldLogo, fieldLogoTexture, noteSpeed, noteSize, lineBrightness, visible, onError, sound.ready, sound.play]);
   const specialOrigin = model.transform(model.nodeAt("Contents/ScrollView/Contents/startRowPosision").id);
   return <OriginalPageViewport model={previewModel} bindings={views} scrollState={scrollState}>
     <div className="original-prefab-origin" style={{ left: specialOrigin.x, top: -specialOrigin.y }}>{specialRow}</div>
   </OriginalPageViewport>;
 }
+
+export const OriginalSkinSettingsPage = memo(OriginalSkinSettingsPageInner);

@@ -135,6 +135,12 @@ export function AppSettingsModal(props: AppSettingsModalProps) {
     {props.resourcesReady && <OriginalGameSettingsModal
       open={(props.open && settingsOpen) || !!props.optionsOpen}
       onClose={() => { setSettingsOpen(false); props.onOptionsClose?.(); }}
+      windowPresetId={props.windowPresetId}
+      playbackWindowPresetId={props.playbackWindowPresetId}
+      windowPresets={props.windowPresets}
+      onWindowPresetIdChange={props.onWindowPresetIdChange}
+      onPlaybackWindowPresetIdChange={props.onPlaybackWindowPresetIdChange}
+      onApplyWindowPreset={props.onApplyWindowPreset}
       playbackFps={props.playbackFps}
       playbackMvAlphaPercent={props.playbackMvAlphaPercent}
       playbackAllPerfectStatusDisplayMode={props.playbackAllPerfectStatusDisplayMode}
