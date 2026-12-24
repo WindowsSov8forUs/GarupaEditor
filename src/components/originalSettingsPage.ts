@@ -15,28 +15,10 @@ import radioLayout from "../data/originalSettingsRadioLayout.json";
 import type { SimulatorMenuSettings } from "../app/simulator/menuSettings";
 import { OriginalPrefabModel, ORIGINAL_PREFABS, ORIGINAL_WORDING, originalRef, type OriginalData, type OriginalOverrides } from "./originalPrefabModel";
 import type { OriginalButtonBinding, OriginalRadioBinding, OriginalSliderBinding, OriginalViewBindings } from "./OriginalPrefabView";
-import { ORIGINAL_SCROLL_POPUP_WIDTH, originalScrollPopupBox } from "./OriginalScrollPopupList";
-
-/**
- * The 录制 section (borrowed from 系统设置's Row_System) holds the encoder list: it is drawn in place of the
- * おすすめストーリー紹介 title bar's sprite (this id), under the 画面固定 bar renamed 编码器, the list's row lined up
- * with the bar's ends.
- */
-export const RECORDING_ENCODER_HOST = 453;
-export const RECORDING_ENCODER_BAR_WIDTH = 920;
-export const RECORDING_ENCODER_INDENT = 24;
-/** The list's own width such that its row spans the bar from the indent to the bar's right end. */
-export const RECORDING_ENCODER_LIST_WIDTH = RECORDING_ENCODER_BAR_WIDTH - RECORDING_ENCODER_INDENT
-  - (originalScrollPopupBox().width - ORIGINAL_SCROLL_POPUP_WIDTH);
 
 export interface OriginalSettingsDraft {
   options: EditorOptionSettings; fps: number; alpha: number; combo: boolean;
 }
-export interface OriginalWindowDraft {
-  /** Editor and simulator window preset ids (desktop only). */
-  window: string; playbackWindow: string;
-}
-export interface OriginalWindowPreset { id: string; width: number; height: number }
 export const ORIGINAL_SETTINGS_PAGES = ["livesettingstabpage", "liveeffectvolumetabpage", "liveskintabpage", "systemtabpage"] as const;
 type PageUpdate = (change: (previous: OriginalSettingsDraft) => OriginalSettingsDraft) => void;
 
@@ -329,52 +311,3 @@ export function buildOriginalSettingsPage(page: number, draft: OriginalSettingsD
   return { model, bindings };
 }
 
-/**
- * The desktop editor's 窗口 section for the 编辑器・模拟器设置 tab. Each row reuses the
- * 演出设定 page's rhythm-icon caption and size stepper with its authored row pitch, placed
- * at the given `sectionY`; the stepper wraps like the page's numbers.
- */
-export function buildOriginalWindowSection(draft: OriginalWindowDraft,
-  update: (change: (previous: OriginalWindowDraft) => OriginalWindowDraft) => void,
-  presets: readonly OriginalWindowPreset[], defaults: { window: string; playbackWindow: string },
-  sectionY: number) {
-  const source = new OriginalPrefabModel(ORIGINAL_PREFABS.livesettingstabpage!);
-  const root = "Contents/ScrollView/Contents";
-  const rhythm = source.nodeAt(`${root}/RhythmIcon`), combo = source.nodeAt(`${root}/Combo`);
-  const rowYs = [source.nodeAt(`${root}/RhythmIcon/HiSpeed`).position.y, source.nodeAt(`${root}/RhythmIcon/NoteSize`).position.y];
-  const stepper = source.components.get(569)!;
-  const caption = source.nodeAt(`${root}/RhythmIcon/OptionPageCaption`);
-  const row = stepper.node;
-  const [minus, plus, reset] = (stepper.data.buttonArray as OriginalData[]).map(originalRef);
-  const valueLabel = source.components.get(originalRef(stepper.data.label))!;
-  const valueBox = source.componentAt(source.nodes.get(valueLabel.node)!.parent!, "UISprite")!;
-  const title = [...source.components.values()].find(item => item.kind === "UILabel" &&
-    source.isWithin(item.node, row) && source.nodes.get(item.node)?.path.endsWith("/SubTitle/base/label"))!;
-  const captionLabel = [...source.components.values()].find(item => item.kind === "UILabel" && source.isWithin(item.node, caption.id))!;
-  const rows = [
-    { key: "window" as const, label: "分辨率" },
-    { key: "playbackWindow" as const, label: "模拟器分辨率" },
-  ];
-  return rows.map(({ key, label }, index) => {
-    const nodes: Record<number, { active?: boolean; x?: number; y?: number }> = { [combo.id]: { active: false }, [rhythm.id]: { y: sectionY } };
-    for (const child of source.nodes.values()) {
-      if (child.parent === rhythm.id && child.id !== row && !(index === 0 && child.id === caption.id)) nodes[child.id] = { active: false };
-    }
-    nodes[row] = { y: rowYs[index]! };
-    const current = Math.max(0, presets.findIndex(preset => preset.id === draft[key]));
-    const preset = presets[current]!;
-    const set = (next: number) => update(old => ({ ...old, [key]: presets[next]!.id }));
-    const step = (direction: number) => set(current + direction >= presets.length ? 0 : current + direction < 0 ? presets.length - 1 : current + direction);
-    const model = new OriginalPrefabModel(source.prefab, { nodes, components: {
-      [captionLabel.id]: { mText: "窗口" },
-      [title.id]: { mText: label },
-      // ShrinkContent on one line within the value box keeps the resolution inside it.
-      [valueLabel.id]: { mText: `${preset.width}x${preset.height}`, mWidth: valueBox.data.mWidth, mMaxLineCount: 1 },
-    } });
-    const bindings: OriginalViewBindings = { buttons: {
-      [minus!]: { action: () => step(-1) }, [plus!]: { action: () => step(1) },
-      [reset!]: { action: () => set(Math.max(0, presets.findIndex(item => item.id === defaults[key]))) },
-    } };
-    return { model, bindings };
-  });
-}
