@@ -20,7 +20,6 @@ export const APPLICATION_RESOURCE_SLOTS = Object.freeze([
   "ui.icon.options-title",
   "ui.icon.paste-action",
   "ui.icon.redo-action",
-  "ui.icon.settings",
   "ui.icon.simulator-pause",
   "ui.icon.skin",
   "ui.icon.undo-action",

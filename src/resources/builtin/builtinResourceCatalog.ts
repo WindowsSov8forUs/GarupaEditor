@@ -31,7 +31,6 @@ import jsonImportUrl from "../../assets/icons/json-import.svg?url&no-inline";
 import mirrorActionUrl from "../../assets/icons/mirror-action.svg?url&no-inline";
 import optionsTitleUrl from "../../assets/icons/options-title.svg?url&no-inline";
 import pasteActionUrl from "../../assets/icons/paste-action.svg?url&no-inline";
-import settingsUrl from "../../assets/icons/settings.svg?url&no-inline";
 import simulatorPauseUrl from "../../assets/icons/simulator-pause.svg?url&no-inline";
 import skinUrl from "../../assets/icons/skin.svg?url&no-inline";
 import undoActionUrl from "../../assets/icons/undo-action.svg?url&no-inline";
@@ -151,7 +150,6 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
   icon("ui.icon.mirror-action", "builtin/ui/icon/mirror-action", "icons/mirror-action.svg", "Mirror", mirrorActionUrl),
   icon("ui.icon.options-title", "builtin/ui/icon/options-title", "icons/options-title.svg", "Options title", optionsTitleUrl),
   icon("ui.icon.paste-action", "builtin/ui/icon/paste-action", "icons/paste-action.svg", "Paste", pasteActionUrl),
-  icon("ui.icon.settings", "builtin/ui/icon/settings", "icons/settings.svg", "Settings", settingsUrl),
   icon("ui.icon.simulator-pause", "builtin/ui/icon/simulator-pause", "icons/simulator-pause.svg", "Simulator pause", simulatorPauseUrl),
   icon("ui.icon.skin", "builtin/ui/icon/skin", "icons/skin.svg", "Skin", skinUrl),
   icon("ui.icon.undo-action", "builtin/ui/icon/undo-action", "icons/undo-action.svg", "Undo", undoActionUrl),
