@@ -4,3 +4,4 @@ export * from "./officialStats";
 export * from "./officialSkill";
 export * from "./gccardArchive";
 export * from "./cardLibrary";
+export * from "./officialCatalog";

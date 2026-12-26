@@ -73,7 +73,7 @@ export function checkOfficialMasterRow(input: unknown, server: OfficialServer, t
 }
 
 /** Bumped when the host decoder changes what it returns, so masters stored by an older decoder are fetched again. */
-const DECODER_REVISION = "full-closure-2";
+const DECODER_REVISION = "full-closure-3";
 
 /** Fingerprint of the decoder and schema a server's master is decoded with; a stored master from another counts as changed. */
 export async function schemaFingerprint(server: OfficialServer): Promise<string> {
