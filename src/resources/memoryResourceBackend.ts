@@ -16,6 +16,8 @@ import {
 import type {
   ApplicationResourceBackend,
   BuiltinResourceInstallInput,
+  CustomCardInstallInput,
+  CustomCardManifestEntry,
   OpenedResourceSnapshot,
   ResourceInstallFile,
   ResourceInstallInput,
@@ -24,7 +26,13 @@ import type {
   WorkspaceMediaImportInput,
 } from "./backend";
 import { observeResourceIntegrity } from "./sha256";
-import { DISPLAY_IMAGE_DESCRIPTOR, DISPLAY_IMAGE_REF } from "./displayImage";
+import {
+  customCardResourceDescriptor,
+  customCardResourceRef,
+  isProtectedUserResource,
+  managedUserImageDescriptor,
+  type ManagedUserImagePurpose,
+} from "./displayImage";
 
 interface MemoryStoredResource {
   readonly record: StoredResourceRecord;
@@ -38,13 +46,99 @@ interface MemorySnapshot {
 }
 
 export class MemoryApplicationResourceBackend implements ApplicationResourceBackend {
-  async installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>> {
-    const prepared = await prepareStoredResource(DISPLAY_IMAGE_DESCRIPTOR, [input]);
+  async installUserImage(
+    purpose: ManagedUserImagePurpose,
+    input: ResourceInstallFile,
+  ): Promise<ResourceResult<StoredResourceRecord>> {
+    const descriptor = managedUserImageDescriptor(purpose);
+    const prepared = await prepareStoredResource(descriptor, [input]);
     if (prepared.status === "rejected") return prepared;
-    this.records.set(DISPLAY_IMAGE_REF.id, prepared.value);
+    this.records.set(descriptor.ref.id, prepared.value);
+    return resourceAccepted(prepared.value.record);
+  }
+
+  async installCustomCard(input: CustomCardInstallInput): Promise<ResourceResult<StoredResourceRecord>> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.cardId)) {
+      return invalid("resources.memory.invalid-card-id");
+    }
+    let parsed: Record<string, unknown>;
+    try {
+      const value = JSON.parse(input.manifestJson) as unknown;
+      if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("not object");
+      parsed = value as Record<string, unknown>;
+    } catch {
+      return invalid("resources.memory.invalid-card-manifest");
+    }
+    if (parsed.cardId !== input.cardId) return invalid("resources.memory.card-id-mismatch");
+    if ("addedAt" in parsed || "updatedAt" in parsed) return invalid("resources.memory.card-manifest-timestamps");
+
+    const ref = customCardResourceRef(input.cardId);
+    const existing = this.records.get(ref.id);
+    const files: ResourceInstallFile[] = [{
+      logicalPath: "card.json",
+      mediaType: "application/json",
+      bytes: new TextEncoder().encode(input.manifestJson),
+    }];
+    const seenHashes = new Set<string>();
+    for (const item of input.media) {
+      if (!/^[0-9A-F]{64}$/.test(item.sha256) || !Number.isSafeInteger(item.byteLength) || item.byteLength <= 0) {
+        return invalid("resources.memory.invalid-card-media");
+      }
+      if (seenHashes.has(item.sha256)) continue;
+      seenHashes.add(item.sha256);
+      const logicalPath = `media/${item.sha256}`;
+      let bytes = item.bytes;
+      if (bytes === undefined) {
+        bytes = existing?.bytesByPath.get(logicalPath);
+        if (bytes === undefined) {
+          for (const entry of this.records.values()) {
+            const candidate = entry.bytesByPath.get(logicalPath);
+            if (candidate !== undefined) { bytes = candidate; break; }
+          }
+        }
+      }
+      if (!(bytes instanceof Uint8Array)) return unavailable("resources.memory.card-media-missing");
+      const observed = await observeResourceIntegrity(bytes);
+      if (observed.status === "rejected") return observed;
+      if (observed.value.sha256 !== item.sha256 || observed.value.byteLength !== item.byteLength) {
+        return resourceRejected("resource-integrity", "resources.memory.card-media-mismatch",
+          `Card media ${item.sha256} does not match declared integrity.`);
+      }
+      files.push({ logicalPath, mediaType: item.mediaType, bytes });
+    }
+    const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? Math.floor(input.nowMs) : Date.now();
+    const prevAddedAt = existing?.record.descriptor.origin === "user" && typeof existing.record.descriptor.addedAt === "number"
+      ? existing.record.descriptor.addedAt
+      : nowMs;
+    const descriptor = customCardResourceDescriptor(input.cardId, input.title, {
+      addedAt: prevAddedAt,
+      updatedAt: nowMs,
+    });
+    const prepared = await prepareStoredResource(descriptor, files);
+    if (prepared.status === "rejected") return prepared;
+    this.records.set(ref.id, prepared.value);
     return resourceAccepted(prepared.value.record);
   }
   private readonly skinThumbnails = new Map<string, Uint8Array>();
+  async readCustomCardManifests(): Promise<ResourceResult<readonly CustomCardManifestEntry[]>> {
+    const entries: CustomCardManifestEntry[] = [];
+    for (const stored of this.records.values()) {
+      const descriptor = stored.record.descriptor;
+      if (descriptor.origin !== "user" || descriptor.purpose !== "custom-card") continue;
+      if (!descriptor.ref.id.startsWith("user/cards/")) continue;
+      const raw = stored.bytesByPath.get("card.json");
+      if (!raw) {
+        entries.push({ descriptor, manifestJson: null, readError: "missing card.json" });
+        continue;
+      }
+      try {
+        entries.push({ descriptor, manifestJson: new TextDecoder("utf-8", { fatal: true }).decode(raw) });
+      } catch (error) {
+        entries.push({ descriptor, manifestJson: null, readError: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return resourceAccepted(entries);
+  }
   async readSkinThumbnail(key: string): Promise<ResourceResult<Uint8Array | null>> {
     return resourceAccepted(this.skinThumbnails.get(key)?.slice() ?? null);
   }
@@ -174,7 +268,7 @@ export class MemoryApplicationResourceBackend implements ApplicationResourceBack
     let removedProviderMediaCount = 0;
     for (const [id, stored] of this.records) {
       const descriptor = stored.record.descriptor;
-      if (descriptor.origin === "user" && descriptor.purpose !== "display-image") {
+      if (descriptor.origin === "user" && !isProtectedUserResource(id, descriptor.purpose)) {
         if (active.has(id)) migratedActiveCount += 1;
         else archivedUserCount += 1;
         this.records.delete(id);

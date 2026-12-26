@@ -117,10 +117,19 @@ export interface WorkspaceMediaDescriptor extends ResourceDescriptor {
 }
 
 /** Chart media is migration-only here; application display images remain global user resources. */
+export type ApplicationUserPurpose =
+  | "display-image"
+  | "card-display-portrait"
+  | "card-light-background"
+  | "custom-card";
+
 export interface UserResourceDescriptor extends GlobalResourceDescriptor {
   readonly origin: "user";
-  readonly purpose: UserMediaPurpose | "display-image";
+  readonly purpose: UserMediaPurpose | ApplicationUserPurpose;
   readonly fileName: string;
+  /** Local-only library timestamps (never written into card.json or .gccard). */
+  readonly addedAt?: number;
+  readonly updatedAt?: number;
 }
 
 export type ApplicationResourceDescriptor =

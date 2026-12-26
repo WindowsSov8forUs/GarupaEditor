@@ -31,6 +31,23 @@ struct ResourceRuntimeState {
     pending_workspace_imports: HashMap<String, PendingWorkspaceMediaImport>,
     /// Downloads written straight into the transactions directory, by token, until a package install takes them.
     staged_downloads: HashMap<String, StagedDownload>,
+    pending_custom_card_installs: HashMap<String, PendingCustomCardInstall>,
+}
+
+struct PendingCustomCardMedia {
+    sha256: String,
+    byte_length: u64,
+    media_type: String,
+    staged_path: Option<PathBuf>,
+}
+
+struct PendingCustomCardInstall {
+    card_id: String,
+    title: String,
+    manifest_json: String,
+    now_ms: Option<u64>,
+    transaction_dir: PathBuf,
+    media: Vec<PendingCustomCardMedia>,
 }
 
 struct StagedDownload {
@@ -89,6 +106,14 @@ pub struct StoredResourceRecordDto {
     pub revision: String,
     pub descriptor: Value,
     pub files: Vec<ResourceFileRecordDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCardManifestEntryDto {
+    pub descriptor: Value,
+    pub manifest_json: Option<String>,
+    pub read_error: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -151,6 +176,7 @@ enum InstallContent {
     Bytes(Vec<u8>),
     /// A file in the transactions directory whose content was already observed; the commit moves it.
     Staged(StagedDownload),
+    ExistingBlob(ObservedIntegrityDto),
 }
 
 /// The files of an install request, with the staged downloads they name taken out of `runtime`. A request that
@@ -527,6 +553,7 @@ fn initialize_resources(
     runtime.released_snapshots.clear();
     runtime.pending_workspace_imports.clear();
     runtime.staged_downloads.clear();
+    runtime.pending_custom_card_installs.clear();
     let index = read_index(&root)?;
     let mut records = Vec::new();
     for resource_id in index.resource_ids {
@@ -585,6 +612,90 @@ pub fn resource_list_records(
         .iter()
         .map(|id| read_record(&root, id).map(|record| record.dto()))
         .collect()
+}
+
+/// Reads installed custom card manifests straight from blobs without creating snapshot files on disk.
+#[tauri::command]
+pub async fn resource_read_custom_card_manifests(
+    app: tauri::AppHandle,
+) -> Result<Vec<CustomCardManifestEntryDto>, String> {
+    blocking(move || read_custom_card_manifests_blocking(&resource_root(&app)?)).await
+}
+
+fn fallback_custom_card_descriptor(card_id: &str) -> Value {
+    serde_json::json!({
+        "ref": { "id": format!("user/cards/{card_id}") },
+        "origin": "user",
+        "kind": "package",
+        "title": "",
+        "availability": "installed",
+        "files": null,
+        "catalogObservedAt": null,
+        "purpose": "custom-card",
+        "fileName": "card.json",
+        "logicalPlacement": {
+            "provider": "user",
+            "server": null,
+            "canonicalPath": format!("cards/{card_id}"),
+            "identityClass": "user-media"
+        }
+    })
+}
+
+fn read_custom_card_manifests_blocking(root: &Path) -> Result<Vec<CustomCardManifestEntryDto>, String> {
+    ensure_layout(root)?;
+    let index = read_index(root)?;
+    let mut entries = Vec::new();
+    for id in &index.resource_ids {
+        let Some(card_id) = id.strip_prefix("user/cards/") else {
+            continue;
+        };
+        let record = match read_record(root, id) {
+            Ok(record) => record,
+            Err(error) => {
+                crate::application_log::record(
+                    "warn",
+                    "cards.library.record-read-failed",
+                    serde_json::json!({ "resourceId": id, "error": error }),
+                );
+                entries.push(CustomCardManifestEntryDto {
+                    descriptor: fallback_custom_card_descriptor(card_id),
+                    manifest_json: None,
+                    read_error: Some(error),
+                });
+                continue;
+            }
+        };
+        if record.descriptor.get("purpose").and_then(Value::as_str) != Some("custom-card") {
+            continue;
+        }
+        let manifest_file = record.files.iter().find(|file| file.logical_path == "card.json");
+        let (manifest_json, read_error) = match manifest_file {
+            None => (None, Some("missing card.json".to_string())),
+            Some(file) => match fs::read(root.join("blobs").join(&file.blob)) {
+                Err(error) => (None, Some(format!("read card.json failed: {error}"))),
+                Ok(bytes) => {
+                    let mut hasher = Sha256::new();
+                    hasher.update(&bytes);
+                    let digest = format!("{:X}", hasher.finalize());
+                    if bytes.len() as u64 != file.integrity.byte_length || !digest.eq_ignore_ascii_case(&file.integrity.sha256) {
+                        (None, Some("card.json integrity mismatch".to_string()))
+                    } else {
+                        match String::from_utf8(bytes) {
+                            Ok(text) => (Some(text), None),
+                            Err(error) => (None, Some(format!("invalid card.json utf-8: {error}"))),
+                        }
+                    }
+                }
+            },
+        };
+        entries.push(CustomCardManifestEntryDto {
+            descriptor: record.descriptor,
+            manifest_json,
+            read_error,
+        });
+    }
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -789,83 +900,557 @@ fn install_network_package(
     Ok(record.dto())
 }
 
-#[tauri::command]
-pub async fn resource_install_display_image(app: tauri::AppHandle, file: ResourceInstallFileInput, upload_token: Option<String>) -> Result<StoredResourceRecordDto, String> {
-    blocking(move || {
-        let _uploads = crate::uploaded_files(&app, [upload_token.as_deref()]);
-        if file.logical_path != "display.png" || file.media_type != "image/png" {
-            return Err("display image must be a decoded PNG".to_string());
-        }
-        let bytes = crate::sent_bytes(&app, file.base64_data.as_deref(), upload_token.as_deref())
-            .map_err(|error| format!("decode display image failed: {error}"))?;
-        let state = app.state::<ApplicationResourceState>();
-        resource_install_display_image_blocking(app.clone(), bytes, state)
-    }).await
-}
-
-/// The display image's PNG as the request body itself. For webviews whose IPC carries a binary body (every
-/// platform but Android, which uses resource_install_display_image).
-#[tauri::command]
-pub async fn resource_install_display_image_bytes(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<StoredResourceRecordDto, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("display image bytes require a binary body".to_string());
-    };
-    let bytes = bytes.clone();
-    blocking(move || {
-        let state = app.state::<ApplicationResourceState>();
-        resource_install_display_image_blocking(app.clone(), bytes, state)
-    }).await
-}
-
-fn resource_install_display_image_blocking(
-    app: tauri::AppHandle,
-    bytes: Vec<u8>,
-    state: tauri::State<'_, ApplicationResourceState>,
-) -> Result<StoredResourceRecordDto, String> {
-    let _guard = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
-    if !bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]) {
-        return Err("display image PNG signature is invalid".to_string());
+fn is_protected_user_resource(resource_id: &str, purpose: Option<&str>) -> bool {
+    if matches!(
+        purpose,
+        Some("display-image" | "card-display-portrait" | "card-light-background" | "custom-card")
+    ) {
+        return true;
     }
+    matches!(
+        resource_id,
+        "user/application/display-image"
+            | "user/application/card-display-portrait"
+            | "user/application/card-light-background"
+    ) || resource_id.starts_with("user/cards/")
+}
+
+fn user_image_spec(purpose: &str) -> Result<(&'static str, &'static str, Value), String> {
+    let (id, file_name, canonical, title) = match purpose {
+        "display-image" => (
+            "user/application/display-image",
+            "display.png",
+            "application/display-image",
+            "首页与结算展示图片",
+        ),
+        "card-display-portrait" => (
+            "user/application/card-display-portrait",
+            "display-portrait.png",
+            "application/card-display-portrait",
+            "卡牌展示立绘",
+        ),
+        "card-light-background" => (
+            "user/application/card-light-background",
+            "light-background.png",
+            "application/card-light-background",
+            "卡牌轻量模式背景",
+        ),
+        _ => return Err(format!("unsupported user image purpose: {purpose}")),
+    };
     let descriptor = serde_json::json!({
-        "ref": { "id": "user/application/display-image" },
-        "origin": "user", "kind": "image", "title": "首页与结算展示图片",
+        "ref": { "id": id },
+        "origin": "user", "kind": "image", "title": title,
         "availability": "installed", "files": null, "catalogObservedAt": null,
-        "purpose": "display-image", "fileName": "display.png",
+        "purpose": purpose, "fileName": file_name,
         "logicalPlacement": { "provider": "user", "server": null,
-            "canonicalPath": "application/display-image", "identityClass": "user-media" }
+            "canonicalPath": canonical, "identityClass": "user-media" }
     });
-    let root = resource_root(&app)?;
-    // This fixed application selection replaces an existing record. Preserve its
-    // published pointers as well as the index if a later publication step fails.
-    let paths = [record_path(&root, "user/application/display-image"),
-        projection_resource_path(&root, &descriptor)?.join("current.json"), root.join(INDEX_FILE)];
+    Ok((id, file_name, descriptor))
+}
+
+fn is_lowercase_uuid(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 { return false; }
+    for (index, byte) in bytes.iter().enumerate() {
+        if matches!(index, 8 | 13 | 18 | 23) {
+            if *byte != b'-' { return false; }
+        } else if !(byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_uppercase_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte))
+}
+
+fn commit_with_rollback(
+    root: &Path,
+    descriptor: Value,
+    files: Vec<InstallFile>,
+    transaction: &str,
+) -> Result<StoredResourceRecord, String> {
+    let resource_id = descriptor_resource_id(&descriptor)?;
+    let paths = [
+        record_path(root, &resource_id),
+        projection_resource_path(root, &descriptor)?.join("current.json"),
+        root.join(INDEX_FILE),
+    ];
     let previous = paths.iter().map(|path| match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("read previous display image selection failed: {error}")),
+        Err(error) => Err(format!("read previous resource state failed: {error}")),
     }).collect::<Result<Vec<_>, String>>()?;
-    let transaction = next_identity(state.inner(), "display-image");
-    let file = InstallFile { logical_path: "display.png".to_string(), media_type: "image/png".to_string(),
-        content: InstallContent::Bytes(bytes) };
-    match commit_resource(&root, descriptor, vec![file], &transaction) {
-        Ok(record) => {
-            state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
-            Ok(record.dto())
-        },
+    match commit_resource(root, descriptor, files, transaction) {
+        Ok(record) => Ok(record),
         Err(error) => {
             let mut rollback_errors = Vec::new();
             for (index, (path, bytes)) in paths.iter().zip(previous).enumerate() {
                 let restored = if let Some(bytes) = bytes {
-                    atomic_write(&root, path, &bytes, &format!("{transaction}-rollback-{index}"))
+                    atomic_write(root, path, &bytes, &format!("{transaction}-rollback-{index}"))
                 } else if path.exists() {
-                    fs::remove_file(path).map_err(|error| error.to_string())
+                    fs::remove_file(path).map_err(|err| err.to_string())
                 } else { Ok(()) };
-                if let Err(error) = restored { rollback_errors.push(error); }
+                if let Err(err) = restored { rollback_errors.push(err); }
             }
             if rollback_errors.is_empty() { Err(error) }
-            else { Err(format!("{error}; restoring previous display image failed: {}", rollback_errors.join("; "))) }
+            else { Err(format!("{error}; rollback failed: {}", rollback_errors.join("; "))) }
         }
     }
+}
+
+fn install_user_image_at(
+    root: &Path,
+    purpose: &str,
+    bytes: Vec<u8>,
+    transaction: &str,
+) -> Result<StoredResourceRecord, String> {
+    if !bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]) {
+        return Err("display image PNG signature is invalid".to_string());
+    }
+    let (_id, file_name, descriptor) = user_image_spec(purpose)?;
+    let file = InstallFile {
+        logical_path: file_name.to_string(),
+        media_type: "image/png".to_string(),
+        content: InstallContent::Bytes(bytes),
+    };
+    commit_with_rollback(root, descriptor, vec![file], transaction)
+}
+
+#[tauri::command]
+pub async fn resource_install_user_image(
+    app: tauri::AppHandle,
+    purpose: String,
+    file: ResourceInstallFileInput,
+    upload_token: Option<String>,
+) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let _uploads = crate::uploaded_files(&app, [upload_token.as_deref()]);
+        let (_id, expected_file, _desc) = user_image_spec(&purpose)?;
+        if file.logical_path != expected_file || file.media_type != "image/png" {
+            return Err("user image must be a decoded PNG".to_string());
+        }
+        let bytes = crate::sent_bytes(&app, file.base64_data.as_deref(), upload_token.as_deref())
+            .map_err(|error| format!("decode user image failed: {error}"))?;
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_user_image_blocking(app.clone(), purpose, bytes, state)
+    }).await
+}
+
+#[tauri::command]
+pub async fn resource_install_user_image_bytes(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<StoredResourceRecordDto, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("user image bytes require a binary body".to_string());
+    };
+    let purpose = request
+        .headers()
+        .get("x-image-purpose")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "user image bytes require x-image-purpose".to_string())?
+        .to_string();
+    let bytes = bytes.clone();
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        resource_install_user_image_blocking(app.clone(), purpose, bytes, state)
+    }).await
+}
+
+fn resource_install_user_image_blocking(
+    app: tauri::AppHandle,
+    purpose: String,
+    bytes: Vec<u8>,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<StoredResourceRecordDto, String> {
+    let _guard = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+    let root = resource_root(&app)?;
+    let transaction = next_identity(state.inner(), &purpose);
+    let record = install_user_image_at(&root, &purpose, bytes, &transaction)?;
+    state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
+    Ok(record.dto())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCardInstallMediaInput {
+    sha256: String,
+    byte_length: u64,
+    media_type: String,
+    has_bytes: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCardBeginInstallInput {
+    card_id: String,
+    title: String,
+    manifest_json: String,
+    now_ms: Option<u64>,
+    media: Vec<CustomCardInstallMediaInput>,
+}
+
+fn collect_manifest_media_refs(manifest: &Value) -> Result<Vec<(String, u64)>, String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push_ref = |node: Option<&Value>| -> Result<(), String> {
+        let Some(node) = node else { return Ok(()); };
+        let sha = node.get("sha256").and_then(Value::as_str).ok_or_else(|| "card media ref missing sha256".to_string())?;
+        let byte_length = node.get("byteLength").and_then(Value::as_u64).ok_or_else(|| "card media ref missing byteLength".to_string())?;
+        if !is_uppercase_sha256(sha) || byte_length == 0 {
+            return Err("card media ref integrity is invalid".to_string());
+        }
+        if seen.insert(sha.to_string()) {
+            out.push((sha.to_string(), byte_length));
+        }
+        Ok(())
+    };
+    if let Some(variants) = manifest.get("variants").and_then(Value::as_object) {
+        for key in ["normal", "after_training"] {
+            if let Some(variant) = variants.get(key) {
+                push_ref(variant.get("fullArt"))?;
+                push_ref(variant.get("standingTrim"))?;
+                push_ref(variant.get("squareThumb"))?;
+            }
+        }
+    }
+    if let Some(band) = manifest.get("band") {
+        push_ref(band.get("emblem"))?;
+    }
+    if let Some(cut_in) = manifest.get("cutIn") {
+        push_ref(cut_in.get("voice"))?;
+    }
+    Ok(out)
+}
+
+fn validate_card_manifest_json(card_id: &str, manifest_json: &str) -> Result<Value, String> {
+    if !is_lowercase_uuid(card_id) {
+        return Err("custom card id must be a lowercase UUID".to_string());
+    }
+    let manifest: Value = serde_json::from_str(manifest_json)
+        .map_err(|error| format!("parse custom card manifest failed: {error}"))?;
+    let obj = manifest.as_object().ok_or_else(|| "custom card manifest must be an object".to_string())?;
+    if obj.get("format").and_then(Value::as_str) != Some("GarupaEditor.CustomCard") {
+        return Err("unsupported custom card format".to_string());
+    }
+    if obj.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err("unsupported custom card schemaVersion".to_string());
+    }
+    if obj.get("cardId").and_then(Value::as_str) != Some(card_id) {
+        return Err("custom card manifest cardId mismatch".to_string());
+    }
+    if obj.contains_key("addedAt") || obj.contains_key("updatedAt") {
+        return Err("custom card manifest must not contain local timestamps".to_string());
+    }
+    Ok(manifest)
+}
+
+fn current_epoch_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn verify_file_integrity(path: &Path, expected_sha256: &str, expected_len: u64) -> Result<(), String> {
+    let mut file = fs::File::open(path).map_err(|error| format!("open card media failed: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut total = 0u64;
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer)
+            .map_err(|error| format!("read card media failed: {error}"))?;
+        if read == 0 { break; }
+        total += read as u64;
+        hasher.update(&buffer[..read]);
+    }
+    if total != expected_len || format!("{:X}", hasher.finalize()) != expected_sha256 {
+        return Err(format!("card media integrity mismatch: {expected_sha256}"));
+    }
+    Ok(())
+}
+
+fn commit_custom_card_at(
+    root: &Path,
+    pending: PendingCustomCardInstall,
+    transaction_id: &str,
+) -> Result<StoredResourceRecord, String> {
+    ensure_layout(root)?;
+    let manifest = validate_card_manifest_json(&pending.card_id, &pending.manifest_json)?;
+    let required = collect_manifest_media_refs(&manifest)?;
+    let required_map: HashMap<String, u64> = required.into_iter().collect();
+
+    let mut media_by_sha: HashMap<String, PendingCustomCardMedia> = HashMap::new();
+    for item in pending.media {
+        let expected_len = required_map.get(&item.sha256)
+            .ok_or_else(|| format!("undeclared custom card media: {}", item.sha256))?;
+        if *expected_len != item.byte_length {
+            return Err(format!("custom card media length mismatch: {}", item.sha256));
+        }
+        media_by_sha.entry(item.sha256.clone()).or_insert(item);
+    }
+    if media_by_sha.len() != required_map.len() {
+        return Err("custom card install is missing declared media".to_string());
+    }
+
+    let mut install_files = Vec::with_capacity(1 + media_by_sha.len());
+    install_files.push(InstallFile {
+        logical_path: "card.json".to_string(),
+        media_type: "application/json".to_string(),
+        content: InstallContent::Bytes(pending.manifest_json.into_bytes()),
+    });
+
+    let mut sorted_hashes: Vec<String> = media_by_sha.keys().cloned().collect();
+    sorted_hashes.sort();
+    for sha in sorted_hashes {
+        let item = media_by_sha.remove(&sha).unwrap();
+        let content = if let Some(staged_path) = item.staged_path {
+            verify_file_integrity(&staged_path, &item.sha256, item.byte_length)?;
+            InstallContent::Staged(StagedDownload {
+                path: staged_path,
+                integrity: ObservedIntegrityDto { byte_length: item.byte_length, sha256: item.sha256.clone() },
+            })
+        } else {
+            let blob_path = root.join("blobs").join(&item.sha256);
+            if !blob_path.exists() {
+                return Err(format!("reused custom card blob is missing: {}", item.sha256));
+            }
+            verify_file_integrity(&blob_path, &item.sha256, item.byte_length)?;
+            InstallContent::ExistingBlob(ObservedIntegrityDto { byte_length: item.byte_length, sha256: item.sha256.clone() })
+        };
+        install_files.push(InstallFile {
+            logical_path: format!("media/{}", item.sha256),
+            media_type: item.media_type,
+            content,
+        });
+    }
+
+    let resource_id = format!("user/cards/{}", pending.card_id);
+    let now_ms = pending.now_ms.unwrap_or_else(current_epoch_ms);
+    let added_at = read_record(root, &resource_id)
+        .ok()
+        .and_then(|record| record.descriptor.get("addedAt").and_then(Value::as_u64))
+        .unwrap_or(now_ms);
+    let descriptor = serde_json::json!({
+        "ref": { "id": resource_id },
+        "origin": "user",
+        "kind": "package",
+        "title": pending.title,
+        "availability": "installed",
+        "files": null,
+        "catalogObservedAt": null,
+        "purpose": "custom-card",
+        "fileName": "card.json",
+        "addedAt": added_at,
+        "updatedAt": now_ms,
+        "logicalPlacement": {
+            "provider": "user",
+            "server": null,
+            "canonicalPath": format!("cards/{}", pending.card_id),
+            "identityClass": "user-media"
+        }
+    });
+    commit_with_rollback(root, descriptor, install_files, transaction_id)
+}
+
+#[tauri::command]
+pub fn resource_begin_custom_card_install(
+    app: tauri::AppHandle,
+    input: CustomCardBeginInstallInput,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<String, String> {
+    let manifest = validate_card_manifest_json(&input.card_id, &input.manifest_json)?;
+    let _required = collect_manifest_media_refs(&manifest)?;
+    let transaction_id = next_identity(state.inner(), "custom-card");
+    let root = resource_root(&app)?;
+    ensure_layout(&root)?;
+    let transaction_dir = root.join("transactions").join(&transaction_id);
+    fs::create_dir_all(&transaction_dir)
+        .map_err(|error| format!("create custom card transaction failed: {error}"))?;
+    let mut media = Vec::with_capacity(input.media.len());
+    let mut seen = HashSet::new();
+    for item in input.media {
+        if !is_uppercase_sha256(&item.sha256) || item.byte_length == 0 {
+            let _ = fs::remove_dir_all(&transaction_dir);
+            return Err("custom card media descriptor is invalid".to_string());
+        }
+        if !seen.insert(item.sha256.clone()) { continue; }
+        let media_type = match normalize_media_type(&item.media_type) {
+            Ok(mt) => mt,
+            Err(error) => { let _ = fs::remove_dir_all(&transaction_dir); return Err(error); }
+        };
+        let staged_path = if item.has_bytes {
+            let path = transaction_dir.join(format!("blob-{}", item.sha256));
+            if let Err(error) = write_synced(&path, &[]) {
+                let _ = fs::remove_dir_all(&transaction_dir);
+                return Err(error);
+            }
+            Some(path)
+        } else {
+            None
+        };
+        media.push(PendingCustomCardMedia {
+            sha256: item.sha256,
+            byte_length: item.byte_length,
+            media_type,
+            staged_path,
+        });
+    }
+    let mut runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+    runtime.pending_custom_card_installs.insert(transaction_id.clone(), PendingCustomCardInstall {
+        card_id: input.card_id,
+        title: input.title,
+        manifest_json: input.manifest_json,
+        now_ms: input.now_ms,
+        transaction_dir,
+        media,
+    });
+    Ok(transaction_id)
+}
+
+fn pending_custom_card_blob_path(
+    state: &ApplicationResourceState,
+    transaction_id: &str,
+    sha256: &str,
+) -> Result<PathBuf, String> {
+    let runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+    let pending = runtime.pending_custom_card_installs.get(transaction_id)
+        .ok_or_else(|| "custom card install transaction is unavailable".to_string())?;
+    pending.media.iter()
+        .find(|item| item.sha256 == sha256)
+        .and_then(|item| item.staged_path.clone())
+        .ok_or_else(|| "custom card staged blob is unavailable".to_string())
+}
+
+#[tauri::command]
+pub fn resource_append_custom_card_blob_chunk(
+    transaction_id: String,
+    sha256: String,
+    chunk_base64: String,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<(), String> {
+    let chunk = base64::engine::general_purpose::STANDARD
+        .decode(chunk_base64)
+        .map_err(|error| format!("decode custom card chunk failed: {error}"))?;
+    if chunk.is_empty() || chunk.len() > 512 * 1024 {
+        return Err("custom card chunk must contain 1..524288 bytes".to_string());
+    }
+    let path = pending_custom_card_blob_path(&state, &transaction_id, &sha256)?;
+    append_workspace_media(&path, &chunk)
+}
+
+#[tauri::command]
+pub async fn resource_append_custom_card_blob_bytes(
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(chunk) = request.body() else {
+        return Err("custom card blob bytes require a binary body".to_string());
+    };
+    if chunk.is_empty() || chunk.len() > RAW_MEDIA_CHUNK_LIMIT {
+        return Err("custom card blob chunk must contain 1..8388608 bytes".to_string());
+    }
+    let transaction_id = request.headers().get("x-transaction-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "custom card blob bytes require x-transaction-id".to_string())?
+        .to_string();
+    let sha256 = request.headers().get("x-blob-sha256")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "custom card blob bytes require x-blob-sha256".to_string())?
+        .to_string();
+    let path = pending_custom_card_blob_path(&state, &transaction_id, &sha256)?;
+    let chunk = chunk.clone();
+    blocking(move || append_workspace_media(&path, &chunk)).await
+}
+
+#[tauri::command]
+pub async fn resource_commit_custom_card_install(
+    app: tauri::AppHandle,
+    transaction_id: String,
+) -> Result<StoredResourceRecordDto, String> {
+    blocking(move || {
+        let state = app.state::<ApplicationResourceState>();
+        let pending = {
+            let mut runtime = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+            runtime.pending_custom_card_installs.remove(&transaction_id)
+                .ok_or_else(|| "custom card install transaction is unavailable".to_string())?
+        };
+        let _guard = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+        let root = resource_root(&app)?;
+        let tx_dir = pending.transaction_dir.clone();
+        let result = commit_custom_card_at(&root, pending, &transaction_id);
+        let _ = fs::remove_dir_all(&tx_dir);
+        let record = result?;
+        state.records.lock().map_err(|e| e.to_string())?.insert(descriptor_resource_id(&record.descriptor)?, record.clone());
+        Ok(record.dto())
+    }).await
+}
+
+#[tauri::command]
+pub fn resource_abort_custom_card_install(
+    transaction_id: String,
+    state: tauri::State<'_, ApplicationResourceState>,
+) -> Result<(), String> {
+    let pending = state.runtime.lock()
+        .map_err(|error| format!("lock resource state failed: {error}"))?
+        .pending_custom_card_installs
+        .remove(&transaction_id);
+    if let Some(pending) = pending {
+        let _ = fs::remove_dir_all(&pending.transaction_dir);
+    }
+    Ok(())
+}
+
+/// Streams one stored custom card into a deterministic stored `.gccard` archive without sending media bytes to the webview.
+pub(crate) fn write_custom_card_archive_for_app(
+    app: &tauri::AppHandle,
+    card_id: &str,
+    target: &Path,
+    manifest_json: &str,
+) -> Result<(), String> {
+    let state = app.state::<ApplicationResourceState>();
+    let _guard = state.runtime.lock().map_err(|error| format!("lock resource state failed: {error}"))?;
+    let root = resource_root(app)?;
+    write_custom_card_archive(&root, card_id, target, manifest_json)
+}
+
+fn write_custom_card_archive(
+    root: &Path,
+    card_id: &str,
+    target: &Path,
+    manifest_json: &str,
+) -> Result<(), String> {
+    let manifest = validate_card_manifest_json(card_id, manifest_json)?;
+    let required = collect_manifest_media_refs(&manifest)?;
+    let resource_id = format!("user/cards/{card_id}");
+    let record = read_record(root, &resource_id)?;
+    let by_path: HashMap<&str, &StoredResourceFile> = record.files.iter()
+        .map(|file| (file.logical_path.as_str(), file))
+        .collect();
+    let mut sources = Vec::with_capacity(required.len());
+    let mut sorted_required = required;
+    sorted_required.sort_by(|left, right| left.0.cmp(&right.0));
+    for (sha, byte_length) in sorted_required {
+        let entry_name = format!("media/{sha}");
+        let file = by_path.get(entry_name.as_str())
+            .ok_or_else(|| format!("stored custom card is missing media {entry_name}"))?;
+        if file.integrity.sha256 != sha || file.integrity.byte_length != byte_length {
+            return Err(format!("stored custom card media differs from manifest: {entry_name}"));
+        }
+        sources.push((entry_name, root.join("blobs").join(&file.blob), sha, byte_length));
+    }
+    let mut output = fs::File::create(target).map_err(|error| format!("create custom card archive failed: {error}"))?;
+    let mut archive = StoredZipWriter::new(&mut output);
+    archive.entry("card.json", &mut manifest_json.as_bytes(), |_| Ok(()))?;
+    for (name, blob_path, sha, byte_length) in &sources {
+        let mut source = fs::File::open(blob_path).map_err(|error| format!("read custom card media failed: {error}"))?;
+        let mut hasher = Sha256::new();
+        let written = archive.entry(name, &mut source, |chunk| { hasher.update(chunk); Ok(()) })?;
+        if written != *byte_length || format!("{:X}", hasher.finalize()) != *sha {
+            return Err(format!("custom card media content does not match digest: {name}"));
+        }
+    }
+    archive.finish()?;
+    output.sync_all().map_err(|error| format!("flush custom card archive failed: {error}"))
 }
 
 #[tauri::command]
@@ -1365,7 +1950,8 @@ pub fn resource_finalize_legacy_media_migration(
                 .and_then(|source| source.get("family"))
                 .and_then(Value::as_str)
                 .is_some_and(|family| family.starts_with("media-"));
-        if origin == Some("user") && resource_id != "user/application/display-image" {
+        let purpose = record.descriptor.get("purpose").and_then(Value::as_str);
+        if origin == Some("user") && !is_protected_user_resource(resource_id, purpose) {
             if active.contains(resource_id) {
                 migrated_active_count += 1;
                 removable_ids.push(resource_id.clone());
@@ -1411,7 +1997,7 @@ pub fn resource_finalize_legacy_media_migration(
     }
     if blocked.is_empty() {
         let user_library = root.join("library/user");
-        if user_library.exists() && !index.resource_ids.iter().any(|id| id == "user/application/display-image") {
+        if user_library.exists() && !index.resource_ids.iter().any(|id| is_protected_user_resource(id, None)) {
             fs::remove_dir_all(user_library).map_err(|error| {
                 format!("remove legacy user library projection failed: {error}")
             })?;
@@ -1875,21 +2461,31 @@ fn resource_remove_blocking(
         collect_garbage_after(&root, &workspace, "workspace-remove");
         return Ok(());
     }
-    let record = read_record(&root, &resource_id).ok();
-    let path = record_path(&root, &resource_id);
+    remove_resource_at(&root, &resource_id, &next_identity(state.inner(), "remove"))
+}
+
+fn remove_resource_at(root: &Path, resource_id: &str, transaction_id: &str) -> Result<(), String> {
+    let record = read_record(root, resource_id).ok();
+    let path = record_path(root, resource_id);
     if path.exists() {
         fs::remove_file(path).map_err(|error| format!("remove resource record failed: {error}"))?;
     }
-    if let Some(record) = record {
-        let current = projection_resource_path(&root, &record.descriptor)?.join("current.json");
+    let projection = match record {
+        Some(record) => Some(projection_resource_path(root, &record.descriptor)?),
+        None => resource_id
+            .strip_prefix("user/cards/")
+            .and_then(|card_id| projection_resource_path(root, &fallback_custom_card_descriptor(card_id)).ok()),
+    };
+    if let Some(projection) = projection {
+        let current = projection.join("current.json");
         if current.exists() {
             fs::remove_file(current)
                 .map_err(|error| format!("remove projection current pointer failed: {error}"))?;
         }
     }
-    let mut index = read_index(&root)?;
-    index.resource_ids.retain(|id| id != &resource_id);
-    write_index(&root, &index, &next_identity(state.inner(), "remove"))
+    let mut index = read_index(root)?;
+    index.resource_ids.retain(|id| id != resource_id);
+    write_index(root, &index, transaction_id)
 }
 
 #[tauri::command]
@@ -2216,6 +2812,15 @@ fn commit_resource(
                     (temp_path, observe_bytes(&bytes))
                 }
                 InstallContent::Staged(staged) => (staged.path, staged.integrity),
+                InstallContent::ExistingBlob(integrity) => {
+                    stored_files.push(StoredResourceFile {
+                        logical_path,
+                        media_type,
+                        blob: integrity.sha256.clone(),
+                        integrity,
+                    });
+                    continue;
+                }
             };
             if integrity.byte_length == 0 {
                 return Err(format!("resource file is empty: {logical_path}"));
@@ -4030,6 +4635,233 @@ mod storage_safety_tests {
         fs::remove_file(record_path(&root, resource_id)).unwrap();
         collect_garbage_paths(&root, &workspace).unwrap();
         assert!(!blob.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn custom_card_install_preserves_added_at_rolls_back_on_error_exports_and_survives_gc() {
+        let root = scratch("custom-card");
+        let workspace = root.join("workspace");
+        ensure_layout(&root).unwrap();
+        ensure_workspace_layout(&workspace).unwrap();
+
+        let png1 = [137u8, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
+        let png2 = [137u8, 80, 78, 71, 13, 10, 26, 10, 5, 6, 7, 8];
+        let i1 = observe_bytes(&png1);
+        let i2 = observe_bytes(&png2);
+        let card_id = "00000000-0000-4000-8000-000000000547";
+        let manifest_v1 = serde_json::json!({
+            "format": "GarupaEditor.CustomCard",
+            "schemaVersion": 1,
+            "cardId": card_id,
+            "title": "v1",
+            "variants": {
+                "normal": {
+                    "fullArt": { "sha256": i1.sha256, "byteLength": i1.byte_length, "mimeType": "image/png", "fileName": "full-art-normal.png" },
+                    "squareThumb": { "sha256": i1.sha256, "byteLength": i1.byte_length, "mimeType": "image/png", "fileName": "square-thumb-normal.png" }
+                }
+            }
+        }).to_string();
+
+        let tx1 = root.join("transactions").join("card-tx1");
+        fs::create_dir_all(&tx1).unwrap();
+        let staged1 = tx1.join("blob1");
+        fs::write(&staged1, &png1).unwrap();
+        let rec1 = commit_custom_card_at(&root, PendingCustomCardInstall {
+            card_id: card_id.to_string(),
+            title: "v1".to_string(),
+            manifest_json: manifest_v1.clone(),
+            now_ms: Some(1_000),
+            transaction_dir: tx1,
+            media: vec![PendingCustomCardMedia {
+                sha256: i1.sha256.clone(),
+                byte_length: i1.byte_length,
+                media_type: "image/png".to_string(),
+                staged_path: Some(staged1),
+            }],
+        }, "card-tx1").unwrap();
+        assert_eq!(rec1.descriptor["addedAt"].as_u64(), Some(1_000));
+        assert_eq!(rec1.descriptor["updatedAt"].as_u64(), Some(1_000));
+
+        // Failed update (missing reused blob i2) leaves v1 completely intact.
+        let manifest_bad = serde_json::json!({
+            "format": "GarupaEditor.CustomCard",
+            "schemaVersion": 1,
+            "cardId": card_id,
+            "title": "bad",
+            "variants": {
+                "normal": {
+                    "fullArt": { "sha256": i2.sha256, "byteLength": i2.byte_length, "mimeType": "image/png", "fileName": "full-art-normal.png" },
+                    "squareThumb": { "sha256": i2.sha256, "byteLength": i2.byte_length, "mimeType": "image/png", "fileName": "square-thumb-normal.png" }
+                }
+            }
+        }).to_string();
+        assert!(commit_custom_card_at(&root, PendingCustomCardInstall {
+            card_id: card_id.to_string(),
+            title: "bad".to_string(),
+            manifest_json: manifest_bad,
+            now_ms: Some(2_000),
+            transaction_dir: root.join("transactions").join("card-bad"),
+            media: vec![PendingCustomCardMedia {
+                sha256: i2.sha256.clone(),
+                byte_length: i2.byte_length,
+                media_type: "image/png".to_string(),
+                staged_path: None,
+            }],
+        }, "card-bad").is_err());
+        let still_v1 = read_record(&root, &format!("user/cards/{card_id}")).unwrap();
+        assert_eq!(still_v1.descriptor["title"].as_str(), Some("v1"));
+        assert_eq!(still_v1.descriptor["updatedAt"].as_u64(), Some(1_000));
+
+        // Valid update reusing existing blob preserves addedAt and refreshes updatedAt.
+        let manifest_v2 = manifest_v1.replace("\"v1\"", "\"v2\"");
+        let rec2 = commit_custom_card_at(&root, PendingCustomCardInstall {
+            card_id: card_id.to_string(),
+            title: "v2".to_string(),
+            manifest_json: manifest_v2.clone(),
+            now_ms: Some(5_000),
+            transaction_dir: root.join("transactions").join("card-tx2"),
+            media: vec![PendingCustomCardMedia {
+                sha256: i1.sha256.clone(),
+                byte_length: i1.byte_length,
+                media_type: "image/png".to_string(),
+                staged_path: None,
+            }],
+        }, "card-tx2").unwrap();
+        assert_eq!(rec2.descriptor["addedAt"].as_u64(), Some(1_000));
+        assert_eq!(rec2.descriptor["updatedAt"].as_u64(), Some(5_000));
+
+        // Install independent user display image and derived images; GC keeps all of them and deletes orphan blob.
+        install_user_image_at(&root, "display-image", png1.to_vec(), "u1").unwrap();
+        install_user_image_at(&root, "card-display-portrait", png2.to_vec(), "u2").unwrap();
+        install_user_image_at(&root, "card-light-background", png2.to_vec(), "u3").unwrap();
+        let orphan = root.join("blobs").join("ORPHAN000");
+        fs::write(&orphan, b"garbage").unwrap();
+        collect_garbage_paths(&root, &workspace).unwrap();
+        assert!(!orphan.exists());
+        assert!(root.join("blobs").join(&i1.sha256).exists());
+        assert!(root.join("blobs").join(&i2.sha256).exists());
+
+        // Zero-snapshot manifest listing reads the card without creating snapshot files.
+        let listed_manifests = read_custom_card_manifests_blocking(&root).unwrap();
+        assert_eq!(listed_manifests.len(), 1);
+        assert!(listed_manifests[0].manifest_json.as_deref().unwrap().contains(card_id));
+        assert!(listed_manifests[0].read_error.is_none());
+        let snaps_dir = root.join("snapshots");
+        assert!(!snaps_dir.exists() || fs::read_dir(&snaps_dir).unwrap().next().is_none());
+
+        // Streamed .gccard export succeeds and excludes local timestamps.
+        let out_gccard = root.join("export.gccard");
+        write_custom_card_archive(&root, card_id, &out_gccard, &manifest_v2).unwrap();
+        let exported = fs::read(&out_gccard).unwrap();
+        let text = String::from_utf8_lossy(&exported);
+        assert!(text.contains("card.json"));
+        assert!(text.contains(&format!("media/{}", i1.sha256)));
+        assert!(!text.contains("addedAt"));
+        assert!(!text.contains("updatedAt"));
+
+        // Protected predicate covers custom cards and all 3 managed user images.
+        assert!(is_protected_user_resource("user/application/display-image", None));
+        assert!(is_protected_user_resource("user/application/card-display-portrait", None));
+        assert!(is_protected_user_resource("user/application/card-light-background", None));
+        assert!(is_protected_user_resource(&format!("user/cards/{card_id}"), Some("custom-card")));
+        assert!(!is_protected_user_resource("user/legacy/foo", Some("bgm")));
+
+        // Corrupting the blob causes archive export to fail loudly.
+        fs::write(root.join("blobs").join(&i1.sha256), b"tampered!!!!").unwrap();
+        assert!(write_custom_card_archive(&root, card_id, &root.join("bad.gccard"), &manifest_v2).is_err());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn broken_custom_card_record_is_isolated_and_removable() {
+        let root = scratch("custom-card-broken-record");
+        ensure_layout(&root).unwrap();
+        let card_a = "11111111-1111-4111-8111-111111111111";
+        let card_b = "22222222-2222-4222-8222-222222222222";
+        let png = [
+            0x89u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+            0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D', b'R',
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
+            0x00, 0x00, 0x00, 0x0a, b'I', b'D', b'A', b'T',
+            0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01,
+            0x0d, 0x0a, 0x2d, 0xb4,
+            0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D',
+            0xae, 0x42, 0x60, 0x82,
+        ];
+        let info = observe_bytes(&png);
+        let mk_manifest = |id: &str, title: &str| {
+            serde_json::json!({
+                "format": "GarupaEditor.CustomCard",
+                "schemaVersion": 1,
+                "cardId": id,
+                "title": title,
+                "character": { "kind": "official", "characterId": 1 },
+                "band": { "kind": "official", "bandId": 1 },
+                "rarity": 4,
+                "attribute": "happy",
+                "activeVariant": "normal",
+                "variants": {
+                    "normal": {
+                        "fullArt": { "sha256": info.sha256, "byteLength": info.byte_length, "mimeType": "image/png", "fileName": "full.png" },
+                        "squareThumb": { "sha256": info.sha256, "byteLength": info.byte_length, "mimeType": "image/png", "fileName": "thumb.png" }
+                    }
+                },
+                "stats": { "performance": 10000, "technique": 10000, "visual": 10000 }
+            }).to_string()
+        };
+        for (idx, (id, title)) in [(card_a, "A"), (card_b, "B")].into_iter().enumerate() {
+            let tx_id = format!("broken-tx-{idx}");
+            let tx_dir = root.join("transactions").join(&tx_id);
+            fs::create_dir_all(&tx_dir).unwrap();
+            let staged_path = tx_dir.join("blob.png");
+            fs::write(&staged_path, png).unwrap();
+            commit_custom_card_at(&root, PendingCustomCardInstall {
+                card_id: id.to_string(),
+                title: title.to_string(),
+                manifest_json: mk_manifest(id, title),
+                now_ms: Some(1_000 + idx as u64),
+                transaction_dir: tx_dir,
+                media: vec![PendingCustomCardMedia {
+                    sha256: info.sha256.clone(),
+                    byte_length: info.byte_length,
+                    media_type: "image/png".to_string(),
+                    staged_path: Some(staged_path),
+                }],
+            }, &tx_id).unwrap();
+        }
+
+        let id_a = format!("user/cards/{card_a}");
+        let id_b = format!("user/cards/{card_b}");
+        let rec_a = record_path(&root, &id_a);
+        let proj_a = projection_resource_path(&root, &fallback_custom_card_descriptor(card_a)).unwrap().join("current.json");
+        assert!(proj_a.exists());
+        fs::write(&rec_a, b"{corrupt json").unwrap();
+
+        let listed = read_custom_card_manifests_blocking(&root).unwrap();
+        assert_eq!(listed.len(), 2);
+        let entry_a = listed.iter().find(|e| e.descriptor["ref"]["id"] == id_a).unwrap();
+        let entry_b = listed.iter().find(|e| e.descriptor["ref"]["id"] == id_b).unwrap();
+        assert!(entry_a.manifest_json.is_none());
+        assert!(entry_a.read_error.is_some());
+        assert_eq!(entry_a.descriptor["purpose"].as_str(), Some("custom-card"));
+        assert!(entry_b.manifest_json.as_deref().unwrap().contains(card_b));
+        assert!(entry_b.read_error.is_none());
+
+        remove_resource_at(&root, &id_a, "rm-broken").unwrap();
+        assert!(!rec_a.exists());
+        assert!(!proj_a.exists());
+        let index = read_index(&root).unwrap();
+        assert!(!index.resource_ids.contains(&id_a));
+        assert!(index.resource_ids.contains(&id_b));
+
+        let remaining = read_custom_card_manifests_blocking(&root).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].descriptor["ref"]["id"], id_b);
+        assert!(remaining[0].read_error.is_none());
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

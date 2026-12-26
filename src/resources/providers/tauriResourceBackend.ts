@@ -6,6 +6,8 @@ import type {
   ApplicationResourceBackend,
   BuiltinAssetInstallInput,
   BuiltinResourceInstallInput,
+  CustomCardInstallInput,
+  CustomCardManifestEntry,
   LegacyMediaRecoveryStatus,
   OpenedResourceSnapshot,
   ResourceInstallInput,
@@ -130,16 +132,67 @@ export class TauriApplicationResourceBackend implements ApplicationResourceBacke
     return invokeResult<unknown>("resource_read_snapshot_file", { snapshotId, slot, logicalPath });
   }
 
-  async installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>> {
-    // The native side accepts exactly this file; with a binary body it is implied.
-    if (binaryRequestBody && input.logicalPath === "display.png" && input.mediaType === "image/png") {
-      return rawResult("resource_install_display_image_bytes", input.bytes, {});
+  async installUserImage(
+    purpose: "display-image" | "card-display-portrait" | "card-light-background",
+    input: ResourceInstallFile,
+  ): Promise<ResourceResult<StoredResourceRecord>> {
+    if (binaryRequestBody && input.mediaType === "image/png") {
+      return rawResult("resource_install_user_image_bytes", input.bytes, { "x-image-purpose": purpose });
     }
     const sent = await sentBytes(input.bytes, encodeBase64);
-    return invokeResult("resource_install_display_image", {
+    return invokeResult("resource_install_user_image", {
+      purpose,
       file: { logicalPath: input.logicalPath, mediaType: input.mediaType, ...("base64" in sent ? { base64Data: sent.base64 } : {}) },
       ...("uploadToken" in sent ? { uploadToken: sent.uploadToken } : {}),
     });
+  }
+
+  async installCustomCard(input: CustomCardInstallInput): Promise<ResourceResult<StoredResourceRecord>> {
+    const begun = await invokeResult<string>("resource_begin_custom_card_install", {
+      input: {
+        cardId: input.cardId,
+        title: input.title,
+        manifestJson: input.manifestJson,
+        nowMs: input.nowMs ?? null,
+        media: input.media.map((item) => ({
+          sha256: item.sha256,
+          byteLength: item.byteLength,
+          mediaType: item.mediaType,
+          hasBytes: item.bytes !== undefined,
+        })),
+      },
+    });
+    if (begun.status === "rejected") return begun;
+    const transactionId = begun.value;
+    try {
+      const seenHashes = new Set<string>();
+      for (const item of input.media) {
+        if (seenHashes.has(item.sha256)) continue;
+        seenHashes.add(item.sha256);
+        if (item.bytes === undefined) continue;
+        const chunkSize = binaryRequestBody ? 8 * 1024 * 1024 : 512 * 1024;
+        for (let offset = 0; offset < item.bytes.byteLength; offset += chunkSize) {
+          const chunk = item.bytes.subarray(offset, Math.min(item.bytes.byteLength, offset + chunkSize));
+          const appended = binaryRequestBody
+            ? await rawResult("resource_append_custom_card_blob_bytes", chunk, {
+                "x-transaction-id": transactionId,
+                "x-blob-sha256": item.sha256,
+              })
+            : await invokeResult<void>("resource_append_custom_card_blob_chunk", {
+                transactionId,
+                sha256: item.sha256,
+                chunkBase64: encodeBase64(chunk),
+              });
+          if (appended.status === "rejected") return appended;
+        }
+      }
+      return await invokeResult("resource_commit_custom_card_install", { transactionId });
+    } finally {
+      await invokeResult<void>("resource_abort_custom_card_install", { transactionId });
+    }
+  }
+  async readCustomCardManifests(): Promise<ResourceResult<readonly CustomCardManifestEntry[]>> {
+    return invokeResult<readonly CustomCardManifestEntry[]>("resource_read_custom_card_manifests");
   }
   async readSkinThumbnail(key: string): Promise<ResourceResult<Uint8Array | null>> {
     const result = await invokeResult<unknown>("resource_read_skin_thumbnail", { key });

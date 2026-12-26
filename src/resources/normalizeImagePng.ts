@@ -23,50 +23,34 @@ export async function normalizeSourcePng(
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
       throw new Error(`Simulator ${label} decoded dimensions are invalid.`);
     }
-    let blob: Blob;
-    if (typeof OffscreenCanvas === "function") {
-      const canvas = new OffscreenCanvas(width, height);
-      const context = canvas.getContext("2d", { alpha: true });
-      if (context === null) throw new Error(`Offscreen ${label} conversion 2D context is unavailable.`);
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "high";
-      context.clearRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-      blob = await canvas.convertToBlob({ type: "image/png" });
-    } else if (typeof document !== "undefined") {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d", { alpha: true });
-      if (context === null) throw new Error(`${label} conversion 2D context is unavailable.`);
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "high";
-      context.clearRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-      blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => {
-        if (value === null || value.size === 0) reject(new Error(`${label} PNG encoding failed.`));
-        else resolve(value);
-      }, "image/png"));
-    } else {
-      throw new Error(`No deterministic ${label} conversion surface is available.`);
-    }
-    const converted = new Uint8Array(await blob.arrayBuffer());
-    requireRgbaPng(converted, `converted ${label}`, fixedSize !== null);
-    return converted;
+    return await renderToRgbaPng(
+      width,
+      height,
+      label,
+      (context) => context.drawImage(bitmap, 0, 0, width, height),
+      fixedSize,
+    );
   } finally {
     bitmap.close();
   }
 }
 
-function requireRgbaPng(bytes: Uint8Array, label: string, jacket: boolean): void {
+export function requireRgbaPng(
+  bytes: Uint8Array,
+  label: string,
+  fixedSize: Readonly<{ width: number; height: number }> | null,
+): void {
   const profile = inspectPng(bytes);
+  const wrongSize = fixedSize !== null && (profile?.width !== fixedSize.width || profile.height !== fixedSize.height);
   if (
-    profile === null || profile.bitDepth !== 8 || profile.colorType !== 6 || profile.interlace !== 0 ||
-    (jacket && (profile.width !== 360 || profile.height !== 360))
-  ) throw new Error(`Simulator ${label} must be a non-interlaced 8-bit RGBA PNG${jacket ? " at 360x360" : ""}.`);
+    profile === null || profile.bitDepth !== 8 || profile.colorType !== 6 || profile.interlace !== 0 || wrongSize
+  ) {
+    const expected = fixedSize !== null ? ` at ${fixedSize.width}x${fixedSize.height}` : "";
+    throw new Error(`Simulator ${label} must be a non-interlaced 8-bit RGBA PNG${expected}.`);
+  }
 }
 
-function inspectPng(bytes: Uint8Array): {
+export function inspectPng(bytes: Uint8Array): {
   readonly width: number;
   readonly height: number;
   readonly bitDepth: number;
@@ -89,4 +73,46 @@ function inspectPng(bytes: Uint8Array): {
 
 function readU32(bytes: Uint8Array, offset: number): number {
   return (bytes[offset]! * 0x1000000 + (bytes[offset + 1]! << 16) + (bytes[offset + 2]! << 8) + bytes[offset + 3]!) >>> 0;
+}
+
+export async function renderToRgbaPng(
+  width: number,
+  height: number,
+  label: string,
+  draw: (context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void,
+  fixedSize: Readonly<{ width: number; height: number }> | null = { width, height },
+): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    throw new Error(`${label} dimensions are invalid.`);
+  }
+  let blob: Blob;
+  if (typeof OffscreenCanvas === "function") {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d", { alpha: true });
+    if (context === null) throw new Error(`Offscreen ${label} 2D context is unavailable.`);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.clearRect(0, 0, width, height);
+    draw(context);
+    blob = await canvas.convertToBlob({ type: "image/png" });
+  } else if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { alpha: true });
+    if (context === null) throw new Error(`${label} 2D context is unavailable.`);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.clearRect(0, 0, width, height);
+    draw(context);
+    blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => {
+      if (value === null || value.size === 0) reject(new Error(`${label} PNG encoding failed.`));
+      else resolve(value);
+    }, "image/png"));
+  } else {
+    throw new Error(`No deterministic ${label} rendering surface is available.`);
+  }
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  requireRgbaPng(bytes, label, fixedSize);
+  return bytes;
 }
