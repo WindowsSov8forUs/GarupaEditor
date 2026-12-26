@@ -1693,7 +1693,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           else setConfirmingCreate(true);
         }}
         onImportProject={() => vm.projectFiles.choose(() => setPageStack(EDITOR_STACK))}
-        onSearchCharts={() => { void listEntry.open(appOptionSettings.musicSelectionSource); }} /> : <SongInformationEditPage
+        onSearchCharts={() => { void listEntry.open(appOptionSettings.musicSelectionSource); }}
+        cardPreferences={vm.cardSelectionPreferences}
+        onCardPreferencesChange={vm.setCardSelectionPreferences} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
         durationSec={vm.playbackClockTotalSec}

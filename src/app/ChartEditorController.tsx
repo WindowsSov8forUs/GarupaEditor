@@ -182,6 +182,7 @@ import { type OverlayDialogState } from "../components/OverlayDialogModal";
 import type { StaticRenderPayload } from "./staticRenderTypes";
 import { resolveOriginalPreviewSkin } from "../simulator/public/settings";
 import { SIMULATOR_GRAPHICS_CONTEXT_LOST_CAPABILITY } from "../simulator/public/contracts";
+import type { CardSelectionPreferences } from "./editorSettingsSnapshot";
 import { buildSimulatorLaunchDescriptor, createSimulatorLaunchRequestId } from "./simulator/buildSimulatorLaunchDescriptor";
 import { chartProjectionError } from "../project/projectChartAdapter";
 import { SIMULATOR_PRE_ADAPTATION_DEFAULTS, type SimulatorModeSelection } from "./simulator/preAdaptationContract";
@@ -974,6 +975,7 @@ function ChartEditorController() {
 
   const playfieldRef = useRef<HTMLDivElement | null>(null);
   const [editorVerticalZoom, setEditorVerticalZoom] = useState(DEFAULT_EDITOR_VERTICAL_ZOOM);
+  const [cardSelectionPreferences, setCardSelectionPreferences] = useState<CardSelectionPreferences>({});
   const handleVerticalZoomCommit = useCallback((value: number) => {
     setEditorVerticalZoom(value);
   }, []);
@@ -2675,6 +2677,8 @@ function ChartEditorController() {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    cardSelectionPreferences,
+    setCardSelectionPreferences,
     unloadedSavedSkinSelection,
     windowPresetId,
     playbackWindowPresetId,
@@ -6040,6 +6044,7 @@ function ChartEditorController() {
         seGainPercent: clamp(appOptionSettings.noteSeVolumePercent, 0, 100),
         requestedWindowWidth: width,
         requestedWindowHeight: height,
+        cardPreferences: cardSelectionPreferences,
       });
       pendingLease = prepared.handoffLease;
       if (abandoned) { await pendingLease.release(); pendingLease = null; return; }
@@ -6073,6 +6078,7 @@ function ChartEditorController() {
     playbackMvMode,
     playbackAllPerfectStatusDisplayMode,
     playbackWindowPresetId,
+    cardSelectionPreferences,
     resourceManager,
     showDialog,
   ]);
@@ -6121,6 +6127,7 @@ function ChartEditorController() {
         seGainPercent: clamp(appOptionSettings.noteSeVolumePercent, 0, 100),
         requestedWindowWidth: options.width,
         requestedWindowHeight: options.height,
+        cardPreferences: cardSelectionPreferences,
       });
       try {
         const fileName = `${sanitizeFileName(metadata.title)}.mp4`;
@@ -6444,6 +6451,8 @@ function ChartEditorController() {
         applySongInformationEdit,
         createSongProject,
         hasProjectContent,
+        cardSelectionPreferences,
+        setCardSelectionPreferences,
         isAppSettingsOpen,
         setIsAppSettingsOpen,
         appOptionSettings,
