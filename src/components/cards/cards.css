@@ -442,6 +442,12 @@ button.original-button.card-btn-compact {
   gap: 8px 10px;
 }
 
+.card-editor-steppers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: flex-start;
+}
 
 .card-editor-field {
   display: flex;
@@ -469,6 +475,42 @@ button.original-button.card-btn-compact {
   gap: 6px;
 }
 
+.card-crop-stage {
+  position: relative;
+  width: min(560px, 84vw);
+  aspect-ratio: 1334 / 1002;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 2px solid #e5c6d2;
+  background: #221c20;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.card-crop-stage:active {
+  cursor: grabbing;
+}
+
+.card-crop-stage-img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.card-crop-avatar-guide {
+  box-sizing: border-box;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  border: 2px dashed rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+}
 
 .card-download-pill {
   position: fixed;

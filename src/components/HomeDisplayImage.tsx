@@ -25,6 +25,7 @@ import { useStartupReadiness } from "../app/startupReadiness";
 import { describeFailure } from "../services/userFacingError";
 import { CardLibraryModal } from "./cards/CardLibraryModal";
 import { OfficialCardImportModal } from "./cards/OfficialCardImportModal";
+import { CardEditorModal } from "./cards/CardEditorModal";
 
 export interface HomeDisplayImageProps {
   readonly cardPreferences?: CardSelectionPreferences;
@@ -50,6 +51,8 @@ export function HomeDisplayImage({
 
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [officialImportOpen, setOfficialImportOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingCard, setEditingCard] = useState<StoredCustomCard | null>(null);
   const [notice, setNotice] = useState<{ tone: "info" | "warning" | "error"; message: string } | null>(null);
   const [cards, setCards] = useState<StoredCustomCard[]>([]);
   const [revision, setRevision] = useState(0);
@@ -189,11 +192,26 @@ export function HomeDisplayImage({
       officialImportAvailable={isTauri()}
       onClose={() => setLibraryOpen(false)}
       onUseLocalImage={() => input.current?.click()}
+      onOpenCreateCard={() => { setEditingCard(null); setEditorOpen(true); }}
       onOpenOfficialImport={() => setOfficialImportOpen(true)}
+      onEditCard={(card) => { setEditingCard(card); setEditorOpen(true); }}
       onSwitchVariant={handleSwitchVariant}
       onToggleDisplayCard={handleToggleDisplayCard}
       onToggleLightBackgroundCard={handleToggleLightBackgroundCard}
       onDeleteCard={handleDeleteCard}
+    />
+    <CardEditorModal
+      open={editorOpen}
+      editingCard={editingCard}
+      prefs={prefs}
+      onClose={() => { setEditorOpen(false); setEditingCard(null); }}
+      onSaved={(_saved, nextPrefs) => {
+        updatePrefs(nextPrefs);
+        setEditorOpen(false);
+        setEditingCard(null);
+        void reloadCards();
+        setRevision(value => value + 1);
+      }}
     />
     <OfficialCardImportModal
       open={officialImportOpen}
