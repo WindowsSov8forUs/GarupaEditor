@@ -5,3 +5,4 @@ export * from "./officialSkill";
 export * from "./gccardArchive";
 export * from "./cardLibrary";
 export * from "./officialCatalog";
+export * from "./cardDisplayMeta";

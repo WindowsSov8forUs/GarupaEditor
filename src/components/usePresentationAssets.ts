@@ -15,7 +15,7 @@ export function usePresentationAssets(ref: RefObject<HTMLElement | null>, open: 
     const element = ref.current;
     let indicator: OriginalLoadingLease | null = null;
     let active = true, frame = 0, checking = false, revision = 0;
-    const images = () => [...element.querySelectorAll("img")].filter(image => image.src);
+    const images = () => [...element.querySelectorAll<HTMLImageElement>("img:not([data-optional-image])")].filter(image => image.src);
     const decoded = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
     const settled = () => document.fonts.status === "loaded" && !element.querySelector(PENDING_SURFACE) &&
       images().every(decoded);

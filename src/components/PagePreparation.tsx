@@ -67,7 +67,7 @@ export function PagePreparation({ children, onReady, onError }: {
       for (const [media, pending] of cleanup) {
         if (!element.contains(media) || (media.currentSrc || media.src) !== pending.src) pending.dispose();
       }
-      for (const image of element.querySelectorAll("img")) {
+      for (const image of element.querySelectorAll<HTMLImageElement>("img:not([data-optional-image])")) {
         const src = image.currentSrc || image.src;
         if (!src || seen.get(image) === src) continue;
         seen.set(image, src); const owner = {};
