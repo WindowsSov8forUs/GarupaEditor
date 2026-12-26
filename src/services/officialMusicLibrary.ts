@@ -312,6 +312,22 @@ export function readOfficialMedia(slot: string): Promise<Uint8Array> {
   }
   return pending;
 }
+
+export function getCachedOfficialMasters(): Partial<Record<"jp" | "cn" | "tw" | "en", import("./officialMusicMaster").OfficialMaster>> {
+  const metadata = library.metadata;
+  if (!metadata) return {};
+  const result: Partial<Record<"jp" | "cn" | "tw" | "en", import("./officialMusicMaster").OfficialMaster>> = {};
+  if (metadata.masters) {
+    for (const server of ["jp", "cn", "tw", "en"] as const) {
+      const snap = metadata.masters[server];
+      if (snap?.master) result[server] = snap.master;
+    }
+  } else if (metadata.official?.master) {
+    result.jp = metadata.official.master;
+  }
+  return result;
+}
+
 export function getOfficialMusicLibrary(): OfficialLibrary {
   return library;
 }

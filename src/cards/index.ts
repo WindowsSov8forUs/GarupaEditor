@@ -6,3 +6,4 @@ export * from "./gccardArchive";
 export * from "./cardLibrary";
 export * from "./officialCatalog";
 export * from "./cardDisplayMeta";
+export * from "./officialImport";

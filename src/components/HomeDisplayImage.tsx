@@ -24,6 +24,7 @@ import { OverlayDialogModal } from "./OverlayDialogModal";
 import { useStartupReadiness } from "../app/startupReadiness";
 import { describeFailure } from "../services/userFacingError";
 import { CardLibraryModal } from "./cards/CardLibraryModal";
+import { OfficialCardImportModal } from "./cards/OfficialCardImportModal";
 
 export interface HomeDisplayImageProps {
   readonly cardPreferences?: CardSelectionPreferences;
@@ -48,6 +49,8 @@ export function HomeDisplayImage({
   }, [onCardPreferencesChange]);
 
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [officialImportOpen, setOfficialImportOpen] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "info" | "warning" | "error"; message: string } | null>(null);
   const [cards, setCards] = useState<StoredCustomCard[]>([]);
   const [revision, setRevision] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
@@ -186,12 +189,25 @@ export function HomeDisplayImage({
       officialImportAvailable={isTauri()}
       onClose={() => setLibraryOpen(false)}
       onUseLocalImage={() => input.current?.click()}
+      onOpenOfficialImport={() => setOfficialImportOpen(true)}
       onSwitchVariant={handleSwitchVariant}
       onToggleDisplayCard={handleToggleDisplayCard}
       onToggleLightBackgroundCard={handleToggleLightBackgroundCard}
       onDeleteCard={handleDeleteCard}
     />
-    <OverlayDialogModal dialog={error ? { tone: "error", message: error } : null}
-      onConfirm={() => setError(null)} onCancel={() => setError(null)} />
+    <OfficialCardImportModal
+      open={officialImportOpen}
+      prefs={prefs}
+      onClose={() => setOfficialImportOpen(false)}
+      onImported={(nextPrefs, feedback) => {
+        updatePrefs(nextPrefs);
+        setOfficialImportOpen(false);
+        void reloadCards();
+        setRevision(value => value + 1);
+        setNotice(feedback);
+      }}
+    />
+    <OverlayDialogModal dialog={notice ?? (error ? { tone: "error", message: error } : null)}
+      onConfirm={() => { setNotice(null); setError(null); }} onCancel={() => { setNotice(null); setError(null); }} />
   </>;
 }
