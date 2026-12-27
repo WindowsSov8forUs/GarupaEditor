@@ -467,13 +467,13 @@ button.card-filter-band-toggle:focus-visible {
 }
 
 @keyframes card-arrow-bob-left {
-  from { transform: translate(-50%, -50%) translateX(0px); }
-  to { transform: translate(-50%, -50%) translateX(-10px); }
+  from { transform: translateX(0px); }
+  to { transform: translateX(-10px); }
 }
 
 @keyframes card-arrow-bob-right {
-  from { transform: translate(-50%, -50%) translateX(0px); }
-  to { transform: translate(-50%, -50%) translateX(10px); }
+  from { transform: translateX(0px); }
+  to { transform: translateX(10px); }
 }
 
 .card-detail-arrow-btn {
@@ -489,11 +489,18 @@ button.card-filter-band-toggle:focus-visible {
   transform: translate(-50%, -50%);
 }
 
-.card-detail-arrow-btn.is-left {
+.card-detail-arrow-graphic {
+  display: block;
+  width: 52px;
+  height: 76px;
+  pointer-events: none;
+}
+
+.card-detail-arrow-btn.is-left .card-detail-arrow-graphic {
   animation: card-arrow-bob-left 0.4s cubic-bezier(0.25, 0.72, 0.45, 1) infinite alternate;
 }
 
-.card-detail-arrow-btn.is-right {
+.card-detail-arrow-btn.is-right .card-detail-arrow-graphic {
   animation: card-arrow-bob-right 0.4s cubic-bezier(0.25, 0.72, 0.45, 1) infinite alternate;
 }
 
@@ -523,15 +530,18 @@ button.card-filter-band-toggle:focus-visible {
 }
 
 .card-detail-band-slot {
-  flex: none;
-  width: 148px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 156px;
   height: 74px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  position: relative;
+  overflow: visible;
   z-index: 1;
+  pointer-events: none;
 }
 
 .card-detail-band-fallback {
@@ -1007,4 +1017,15 @@ button.original-button.card-detail-action-btn {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.card-detail-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  will-change: transform, opacity;
+}
+
+.card-detail-prefab-layer.is-zoom-open {
+  transition: opacity 200ms linear;
 }

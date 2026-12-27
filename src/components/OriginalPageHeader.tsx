@@ -32,9 +32,10 @@ export const ORIGINAL_HEADER_TITLE_BOTTOM = titleBase.y + titleBase.height;
  * LeftTop and TopRightMenu share the host safe-area anchors; child offsets stay authored. The header takes the
  * projection of what it heads: the editor workspace's or the pages'.
  */
-export function OriginalPageHeader({ projection = "page", section, title, onBack, showBack = true, menuOpen, onOpenMenu }: {
+export function OriginalPageHeader({ projection = "page", section, title, onBack, showBack = true, menuOpen, onOpenMenu, headerActions }: {
   projection?: UiProjectionName;
   section: string; title: string; onBack?: () => void; showBack?: boolean; menuOpen: boolean; onOpenMenu(): void;
+  headerActions?: import("react").ReactNode;
 }) {
   const { scale, safeInsets } = useUiViewport(projection);
   const projectionStyle = useUiProjectionStyle(projection);
@@ -53,6 +54,10 @@ export function OriginalPageHeader({ projection = "page", section, title, onBack
         <OriginalPrefabView model={model} bindings={{ buttons: { 180: { label: "返回", action: onBack } } }} />
       </UiScaleOrigin>
     </div>
+    {headerActions && <div className="original-page-header-actions" style={{
+      ...projectionStyle, right: safeInsets.right + (right + menuWidth + 12) * scale, top: safeInsets.top + top * scale,
+      height: menuHeight * scale, display: "flex", alignItems: "center", gap: 10 * scale, pointerEvents: "auto",
+    }}>{headerActions}</div>}
     <div className="original-page-header-menu" style={{
       ...projectionStyle, right: safeInsets.right + right * scale, top: safeInsets.top + top * scale,
     }}><OriginalHeaderMenuButton open={menuOpen} onClick={onOpenMenu} /></div>

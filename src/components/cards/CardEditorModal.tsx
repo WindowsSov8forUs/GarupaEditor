@@ -1197,7 +1197,7 @@ export function CardEditorModal({
 
             <section className="card-detail-section">
               <span className="card-detail-section-title">舞台小人与切入</span>
-              <p className="card-detail-note">※此项内容会随卡牌保存和导出，当前演出中不生效。</p>
+              <p className="card-detail-note">※三维数值、技能、舞台小人与切入内容会随卡牌保存和导出，当前演出中不生效。</p>
               <div className="card-editor-row">
                 <OriginalTabSwitch
                   ariaLabel="舞台小人"

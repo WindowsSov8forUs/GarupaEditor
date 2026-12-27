@@ -242,6 +242,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
   const presentation = useApplicationPresentation();
   // The editor workspace's projection (pages take StarUI's safe area, the workspace keeps the system one).
   const uiViewport = useUiViewport("editor");
+  const pageUiViewport = useUiViewport("page");
   const sidebarPlay = useStableEvent(() => { setIsAppSettingsOpen(false); setPageStack(stack => openDetailPage(stack, "live")); });
   const sidebarPreview = useStableEvent(() => { void openStaticRenderWindow(); });
   const sidebarUndo = useStableEvent(() => vm.undoLastNote());
@@ -1653,7 +1654,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         vm.showDialog("界面音效播放失败。", "error");
       }}>
     <OriginalMenuBackground type={shownPage === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
-      : shownPage === "search" ? 1 : shownPage === "song" || shownPage === "songEdit" || shownPage === "cards" || shownPage === "cardDetail" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
+      : shownPage === "search" ? 1 : shownPage === "cardDetail" ? 0 : shownPage === "song" || shownPage === "songEdit" || shownPage === "cards" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
       >
@@ -1697,6 +1698,23 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         title={page === "live" ? (recordMode ? "录制" : profile.wording[preparationMode.sessionMode === "rehearsal"
           ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "cards" ? "卡牌库" : page === "cardDetail" ? "卡牌详情" : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
+        headerActions={page === "cardDetail" && cardLibrary.selectedCard?.kind === "mine" ? (() => {
+          const activeId = cardLibrary.selectedCard.cardId;
+          const current = cardLibrary.filteredMyCards.find(item => item.cardId === activeId)
+            ?? cardLibrary.cards.find(item => item.cardId === activeId);
+          if (!current) return undefined;
+          const btnStyle = { width: Math.round(92 * pageUiViewport.scale), height: Math.round(50 * pageUiViewport.scale), minWidth: 0, minHeight: 0, padding: 0, fontSize: Math.round(20 * pageUiViewport.scale) };
+          return (
+            <>
+              <OriginalButton spriteScale={pageUiViewport.scale} tone="gray" style={btnStyle} disabled={cardLibrary.busy} onClick={() => void cardLibrary.handleExportCard(current)}>
+                导出
+              </OriginalButton>
+              <OriginalButton spriteScale={pageUiViewport.scale} tone="gray" style={btnStyle} disabled={cardLibrary.busy} onClick={() => cardLibrary.requestDeleteCard(current.cardId)}>
+                删除
+              </OriginalButton>
+            </>
+          );
+        })() : undefined}
         onBack={() => {
           if (page === "entrance") handleReturnToTitle();
           else if (page === "songEdit") leaveSongEdit();
@@ -1786,7 +1804,12 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           if (!entry) return <div />;
           const listIdx = idx >= 0 ? idx : 0;
           const listTotal = idx >= 0 ? officialList.length : 1;
-          const stats = cardLibrary.includeLimitBreak ? entry.statsWithFullLimitBreak : entry.statsWithoutLimitBreak;
+          const stats = entry.statsWithoutLimitBreak;
+          const bonusStats = cardLibrary.includeLimitBreak ? {
+            performance: Math.max(0, entry.statsWithFullLimitBreak.performance - entry.statsWithoutLimitBreak.performance),
+            technique: Math.max(0, entry.statsWithFullLimitBreak.technique - entry.statsWithoutLimitBreak.technique),
+            visual: Math.max(0, entry.statsWithFullLimitBreak.visual - entry.statsWithoutLimitBreak.visual),
+          } : undefined;
           return (
             <CardDetailPage
               mode="official"
@@ -1798,6 +1821,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 rarity: entry.rarity,
                 attribute: entry.attribute,
                 stats,
+                bonusStats,
                 skill: entry.skill,
                 hasTraining: entry.expectedVariants.length > 1,
                 activeVariant: entry.expectedVariants.includes(cardLibrary.officialPreviewVariant)
@@ -1857,8 +1881,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             onToggleDisplayCard={() => cardLibrary.requestToggleDisplayCard(current)}
             onToggleLightBackgroundCard={() => cardLibrary.requestToggleLightBackgroundCard(current.cardId)}
             onEdit={() => cardLibrary.openEditCard(current)}
-            onExport={() => void cardLibrary.handleExportCard(current)}
-            onDelete={() => cardLibrary.requestDeleteCard(current.cardId)}
           />
         );
       })() : <SongInformationEditPage

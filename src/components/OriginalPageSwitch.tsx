@@ -13,11 +13,12 @@ import { ORIGINAL_SCREEN_WIDTH_BASE } from "../simulator/scene/originalSurfaceLa
 import { failureText } from "../services/userFacingError";
 import "./OriginalPageSwitch.css";
 
-type Page = { logicalId: string; pageId: string; title: string; section: string; showPageBack: boolean; content: ReactNode };
+type Page = { logicalId: string; pageId: string; title: string; section: string; showPageBack: boolean; headerActions?: ReactNode; content: ReactNode };
 /** Prepare offscreen, then run each page's entry/exit only while presented. */
 export function OriginalPageSwitch({ workspaceReady = true, open, title, section = "歌曲", pageId = "song", pageKey = pageId, stackPageKeys = [], onBack, onWorkspaceBack,
-  showPageBack = true, onOpenMenu, menuOpen, onPageShown, onRestorePage, children, page }: {
+  showPageBack = true, onOpenMenu, menuOpen, headerActions, onPageShown, onRestorePage, children, page }: {
   workspaceReady?: boolean; open: boolean; title: string; onBack(): void; onOpenMenu(): void; menuOpen: boolean;
+  headerActions?: ReactNode;
   /** Pages still below the requested one: they stay mounted and prepared, as ScreenManager keeps them. */
   stackPageKeys?: readonly string[];
   section?: string; pageId?: string; pageKey?: string; onWorkspaceBack?(): void; showPageBack?: boolean;
@@ -38,8 +39,8 @@ export function OriginalPageSwitch({ workspaceReady = true, open, title, section
   const visible = useRef<string | null>(null);
   const desired = useRef(requested); desired.current = requested;
   const actions = useRef({ onBack, onPageShown, onRestorePage }); actions.current = { onBack, onPageShown, onRestorePage };
-  const latest = useRef<Page>({ logicalId: pageId, pageId: pageKey, title, section, showPageBack, content: page });
-  latest.current = { logicalId: pageId, pageId: pageKey, title, section, showPageBack, content: page };
+  const latest = useRef<Page>({ logicalId: pageId, pageId: pageKey, title, section, showPageBack, headerActions, content: page });
+  latest.current = { logicalId: pageId, pageId: pageKey, title, section, showPageBack, headerActions, content: page };
   const retained = useRef(slots); retained.current = slots;
   const stacked = useRef(stackPageKeys); stacked.current = stackPageKeys;
   const kept = (id: string) => id === requested || id === visible.current || stacked.current.includes(id);
@@ -74,7 +75,7 @@ export function OriginalPageSwitch({ workspaceReady = true, open, title, section
   // Snapshot the last committed props before they become outgoing content.
   useLayoutEffect(() => {
     if (requested) setSlots(previous => previous.map(slot => slot.pageId === requested ? latest.current : slot));
-  }, [page, requested, title, section, showPageBack]);
+  }, [page, requested, title, section, showPageBack, headerActions]);
   useLayoutEffect(() => {
     if (!presented) wasPresented.current = false;
     if (!targetReady) return;
@@ -157,7 +158,7 @@ export function OriginalPageSwitch({ workspaceReady = true, open, title, section
     <div className="original-page-header-host" inert={animating}>
       <OriginalPageHeader projection={displayed === null ? "editor" : "page"} section={header?.section ?? "编辑器"} title={header?.title ?? "谱面编辑"}
         onBack={waiting ? cancelPreparation : (displayed || onWorkspaceBack ? goBack : undefined)} showBack={header?.showPageBack ?? true}
-        menuOpen={menuOpen} onOpenMenu={waiting ? () => {} : onOpenMenu} />
+        menuOpen={menuOpen} onOpenMenu={waiting ? () => {} : onOpenMenu} headerActions={header?.headerActions} />
     </div>
     <div className="original-page-body">
       <div ref={node => { if (node) nodes.current.set(null, node); else nodes.current.delete(null); }}

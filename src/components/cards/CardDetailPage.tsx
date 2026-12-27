@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { useMemo } from "react";
+import cardProfile from "../../data/originalCardPagesProfile.json";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
+import type { ApplicationResourceSlot } from "../../resources/selections";
 import {
   formatCardDisplayName,
   getAttributeSprite,
@@ -17,13 +18,12 @@ import type { CardAttribute, CardBand, CardRarity, CardSkill, CardVariant } from
 import { OFFICIAL_SERVER_LABELS } from "../../cards/officialCatalog";
 import type { OfficialServer } from "../../services/officialMusicSources";
 import type { CardSelectionPreferences } from "../../app/editorSettingsSnapshot";
-import { OriginalCheckBox } from "../OriginalCheckBox";
-import { OriginalRoundCaption } from "../OriginalSongDetailParts";
+import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
+import { OriginalPrefabView, type OriginalViewBindings } from "../OriginalPrefabView";
 import { OriginalButton, OriginalSprite } from "../OriginalUi";
 import { UiPageViewport } from "../UiViewport";
 import { useUiViewport } from "../useUiViewport";
 import { useCardMediaUrl } from "./useCardMediaUrl";
-import { MISSING_STANDING_TRIM_MESSAGE } from "./useCardLibraryController";
 import "./cardPages.css";
 
 const SWIPE_THRESHOLD_PX = 15;
@@ -31,6 +31,63 @@ const SLIDE_DURATION_MS = 250;
 const EXPAND_DURATION_MS = 433;
 const SHRINK_DURATION_MS = 333;
 const LETTERBOX_FADE_MS = 250;
+
+const DETAIL_PREFAB = cardProfile.prefabs.situationDetail as unknown as OriginalPrefab;
+const VIEW1_NODE_ID = 47;
+
+const DARK_TEXT = { r: 80 / 255, g: 80 / 255, b: 80 / 255, a: 1 };
+const WHITE_TEXT = { r: 1, g: 1, b: 1, a: 1 };
+const PINK_TEXT = { r: 1, g: 59 / 255, b: 114 / 255, a: 1 };
+
+const STAR_NODES = [
+  { nodeId: 240, spriteId: 1517 },
+  { nodeId: 238, spriteId: 1516 },
+  { nodeId: 242, spriteId: 1518 },
+  { nodeId: 241, spriteId: 1510 },
+  { nodeId: 239, spriteId: 1514 },
+] as const;
+
+const OFFICIAL_BAND_LOGO_SLOTS: Readonly<Record<number, ApplicationResourceSlot>> = {
+  1: "ui.field-band-logo.001",
+  2: "ui.field-band-logo.002",
+  3: "ui.field-band-logo.003",
+  4: "ui.field-band-logo.004",
+  5: "ui.field-band-logo.005",
+  18: "ui.field-band-logo.018",
+  21: "ui.field-band-logo.021",
+  45: "ui.field-band-logo.045",
+};
+
+function frameSlotForCard(rarity: CardRarity, attribute: CardAttribute): ApplicationResourceSlot {
+  if (rarity === 1) return `ui.card-pages.frame.n-${attribute}`;
+  if (rarity === 2) return "ui.card-pages.frame.r-silver";
+  if (rarity === 3) return "ui.card-pages.frame.s-gold";
+  if (rarity === 4) return "ui.card-pages.frame.ss-rainbow";
+  return "ui.card-pages.frame.ur-orange";
+}
+
+function defaultMaxLevel(rarity: CardRarity, variant: CardVariant): number {
+  if (rarity === 1) return 20;
+  if (rarity === 2) return 30;
+  if (rarity === 3) return variant === "after_training" ? 50 : 40;
+  if (rarity === 4) return variant === "after_training" ? 60 : 50;
+  return variant === "after_training" ? 60 : 50;
+}
+
+const BASE_OMIT_IDS = new Set<number>([
+  1212, // CardImage rendered clipped inside base (1242)
+  1222, // ReductionButton invisible sprite
+  1232, // NormalImageLoader
+  1243, // AfterTrainingImageLoader
+  1246, // loading spinner (shown conditionally inside 1242)
+  1842, // masterrank_1 extra-atlas sprite
+  1802, // bg_masterrank
+  1880, 1652, // gauge Mask sprites (NGUI shader masks, opaque gray in CSS)
+  1209, 1374, 1716, 1439, 1447, 1725, // individual stat & bonus labels (rendered inline)
+  1239, 1490, // total & total bonus labels (rendered inline)
+  1718, 1234, 1207, 1694, // Level Lv. X / Y (rendered inline for multi-digit alignment)
+  1412, 1348, 1317, 1470, // Skill Lv. X / Y (rendered inline for multi-digit alignment)
+]);
 
 export interface OfficialCardDetailPayload {
   readonly situationId: number;
@@ -40,6 +97,7 @@ export interface OfficialCardDetailPayload {
   readonly rarity: CardRarity;
   readonly attribute: CardAttribute;
   readonly stats: { readonly performance: number; readonly technique: number; readonly visual: number };
+  readonly bonusStats?: { readonly performance: number; readonly technique: number; readonly visual: number };
   readonly skill?: CardSkill;
   readonly hasTraining: boolean;
   readonly activeVariant: CardVariant;
@@ -64,16 +122,65 @@ export interface CardDetailPageProps {
   readonly onToggleDisplayCard?: () => void;
   readonly onToggleLightBackgroundCard?: () => void;
   readonly onEdit?: () => void;
-  readonly onExport?: () => void;
-  readonly onDelete?: () => void;
   readonly includeLimitBreak?: boolean;
   readonly onIncludeLimitBreakChange?: (next: boolean) => void;
   readonly onImportOfficial?: () => void;
   readonly officialImportDisabled?: boolean;
 }
 
-type DetailTab = "stats" | "cutin";
+type DetailTab = "stats" | "more";
 type ZoomPhase = "idle" | "expanding" | "expanded" | "shrinking";
+
+function DarkHeaderBox({
+  top,
+  height,
+  title,
+  children,
+}: {
+  top: number;
+  height: number;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div style={{ position: "absolute", left: 20, top, width: 528, height, pointerEvents: "auto" }}>
+      <OriginalSprite
+        atlas="menu"
+        sprite="bg_base_r6_inside"
+        scale={1}
+        spriteType={1}
+        style={{ position: "absolute", left: 0, top: 0, width: 528, height, pointerEvents: "none" }}
+      />
+      <OriginalSprite
+        atlas="menu"
+        sprite="label_r6_underside_flat"
+        scale={1}
+        spriteType={1}
+        tint={{ r: 80 / 255, g: 80 / 255, b: 80 / 255 }}
+        style={{ position: "absolute", left: 0, top: 0, width: 528, height: 32, pointerEvents: "none" }}
+      />
+      <div
+        style={{
+          position: "absolute", left: 0, top: 0, width: 528, height: 32,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: 20, fontWeight: 700, color: "#ffffff", letterSpacing: 0.5,
+          pointerEvents: "none",
+        }}
+      >
+        {title}
+      </div>
+      <div
+        style={{
+          position: "absolute", left: 16, right: 16, top: 40, bottom: 10,
+          display: "flex", flexDirection: "column", justifyContent: "center", gap: 8,
+          fontSize: 20, color: "#505050", lineHeight: 1.35,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function CardDetailPage({
   mode,
@@ -88,11 +195,9 @@ export function CardDetailPage({
   onToggleDisplayCard,
   onToggleLightBackgroundCard,
   onEdit,
-  onExport,
-  onDelete,
+  onImportOfficial,
   includeLimitBreak = false,
   onIncludeLimitBreakChange,
-  onImportOfficial,
   officialImportDisabled = false,
 }: CardDetailPageProps) {
   const manager = useApplicationResourceManager();
@@ -103,7 +208,7 @@ export function CardDetailPage({
   const [slideDir, setSlideDir] = useState<-1 | 1 | 0>(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const artFrameRef = useRef<HTMLDivElement>(null);
+  const artSlotRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const expandBackdropRef = useRef<HTMLDivElement>(null);
   const expandFrameRef = useRef<HTMLDivElement>(null);
@@ -139,31 +244,32 @@ export function CardDetailPage({
   const bandName = resolveBandName(band);
   const officialBandLogoUrl = useMemo(() => {
     if (band.kind !== "official") return null;
-    const slotMap = {
-      1: "ui.field-band-logo.001",
-      2: "ui.field-band-logo.002",
-      3: "ui.field-band-logo.003",
-      4: "ui.field-band-logo.004",
-      5: "ui.field-band-logo.005",
-      18: "ui.field-band-logo.018",
-      21: "ui.field-band-logo.021",
-      45: "ui.field-band-logo.045",
-    } as const;
-    const slot = slotMap[band.bandId as keyof typeof slotMap];
+    const slot = OFFICIAL_BAND_LOGO_SLOTS[band.bandId];
     if (!slot) return null;
     const resolved = manager.resolveBuiltinSlotUrl(slot);
     return resolved.status === "accepted" ? resolved.value : null;
   }, [band, manager]);
+
   const rarity: CardRarity = mode === "mine" && manifest ? manifest.rarity : (official?.rarity ?? 1);
   const attribute: CardAttribute = mode === "mine" && manifest ? manifest.attribute : (official?.attribute ?? "happy");
+  const frameUrl = useMemo(() => {
+    const resolved = manager.resolveBuiltinSlotUrl(frameSlotForCard(rarity, attribute));
+    return resolved.status === "accepted" ? resolved.value : null;
+  }, [attribute, manager, rarity]);
+
   const stats = mode === "mine" && manifest
     ? manifest.stats
     : (official?.stats ?? { performance: 0, technique: 0, visual: 0 });
+  const bonusStats = mode === "official" ? official?.bonusStats : undefined;
   const totalPower = getCardTotalPower(stats);
+  const totalBonus = bonusStats
+    ? bonusStats.performance + bonusStats.technique + bonusStats.visual
+    : 0;
   const skill = mode === "mine" ? manifest?.skill : official?.skill;
   const dualVariant = mode === "mine" && manifest ? isDualVariantCard(manifest) : Boolean(official?.hasTraining);
   const starSprite = getStarSprite(activeVariant);
   const attrSprite = getAttributeSprite(attribute);
+  const maxLv = defaultMaxLevel(rarity, activeVariant);
 
   const isDisplay = mode === "mine" && card ? prefs.displayCardId === card.cardId : false;
   const isLightBg = mode === "mine" && card ? prefs.lightBackgroundCardId === card.cardId : false;
@@ -172,8 +278,11 @@ export function CardDetailPage({
   const cardIdentityKey = mode === "mine" ? `mine:${card?.cardId ?? ""}` : `official:${official?.situationId ?? ""}`;
   const hasPrev = index > 0;
   const hasNext = index < total - 1;
+  const displayName = manifest
+    ? formatCardDisplayName(manifest)
+    : (title ? `[${title}]${characterName}` : characterName);
+  const isZoomOverlayVisible = zoomPhase !== "idle";
 
-  // Stop voice preview whenever card, tab, voice URL, or mount changes.
   useEffect(() => {
     return () => {
       audioRef.current?.pause();
@@ -182,12 +291,10 @@ export function CardDetailPage({
     };
   }, [cardIdentityKey, activeTab, voiceUrl]);
 
-  // Reset zoom state if card identity changes unexpectedly.
   useEffect(() => {
     setZoomPhase("idle");
   }, [cardIdentityKey]);
 
-  // Horizontal slide transition on prev/next navigation (0.25s OutCubic).
   useLayoutEffect(() => {
     if (slideDir === 0) return;
     const el = stageRef.current;
@@ -215,12 +322,11 @@ export function CardDetailPage({
     };
   };
 
-  // Run expand (433ms, 0.335 -> 1.05 -> 1.0) and shrink (333ms) animations over the top bar.
   useLayoutEffect(() => {
     if (zoomPhase !== "expanding" && zoomPhase !== "shrinking") return;
     const frameEl = expandFrameRef.current;
     const backdropEl = expandBackdropRef.current;
-    const srcRect = artFrameRef.current?.getBoundingClientRect();
+    const srcRect = artSlotRef.current?.getBoundingClientRect();
     if (!frameEl || !backdropEl || !srcRect) {
       setZoomPhase(zoomPhase === "expanding" ? "expanded" : "idle");
       return;
@@ -232,9 +338,7 @@ export function CardDetailPage({
     const dstCy = target.top + target.height / 2;
     const startDx = srcCx - dstCx;
     const startDy = srcCy - dstCy;
-    const scaleX0 = srcRect.width / target.width;
-    const scaleY0 = srcRect.height / target.height;
-    const scale0 = Math.max(scaleX0, scaleY0);
+    const scale0 = Math.max(srcRect.width / target.width, srcRect.height / target.height);
     const dipScale = scale0 * (0.335 / 0.36);
 
     frameEl.style.left = `${target.left}px`;
@@ -243,10 +347,7 @@ export function CardDetailPage({
     frameEl.style.height = `${target.height}px`;
 
     if (zoomPhase === "expanding") {
-      backdropEl.animate(
-        [{ opacity: 0 }, { opacity: 1 }],
-        { duration: LETTERBOX_FADE_MS, easing: "linear", fill: "forwards" },
-      );
+      backdropEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LETTERBOX_FADE_MS, easing: "linear", fill: "forwards" });
       const anim = frameEl.animate(
         [
           { transform: `translate(${startDx}px, ${startDy}px) scale(${scale0})`, borderRadius: "8px", offset: 0 },
@@ -262,10 +363,7 @@ export function CardDetailPage({
       return () => anim.cancel();
     }
 
-    backdropEl.animate(
-      [{ opacity: 1 }, { opacity: 0 }],
-      { duration: LETTERBOX_FADE_MS, easing: "linear", fill: "forwards" },
-    );
+    backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: LETTERBOX_FADE_MS, easing: "linear", fill: "forwards" });
     const anim = frameEl.animate(
       [
         { transform: "translate(0px, 0px) scale(1)", borderRadius: "0px", offset: 0 },
@@ -279,25 +377,20 @@ export function CardDetailPage({
     return () => anim.cancel();
   }, [zoomPhase]);
 
-  // Only intercept Escape while the zoom overlay is visible; page navigation belongs to OriginalPageSwitch.
   useEffect(() => {
     if (zoomPhase === "idle") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      if (zoomPhase === "expanded" || zoomPhase === "expanding") {
-        setZoomPhase("shrinking");
-      }
+      if (zoomPhase === "expanded" || zoomPhase === "expanding") setZoomPhase("shrinking");
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [zoomPhase]);
 
   const navigateWithSlide = (delta: -1 | 1) => {
-    if (delta === -1 && !hasPrev) return;
-    if (delta === 1 && !hasNext) return;
-    if (zoomPhase !== "idle") return;
+    if ((delta === -1 && !hasPrev) || (delta === 1 && !hasNext) || zoomPhase !== "idle") return;
     setSlideDir(delta);
     onNavigate(delta);
   };
@@ -315,9 +408,7 @@ export function CardDetailPage({
     if (!start || start.pointerId !== event.pointerId || zoomPhase !== "idle") return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (Math.abs(dx) > SWIPE_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy)) {
-      navigateWithSlide(dx < 0 ? 1 : -1);
-    }
+    if (Math.abs(dx) > SWIPE_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy)) navigateWithSlide(dx < 0 ? 1 : -1);
   };
 
   const toggleVoicePreview = () => {
@@ -336,494 +427,328 @@ export function CardDetailPage({
 
   const handleSwitchVariant = () => {
     if (!dualVariant || !onSwitchVariant) return;
-    const next: CardVariant = activeVariant === "after_training" ? "normal" : "after_training";
-    onSwitchVariant(next);
+    onSwitchVariant(activeVariant === "after_training" ? "normal" : "after_training");
   };
 
-  const centerX = "var(--ui-page-window-center-x)";
-  const centerY = "var(--ui-page-window-center-y)";
-  const displayName = mode === "mine" && manifest ? formatCardDisplayName(manifest) : (title ? `[${title}]${characterName}` : characterName);
-  const starSize = 38;
-  const isZoomOverlayVisible = zoomPhase !== "idle";
+  const displayStatusText = mode === "official"
+    ? "导入后可用"
+    : isDisplay
+      ? "使用中"
+      : !canSetDisplay
+        ? "缺少透明立绘"
+        : "未使用";
+  const lightBgStatusText = mode === "official" ? "导入后可用" : isLightBg ? "使用中" : "未使用";
+
+  const detailModel = useMemo(() => {
+    const nodes: Record<number, { active?: boolean; x?: number; y?: number; scaleX?: number; scaleY?: number }> = {
+      76: { active: false }, // masterrank badge on card
+      22: { active: false }, // EpisodeButton UnacquiredIcon
+      29: { active: false }, // MemorialEpisodeButton UnacquiredIcon
+      337: { active: false }, // animationEpisodeIcon
+      37: { active: false }, // EmptyEpisodeLabel
+      233: { active: false }, // StatusOnlyTab
+      462: { active: false }, // BreakingLimitPage (tab 2 rendered with DarkHeaderBox)
+      222: { active: activeTab === "stats" }, // StatusPage
+      232: { active: false }, // SpecialTrainingButton
+      235: { active: false }, // SkillPracticeButton
+      39: { active: false }, // Level ExpGauge ConstLabel ("あと")
+      359: { active: false }, // Skill ExpGauge ConstLabel ("あと")
+      253: { active: false }, // hidden duplicate SPTraning label
+      363: { active: mode === "official" }, // SPTraningParent checkbox ("含满突破")
+      87: { active: includeLimitBreak }, // CheckIcon
+      386: { active: busy }, // DisableCover
+      526: { active: false }, // GrayoutCover
+      274: { active: mode === "official" }, // EpisodeButton lockIcon
+      476: { active: mode === "official" }, // MemorialEpisodeButton lockIconBase
+      566: { active: busy }, // EpisodeButton Cover
+      545: { active: busy }, // MemorialEpisodeButton Cover
+      295: { active: !dualVariant || busy }, // IllustChangeButton Cover
+      365: { active: !artUrl || artLoading }, // ExpandButton Cover
+      122: { active: mode === "mine" ? busy : (busy || officialImportDisabled) }, // TrainingButton Cover
+      277: { active: false }, // Tab/1 cover
+      543: { active: false }, // Tab/2 cover
+      488: { active: activeTab !== "stats" }, // Tab/1 pink overlay (visible when inactive)
+      182: { active: activeTab !== "more" }, // Tab/2 pink overlay (visible when inactive)
+      256: { active: Boolean(skill) }, // Skill gauge front
+      278: { active: Boolean(skill) }, // Skill gauge highlight
+      6: { x: 80 }, // performance caption label centered inside parent pill (width=160)
+    };
+    STAR_NODES.forEach((star, idx) => {
+      nodes[star.nodeId] = { active: rarity >= idx + 1 };
+    });
+
+    const components: Record<number, Record<string, any>> = {
+      1735: { mText: title || "无称号", mMaxLineCount: 1 },
+      1738: { mText: characterName },
+      1515: { mSpriteName: attrSprite },
+      1709: { mText: "首页与结算图片", mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : DARK_TEXT },
+      1606: { mText: displayStatusText, mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : isDisplay ? PINK_TEXT : DARK_TEXT },
+      1664: { mText: "轻量模式背景", mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : DARK_TEXT },
+      1441: { mText: lightBgStatusText, mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : isLightBg ? PINK_TEXT : DARK_TEXT },
+      1726: { mText: "数值", mColor: activeTab === "stats" ? DARK_TEXT : WHITE_TEXT },
+      1733: { mText: "更多信息", mColor: activeTab === "more" ? DARK_TEXT : WHITE_TEXT },
+      1251: { mText: "综合能力" },
+      1210: { mText: "演出", mPivot: 4 },
+      1347: { mText: "技巧" },
+      1282: { mText: "形象" },
+      1241: { mText: "等级" },
+      1225: { mText: "MAX" },
+      1299: { mText: "含满突破" },
+      1542: { mText: mode === "mine" ? "编辑" : "导入卡牌" },
+      1405: { mText: "技能" },
+      1230: { mText: skill ? (skill.name.trim() || "未命名技能") : "无技能" },
+      1537: { mText: skill ? "MAX" : "" },
+      1211: { mText: skill ? (skill.description.trim() || "无描述") : "该卡牌未设置技能", mColor: DARK_TEXT },
+      1865: { mColor: { r: 0, g: 0, b: 0, a: 0.22 } },
+      1832: { mColor: { r: 0, g: 0, b: 0, a: 0.22 } },
+    };
+    for (const star of STAR_NODES) {
+      components[star.spriteId] = { mSpriteName: starSprite };
+    }
+    if (mode === "official" && !busy) {
+      components[1838] = { disableSpriteElement: null };
+      components[1804] = { disableSpriteElement: null };
+    }
+
+    return new OriginalPrefabModel(DETAIL_PREFAB, { nodes, components });
+  }, [
+    activeTab, artLoading, artUrl, attrSprite, busy, canSetDisplay, characterName,
+    displayStatusText, dualVariant, includeLimitBreak, isDisplay, isLightBg,
+    lightBgStatusText, mode, officialImportDisabled, rarity, skill, starSprite, title,
+  ]);
+
+  const bindings = useMemo<OriginalViewBindings>(() => ({
+    omit: BASE_OMIT_IDS,
+    textures: {
+      1399: (
+        <div className="card-detail-band-slot" title={bandName}>
+          {officialBandLogoUrl ? (
+            <img src={officialBandLogoUrl} alt={bandName} draggable={false} style={{ maxWidth: 156, maxHeight: 74, objectFit: "contain", display: "block" }} />
+          ) : customBandUrl ? (
+            <img src={customBandUrl} alt={bandName} draggable={false} style={{ maxWidth: 120, maxHeight: 68, objectFit: "contain", display: "block" }} />
+          ) : (
+            <span className="card-detail-band-fallback"><span className="card-detail-band-fallback-text">{bandName}</span></span>
+          )}
+        </div>
+      ),
+      1242: (
+        <div ref={artSlotRef} style={{ position: "relative", width: 483, height: 319, overflow: "hidden", background: "#f2f2f2" }}>
+          {artUrl && (
+            <img
+              src={artUrl}
+              alt={displayName}
+              draggable={false}
+              style={{
+                position: "absolute", left: "50%", top: "50%",
+                width: 483, height: 362.8, objectFit: "cover",
+                transform: "translate(-50%, -50%)", display: "block",
+              }}
+            />
+          )}
+          {artLoading && (
+            <div className="card-detail-art-loading">
+              <OriginalSprite atlas="menu" sprite="point_loading" scale={1} spriteType={0} className="card-detail-spinner" style={{ width: 48, height: 48 }} />
+              <span>正在加载卡面……</span>
+            </div>
+          )}
+          {!artLoading && artError && (
+            <div className="card-detail-art-loading">
+              <span>卡面加载失败</span>
+              {official && (
+                <OriginalButton spriteScale={1} tone="gray" style={{ width: 112, height: 40, fontSize: 16 }} onClick={official.onRetryArt}>
+                  重试
+                </OriginalButton>
+              )}
+            </div>
+          )}
+        </div>
+      ),
+      1511: frameUrl ? (
+        <img src={frameUrl} alt="" draggable={false} style={{ width: 490, height: 328, display: "block", pointerEvents: "none" }} />
+      ) : null,
+    },
+    buttons: {
+      1558: {
+        action: dualVariant && !busy ? handleSwitchVariant : undefined,
+        disabled: !dualVariant || busy,
+        label: activeVariant === "after_training" ? "切换为特训前" : "切换为特训后",
+      },
+      1653: {
+        action: artUrl && !artLoading ? () => setZoomPhase("expanding") : undefined,
+        disabled: !artUrl || artLoading,
+        label: "放大预览卡面",
+      },
+      1838: {
+        action: mode === "mine" && !busy ? onToggleDisplayCard : undefined,
+        disabled: mode === "official" || busy,
+        label: `首页与结算图片：${displayStatusText}`,
+      },
+      1804: {
+        action: mode === "mine" && !busy ? onToggleLightBackgroundCard : undefined,
+        disabled: mode === "official" || busy,
+        label: `轻量模式背景：${lightBgStatusText}`,
+      },
+      1304: {
+        action: () => setActiveTab("stats"),
+        selected: activeTab === "stats",
+        role: "tab",
+        label: "数值",
+      },
+      1425: {
+        action: () => setActiveTab("more"),
+        selected: activeTab === "more",
+        role: "tab",
+        label: "更多信息",
+      },
+      1337: {
+        action: mode === "mine" ? (!busy ? onEdit : undefined) : (!busy && !officialImportDisabled ? onImportOfficial : undefined),
+        disabled: mode === "mine" ? busy : (busy || officialImportDisabled),
+        label: mode === "mine" ? "编辑" : "导入卡牌",
+      },
+      1297: {
+        action: mode === "official" && !busy && onIncludeLimitBreakChange ? () => onIncludeLimitBreakChange(!includeLimitBreak) : undefined,
+        disabled: mode !== "official" || busy,
+        selected: includeLimitBreak,
+        role: "checkbox",
+        label: "含满突破",
+      },
+    },
+  }), [
+    activeTab, activeVariant, artError, artLoading, artUrl, bandName, busy,
+    customBandUrl, displayName, displayStatusText, dualVariant, frameUrl,
+    includeLimitBreak, lightBgStatusText, mode, official, officialBandLogoUrl,
+    officialImportDisabled, onEdit, onImportOfficial, onIncludeLimitBreakChange,
+    onToggleDisplayCard, onToggleLightBackgroundCard,
+  ]);
+
+  const chibiCode = mode === "mine" ? manifest?.stageChibi?.assetCode : official?.sdResourceName;
+  const serverText = official ? official.availableServers.map(s => OFFICIAL_SERVER_LABELS[s]).join("、") : "";
 
   return (
     <UiPageViewport fullWindow>
-      <section className="card-detail-page-root" aria-label="卡牌详情">
+      <section className="card-page-root" aria-label="卡牌详情" data-card-detail-prefab="situationdetail" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
         <div
           ref={stageRef}
-          className="card-detail-swipe-stage"
+          className="card-detail-stage"
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={() => { swipeStartRef.current = null; }}
         >
-          {/* Left panel (543x580 at pixel (95, 127)) */}
           <div
-            className="card-detail-left-panel"
-            style={{ left: `calc(${centerX} - 572px)`, top: `calc(${centerY} - 248px)` }}
+            className={`original-prefab-origin card-detail-prefab-layer ${isZoomOverlayVisible ? "is-zoom-open" : ""}`}
+            style={{ left: "var(--ui-page-window-center-x)", top: "var(--ui-page-window-center-y)", pointerEvents: "auto" }}
           >
-            <OriginalSprite
-              atlas="menu"
-              sprite="bg_base_r12"
-              scale={1}
-              spriteType={1}
-              style={{ position: "absolute", left: 0, top: 0, width: 543, height: 580, pointerEvents: "none" }}
-            />
+              <OriginalPrefabView model={detailModel} root={VIEW1_NODE_ID} bindings={bindings} />
 
-            {/* Title header box (494x96) */}
-            <div className="card-detail-title-box">
-              <OriginalSprite
-                atlas="menu"
-                sprite="bg_base_r12_upperside_flat"
-                scale={1}
-                spriteType={1}
-                tint={{ r: 0xf2 / 255, g: 0xf2 / 255, b: 0xf2 / 255 }}
-                style={{ position: "absolute", left: 0, top: 0, width: 494, height: 96, pointerEvents: "none" }}
-              />
-              <div className="card-detail-band-slot" title={bandName}>
-                {officialBandLogoUrl ? (
-                  <img
-                    src={officialBandLogoUrl}
-                    alt={bandName}
-                    draggable={false}
-                    style={{ maxWidth: 148, maxHeight: 70, objectFit: "contain", display: "block" }}
-                  />
-                ) : customBandUrl ? (
-                  <img
-                    src={customBandUrl}
-                    alt={bandName}
-                    draggable={false}
-                    style={{ maxWidth: 120, maxHeight: 68, objectFit: "contain" }}
-                  />
-                ) : (
-                  <span className="card-detail-band-fallback"><span className="card-detail-band-fallback-text">{bandName}</span></span>
-                )}
-              </div>
-              <div className="card-detail-title-texts">
-                <div className="card-detail-card-title" title={title || displayName}>{title || "无称号"}</div>
-                <div className="card-detail-char-name" title={characterName}>{characterName}</div>
-              </div>
-            </div>
-
-            {/* Card art frame (483x318) */}
-            <div ref={artFrameRef} className="card-detail-art-frame">
-              {artUrl && (
-                <img
-                  src={artUrl}
-                  alt={displayName}
-                  draggable={false}
-                  className="card-detail-art-img"
-                />
-              )}
-              {artLoading && (
-                <div className="card-detail-art-loading">
-                  <OriginalSprite
-                    atlas="menu"
-                    sprite="point_loading"
-                    scale={1}
-                    spriteType={0}
-                    className="card-detail-spinner"
-                    style={{ width: 48, height: 48 }}
-                  />
-                  <span>正在加载卡面……</span>
-                </div>
-              )}
-              {!artLoading && artError && (
-                <div className="card-detail-art-loading">
-                  <span>卡面加载失败</span>
-                  {official && (
-                    <OriginalButton spriteScale={1}
-                      tone="gray"
-                      style={{ width: 112, height: 40, fontSize: 16 }}
-                      onClick={official.onRetryArt}
-                    >
-                      重试
-                    </OriginalButton>
-                  )}
-                </div>
-              )}
-              <div className={`card-detail-art-border is-rarity-${rarity}`} />
-
-              <div className={`card-detail-on-card-info ${isZoomOverlayVisible ? "is-hidden" : ""}`}>
-                <OriginalSprite
-                  atlas="menu"
-                  sprite={attrSprite}
-                  scale={1}
-                  spriteType={0}
-                  style={{ position: "absolute", right: 8, top: 8, width: 50, height: 50 }}
-                />
-                {Array.from({ length: rarity }, (_, idx) => (
-                  <OriginalSprite
-                    key={idx}
-                    atlas="menu"
-                    sprite={starSprite}
-                    scale={1}
-                    spriteType={0}
-                    style={{ position: "absolute", left: 6, bottom: 6 + idx * 30, width: starSize, height: starSize }}
-                  />
-                ))}
-                {dualVariant && (
-                  <OriginalButton spriteScale={1}
-                    tone="gray"
-                    className="card-detail-mini-btn"
-                    style={{ right: 66 }}
-                    disabled={busy}
-                    aria-label={activeVariant === "after_training" ? "切换为特训前" : "切换为特训后"}
-                    title={activeVariant === "after_training" ? "切换为特训前" : "切换为特训后"}
-                    onClick={handleSwitchVariant}
-                  >
-                    <OriginalSprite
-                      atlas="menu"
-                      sprite="icon_pictchange"
-                      scale={1}
-                      spriteType={0}
-                      style={{ width: 32, height: 32 }}
-                    />
-                  </OriginalButton>
-                )}
-                <OriginalButton spriteScale={1}
-                  tone="gray"
-                  className="card-detail-mini-btn"
-                  style={{ right: 10 }}
-                  disabled={!artUrl || artLoading}
-                  aria-label="放大预览卡面"
-                  title="放大预览卡面"
-                  onClick={() => artUrl && setZoomPhase("expanding")}
-                >
-                  <OriginalSprite
-                    atlas="menu"
-                    sprite="icon_expansion"
-                    scale={1}
-                    spriteType={0}
-                    style={{ width: 30, height: 30 }}
-                  />
-                </OriginalButton>
-              </div>
-            </div>
-
-            {/* Bottom action buttons ("mine") or ID & released servers ("official") */}
-            {mode === "official" && official && (
-              <div className="card-detail-official-meta">
-                <span>
-                  {`#${official.situationId} · 已实装：${official.availableServers.map((s) => OFFICIAL_SERVER_LABELS[s]).join("、")}`}
-                </span>
-              </div>
-            )}
-            {mode === "mine" && (
-              <div className="card-detail-big-btns">
-                <div className="card-detail-big-btn-wrap">
-                  {isDisplay && (
-                    <div className="card-detail-big-badge">
-                      <OriginalSprite
-                        atlas="menu"
-                        sprite="label_round_pink"
-                        scale={1}
-                        spriteType={1}
-                        style={{ position: "absolute", left: 0, top: 0, width: 84, height: 30 }}
-                      />
-                      <span className="card-detail-big-badge-text">展示中</span>
-                    </div>
-                  )}
-                  <OriginalButton spriteScale={1}
-                    tone="gray"
-                    className={`card-detail-big-btn ${!isDisplay && !canSetDisplay ? "is-soft-disabled" : ""}`}
-                    aria-disabled={!isDisplay && !canSetDisplay ? true : undefined}
-                    title={!isDisplay && !canSetDisplay ? MISSING_STANDING_TRIM_MESSAGE : undefined}
-                    disabled={busy}
-                    onClick={onToggleDisplayCard}
-                  >
-                    {isDisplay ? "取消展示图片" : "设为展示图片"}
-                  </OriginalButton>
-                </div>
-
-                <div className="card-detail-big-btn-wrap">
-                  {isLightBg && (
-                    <div className="card-detail-big-badge">
-                      <OriginalSprite
-                        atlas="menu"
-                        sprite="label_round_pink"
-                        scale={1}
-                        spriteType={1}
-                        style={{ position: "absolute", left: 0, top: 0, width: 84, height: 30 }}
-                      />
-                      <span className="card-detail-big-badge-text">背景中</span>
-                    </div>
-                  )}
-                  <OriginalButton spriteScale={1}
-                    tone="gray"
-                    className="card-detail-big-btn"
-                    disabled={busy}
-                    onClick={onToggleLightBackgroundCard}
-                  >
-                    {isLightBg ? "取消轻量背景" : "设为轻量背景"}
-                  </OriginalButton>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right tabbed panel (576x580 at pixel (663, 127)) */}
-          <div
-            className="card-detail-right-wrap"
-            style={{ left: `calc(${centerX} - 4px)`, top: `calc(${centerY} - 248px)` }}
-          >
-            <div className="card-detail-tabs" role="tablist" aria-label="卡牌详情页签">
-              <button
-                data-input-only=""
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "stats"}
-                className={`card-detail-tab-btn ${activeTab === "stats" ? "is-active" : ""}`}
-                style={{ width: 284 }}
-                onClick={() => setActiveTab("stats")}
-              >
-                <OriginalSprite
-                  atlas="menu"
-                  sprite="tab_large_bg"
-                  scale={1}
-                  spriteType={1}
-                  style={{ position: "absolute", left: 0, top: 0, width: 284, height: 49, pointerEvents: "none" }}
-                />
-                {activeTab === "stats" && (
-                  <OriginalSprite
-                    atlas="menu"
-                    sprite="tab_large_color"
-                    scale={1}
-                    spriteType={1}
-                    tint={{ r: 1, g: 0x3b / 255, b: 0x72 / 255 }}
-                    style={{ position: "absolute", left: 4, top: 4, width: 276, height: 44, pointerEvents: "none" }}
-                  />
-                )}
-                <span style={{ position: "relative", zIndex: 1 }}>数值</span>
-              </button>
-
-              <button
-                data-input-only=""
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "cutin"}
-                className={`card-detail-tab-btn ${activeTab === "cutin" ? "is-active" : ""}`}
-                style={{ width: 288 }}
-                onClick={() => setActiveTab("cutin")}
-              >
-                <OriginalSprite
-                  atlas="menu"
-                  sprite="tab_large_bg"
-                  scale={1}
-                  spriteType={1}
-                  style={{ position: "absolute", left: 0, top: 0, width: 288, height: 49, pointerEvents: "none" }}
-                />
-                {activeTab === "cutin" && (
-                  <OriginalSprite
-                    atlas="menu"
-                    sprite="tab_large_color"
-                    scale={1}
-                    spriteType={1}
-                    tint={{ r: 1, g: 0x3b / 255, b: 0x72 / 255 }}
-                    style={{ position: "absolute", left: 4, top: 4, width: 280, height: 44, pointerEvents: "none" }}
-                  />
-                )}
-                <span style={{ position: "relative", zIndex: 1 }}>小人与切入</span>
-              </button>
-            </div>
-
-            <div className="card-detail-right-body">
-              <OriginalSprite
-                atlas="menu"
-                sprite="bg_base_r12_upperside_flat"
-                scale={1}
-                spriteType={1}
-                style={{ position: "absolute", left: 0, top: 0, width: 576, height: 532, pointerEvents: "none" }}
-              />
-
-              {activeTab === "stats" ? (
+              {/* Exact inline stat rows so multi-digit values and pink (+N) bonuses never overlap */}
+              {activeTab === "stats" && (
                 <>
-                  <div className="card-detail-total-row">
-                    <div className="card-detail-total-left">
-                      <OriginalSprite
-                        atlas="menu"
-                        sprite="point_mainband_totalpower"
-                        scale={1}
-                        spriteType={0}
-                        style={{ width: 34, height: 34 }}
-                      />
-                      <span>综合能力</span>
+                  <div
+                    style={{
+                      position: "absolute", right: -535, top: -155.2, transform: "translateY(-50%)",
+                      display: "flex", alignItems: "baseline", gap: 8, whiteSpace: "nowrap", pointerEvents: "none", zIndex: 12,
+                    }}
+                  >
+                    <span style={{ fontSize: 30, color: "#505050" }}>{totalPower}</span>
+                    {totalBonus > 0 && <span style={{ fontSize: 24, color: "#ff3b72" }}>{`(+${totalBonus})`}</span>}
+                  </div>
+                  {([
+                    { x: 26, value: stats.performance, bonus: bonusStats?.performance ?? 0 },
+                    { x: 210, value: stats.technique, bonus: bonusStats?.technique ?? 0 },
+                    { x: 395, value: stats.visual, bonus: bonusStats?.visual ?? 0 },
+                  ] as const).map(item => (
+                    <div
+                      key={item.x}
+                      style={{
+                        position: "absolute", left: item.x, top: -81.2, transform: "translateY(-50%)",
+                        display: "flex", alignItems: "baseline", gap: 5, whiteSpace: "nowrap", pointerEvents: "none", zIndex: 46,
+                      }}
+                    >
+                      <span style={{ fontSize: 20, color: "#505050" }}>{item.value}</span>
+                      {item.bonus > 0 && <span style={{ fontSize: 18, color: "#ff3b72" }}>{`(+${item.bonus})`}</span>}
                     </div>
-                    <span className="card-detail-total-val">{totalPower}</span>
+                  ))}
+                  {/* Inline Lv. X / Y rows matching phone capture spacing */}
+                  <div
+                    style={{
+                      position: "absolute", left: 20, top: 10, transform: "translateY(-50%)",
+                      display: "flex", alignItems: "baseline", gap: 6, whiteSpace: "nowrap", pointerEvents: "none", zIndex: 12,
+                    }}
+                  >
+                    <span style={{ fontSize: 18, color: "#505050", marginRight: -4 }}>Lv.</span>
+                    <span style={{ fontSize: 22, color: "#505050" }}>{maxLv}</span>
+                    <span style={{ fontSize: 18, color: "#505050" }}>/</span>
+                    <span style={{ fontSize: 18, color: "#505050" }}>{maxLv}</span>
                   </div>
-
-                  <div className="card-detail-stats-row">
-                    {([
-                      { label: "演出", value: stats.performance, tint: { r: 0xf7 / 255, g: 0x6d / 255, b: 0xa2 / 255 } },
-                      { label: "技巧", value: stats.technique, tint: { r: 0x50 / 255, g: 0xb9 / 255, b: 0xeb / 255 } },
-                      { label: "形象", value: stats.visual, tint: { r: 0xfd / 255, g: 0xc7 / 255, b: 0x4e / 255 } },
-                    ] as const).map((item) => (
-                      <div key={item.label} className="card-detail-stat-col">
-                        <div className="card-detail-stat-pill">
-                          <OriginalSprite
-                            atlas="menu"
-                            sprite="label_round_h24"
-                            scale={1}
-                            spriteType={1}
-                            tint={item.tint}
-                            style={{ position: "absolute", left: 0, top: 0, width: 160, height: 24, pointerEvents: "none" }}
-                          />
-                          <span className="card-detail-stat-pill-text">{item.label}</span>
-                        </div>
-                        <span className="card-detail-stat-num">{item.value}</span>
-                      </div>
-                    ))}
+                  <div
+                    style={{
+                      position: "absolute", left: 20, top: 142, transform: "translateY(-50%)",
+                      display: "flex", alignItems: "baseline", gap: 6, whiteSpace: "nowrap", pointerEvents: "none", zIndex: 12,
+                    }}
+                  >
+                    <span style={{ fontSize: 18, color: "#505050", marginRight: -4 }}>Lv.</span>
+                    <span style={{ fontSize: 22, color: "#505050" }}>{skill ? 5 : "-"}</span>
+                    <span style={{ fontSize: 18, color: "#505050" }}>/</span>
+                    <span style={{ fontSize: 18, color: "#505050" }}>{skill ? 5 : "-"}</span>
                   </div>
-
-                  <div className="card-detail-action-row">
-                    {mode === "mine" ? (
-                      <>
-                        <OriginalButton spriteScale={1} tone="gray" className="card-detail-action-btn" disabled={busy} onClick={onEdit}>
-                          编辑
-                        </OriginalButton>
-                        <OriginalButton spriteScale={1} tone="gray" className="card-detail-action-btn" disabled={busy} onClick={onExport}>
-                          导出
-                        </OriginalButton>
-                        <OriginalButton spriteScale={1} tone="gray" className="card-detail-action-btn" disabled={busy} onClick={onDelete}>
-                          删除
-                        </OriginalButton>
-                      </>
-                    ) : (
-                      <div style={{ display: "flex", alignItems: "center", gap: 24, width: "100%" }}>
-                        <OriginalButton spriteScale={1}
-                          tone="pink"
-                          className="card-detail-action-btn"
-                          style={{ width: 200 }}
-                          disabled={busy || officialImportDisabled}
-                          onClick={onImportOfficial}
-                        >
-                          导入卡牌
-                        </OriginalButton>
-                        <OriginalCheckBox
-                          label="含满突破"
-                          checked={includeLimitBreak}
-                          disabled={busy}
-                          onChange={(checked) => onIncludeLimitBreakChange?.(checked)}
-                          labelWidth={128}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="card-detail-dot-line" aria-hidden="true">
-                    {Array.from({ length: 38 }, (_, idx) => (
-                      <OriginalSprite
-                        key={idx}
-                        atlas="menu"
-                        sprite="line_dot"
-                        scale={1}
-                        spriteType={0}
-                        style={{ width: 6, height: 6, flex: "none" }}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="card-detail-skill-head">
-                    <OriginalRoundCaption text="技能" />
-                    <span className="card-detail-skill-name">
-                      {skill ? (skill.name.trim() || "未命名技能") : "无技能"}
-                    </span>
-                  </div>
-
-                  {skill && (
-                    <div className="card-detail-skill-dur">{`持续时间  ${skill.durationSec} 秒`}</div>
-                  )}
-
-                  {skill && (
-                    <div className="card-detail-skill-desc">
-                      {skill.description.trim() || "无描述"}
-                    </div>
-                  )}
-
-                  {!skill && <div style={{ flex: 1 }} />}
-                  <p className="card-detail-inline-note">
-                    ※数值与技能会随卡牌保存和导出，当前演出中不生效。
-                  </p>
                 </>
-              ) : (
-                <div className="card-detail-cutin-body">
-                  <div className="card-detail-cutin-row">
-                    <OriginalRoundCaption text="舞台小人" />
-                    <div className="card-detail-cutin-val">
-                      {(mode === "mine" ? manifest?.stageChibi?.assetCode : official?.sdResourceName)
-                        ? `官方服装：${mode === "mine" ? manifest?.stageChibi?.assetCode : official?.sdResourceName}`
-                        : "默认小人"}
-                    </div>
-                  </div>
+              )}
 
-                  <div className="card-detail-cutin-row">
-                    <OriginalRoundCaption text="切入台词" />
-                    <div className="card-detail-cutin-val">
-                      {manifest?.cutIn?.text?.trim() || "无切入台词"}
-                    </div>
-                  </div>
-
-                  <div className="card-detail-cutin-row">
-                    <OriginalRoundCaption text="切入语音" />
-                    <div className="card-detail-cutin-val" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {/* Tab 2 ("更多信息") using BreakingLimitPage dark-header boxes */}
+              {activeTab === "more" && (
+                <div style={{ position: "absolute", left: -4, top: -200, width: 568, height: 532, zIndex: 12, pointerEvents: "none" }}>
+                  <DarkHeaderBox top={24} height={116} title="舞台小人">
+                    <div>{chibiCode ? `官方服装：${chibiCode}` : "默认小人"}</div>
+                  </DarkHeaderBox>
+                  <DarkHeaderBox top={160} height={mode === "official" ? 168 : 220} title="技能切入">
+                    <div style={{ wordBreak: "break-word" }}>{manifest?.cutIn?.text?.trim() || "无切入台词"}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       {voiceUrl ? (
                         <OriginalButton spriteScale={1} tone="gray" style={{ width: 120, height: 42, fontSize: 18 }} onClick={toggleVoicePreview}>
                           {playingVoice ? "停止" : "试听"}
                         </OriginalButton>
                       ) : (
-                        <span>无切入语音</span>
+                        <span style={{ fontSize: 18, color: "#787878" }}>无切入语音</span>
                       )}
                     </div>
-                  </div>
-
-                  <div style={{ flex: 1 }} />
-                  <p className="card-detail-inline-note">
-                    ※舞台小人与切入内容会随卡牌保存和导出，当前演出中不生效。
-                  </p>
+                  </DarkHeaderBox>
+                  {mode === "official" && official && (
+                    <DarkHeaderBox top={348} height={154} title="卡牌信息">
+                      <div>{`官方编号：#${official.situationId}`}</div>
+                      <div>{`已实装服务器：${serverText}`}</div>
+                    </DarkHeaderBox>
+                  )}
                 </div>
+              )}
+
+              {/* Pagination arrows from Controller/Panel */}
+              {hasPrev && !isZoomOverlayVisible && (
+                <button
+                  data-input-only=""
+                  type="button"
+                  className="card-detail-arrow-btn is-left"
+                  style={{ left: -608, top: 44 }}
+                  aria-label="上一张卡牌"
+                  onClick={() => navigateWithSlide(-1)}
+                >
+                  <span className="card-detail-arrow-graphic" aria-hidden="true"><OriginalSprite atlas="menu" sprite="button_unit_slide_left" scale={1} spriteType={0} style={{ width: 52, height: 76, display: "block", pointerEvents: "none" }} /></span>
+                </button>
+              )}
+              {hasNext && !isZoomOverlayVisible && (
+                <button
+                  data-input-only=""
+                  type="button"
+                  className="card-detail-arrow-btn is-right"
+                  style={{ left: 608, top: 44 }}
+                  aria-label="下一张卡牌"
+                  onClick={() => navigateWithSlide(1)}
+                >
+                  <span className="card-detail-arrow-graphic" aria-hidden="true"><OriginalSprite atlas="menu" sprite="button_unit_slide_right" scale={1} spriteType={0} style={{ width: 52, height: 76, display: "block", pointerEvents: "none" }} /></span>
+                </button>
               )}
             </div>
           </div>
-        </div>
 
-        {/* Prev/Next pagination arrows (hidden at first/last, no wrapping) */}
-        {hasPrev && !isZoomOverlayVisible && (
-          <button
-            data-input-only=""
-            type="button"
-            className="card-detail-arrow-btn is-left"
-            style={{ left: `calc(${centerX} - 608px)`, top: `calc(${centerY} + 44px)` }}
-            aria-label="上一张卡牌"
-            onClick={() => navigateWithSlide(-1)}
-          >
-            <OriginalSprite
-              atlas="menu"
-              sprite="button_unit_slide_left"
-              scale={1}
-              spriteType={0}
-              style={{ width: 52, height: 76 }}
-            />
-          </button>
-        )}
-        {hasNext && !isZoomOverlayVisible && (
-          <button
-            data-input-only=""
-            type="button"
-            className="card-detail-arrow-btn is-right"
-            style={{ left: `calc(${centerX} + 608px)`, top: `calc(${centerY} + 44px)` }}
-            aria-label="下一张卡牌"
-            onClick={() => navigateWithSlide(1)}
-          >
-            <OriginalSprite
-              atlas="menu"
-              sprite="button_unit_slide_right"
-              scale={1}
-              spriteType={0}
-              style={{ width: 52, height: 76 }}
-            />
-          </button>
-        )}
-
-        {/* Expanded fullscreen art portal covering top header */}
         {isZoomOverlayVisible && artUrl && createPortal(
           <div
             className="card-expand-portal"
@@ -831,9 +756,7 @@ export function CardDetailPage({
             role="dialog"
             aria-label="卡面放大预览"
             onClick={() => {
-              if (zoomPhase === "expanded" || zoomPhase === "expanding") {
-                setZoomPhase("shrinking");
-              }
+              if (zoomPhase === "expanded" || zoomPhase === "expanding") setZoomPhase("shrinking");
             }}
           >
             <div ref={expandBackdropRef} className="card-expand-backdrop" />
