@@ -563,7 +563,7 @@ export function CardLibraryPage({
 
   return (
     <UiPageViewport fullWindow>
-      <section className="card-page-root" aria-label="卡牌库" data-card-list-prefab="memberlist" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <section className="card-page-root" aria-label="成员一览" data-card-list-prefab="memberlist" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
         {/* Left full-height dotBack strip + fixed non-scrolling categories */}
         <div
           style={{
@@ -738,7 +738,7 @@ export function CardLibraryPage({
                     )}
                     {myCards.length === 0 ? (
                       <div className="card-page-empty" style={{ top: brokenHeight, bottom: 0, height: "auto" }}>
-                        未找到匹配的卡牌，可尝试更换关键词或筛选条件。
+                        该筛选条件下无合适的成员。
                       </div>
                     ) : (
                       visibleMyItems.map(({ card, left, top }) => (
@@ -767,7 +767,7 @@ export function CardLibraryPage({
                   </OriginalButton>
                 </div>
               ) : officialCards.length === 0 ? (
-                <div className="card-page-empty">未找到匹配的卡牌，可尝试更换关键词或筛选条件。</div>
+                <div className="card-page-empty">该筛选条件下无合适的成员。</div>
               ) : (
                 <div className="card-page-grid-spacer" style={{ height: Math.max(totalContentHeight, clipHeight) }}>
                   {visibleOfficialItems.map(({ entry, left, top }) => (

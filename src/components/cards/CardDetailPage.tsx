@@ -690,7 +690,7 @@ export function CardDetailPage({
 
   return (
     <UiPageViewport fullWindow>
-      <section className="card-page-root" aria-label="卡牌详情" data-card-detail-prefab="situationdetail" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <section className="card-page-root" aria-label="成员详情" data-card-detail-prefab="situationdetail" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
         <div
           ref={stageRef}
           className="card-detail-stage"

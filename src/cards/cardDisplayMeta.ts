@@ -51,11 +51,11 @@ export const CARD_ATTRIBUTE_LABELS: Readonly<Record<CardAttribute, string>> = Ob
 export const CARD_SKILL_CATEGORY_LABELS = Object.freeze({
   none: "无技能",
   score_up: "高分",
-  perfect_score_up: "附带条件得分提升",
-  life_recover: "生命回复",
-  judgment_upgrade: "判定强化",
-  damage_shield: "生命减少无效",
-  never_die: "生命值 0 回避",
+  perfect_score_up: "附带条件提升分数",
+  life_recover: "附带分数提升的生命值回复",
+  judgment_upgrade: "附带分数提升的判定强化",
+  damage_shield: "高分附加\n生命减少无效",
+  never_die: "得分UP\n生命值0回避",
 } as const);
 
 export type CardSkillCategory = keyof typeof CARD_SKILL_CATEGORY_LABELS;
@@ -184,7 +184,7 @@ export const CARD_SORT_BY_LABELS: Readonly<Record<CardSortBy, string>> = Object.
   rarity: "稀有度",
   addedAt: "最近添加",
   updatedAt: "最近修改",
-  releaseOrder: "发布顺序",
+  releaseOrder: "登场顺序",
   situationId: "卡牌编号",
 });
 

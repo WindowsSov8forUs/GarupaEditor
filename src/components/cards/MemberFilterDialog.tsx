@@ -50,9 +50,20 @@ function reorderButtonComponents(prefab: OriginalPrefab, orderedNodeIds: readonl
   };
 }
 
+// Single source of truth for the 7 skill categories mapped onto deckSortSkillFilter (row-major Tab order).
+const SKILL_SLOT_MAP: readonly { key: CardSkillCategory; cbId: number; lblId: number; nodeId: number; colId: number }[] = [
+  { key: "score_up", cbId: 172, lblId: 169, nodeId: 36, colId: 114 },
+  { key: "perfect_score_up", cbId: 178, lblId: 181, nodeId: 40, colId: 118 },
+  { key: "life_recover", cbId: 131, lblId: 128, nodeId: 13, colId: 102 },
+  { key: "judgment_upgrade", cbId: 183, lblId: 185, nodeId: 37, colId: 115 },
+  { key: "damage_shield", cbId: 160, lblId: 163, nodeId: 29, colId: 111 },
+  { key: "never_die", cbId: 124, lblId: 123, nodeId: 9, colId: 98 },
+  { key: "none", cbId: 146, lblId: 148, nodeId: 19, colId: 109 },
+];
+
 const ORDERED_SKILL_FILTER_PREFAB = reorderButtonComponents(
   SKILL_FILTER_PREFAB,
-  [36, 40, 13, 37, 29, 9, 19],
+  SKILL_SLOT_MAP.map((slot) => slot.nodeId),
 );
 
 const SUB_FILTER_HEADER = DECK_SORT_BASE.subtree(216);
@@ -109,16 +120,7 @@ const ALL_OFFICIAL_CHAR_KEYS = DIALOG_BAND_ORDER.flatMap((bandId) =>
   (BAND_CHARACTER_IDS[bandId] ?? []).map((id) => `official:${id}`),
 );
 
-// Maps our 7 skill categories onto deckSortSkillFilter's 8 authored StarUICheckBox slots (row-major).
-const SKILL_SLOT_MAP: readonly { key: CardSkillCategory; cbId: number; lblId: number }[] = [
-  { key: "score_up", cbId: 172, lblId: 169 },
-  { key: "perfect_score_up", cbId: 178, lblId: 181 },
-  { key: "life_recover", cbId: 131, lblId: 128 },
-  { key: "judgment_upgrade", cbId: 183, lblId: 185 },
-  { key: "damage_shield", cbId: 160, lblId: 163 },
-  { key: "never_die", cbId: 124, lblId: 123 },
-  { key: "none", cbId: 146, lblId: 148 },
-];
+
 
 const UNUSED_SKILL_SLOT_NODE = 43;
 
@@ -434,7 +436,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
     () =>
       new OriginalPrefabModel(SUB_ATTR_FILTER, {
         components: {
-          895: { mText: "属性" },
+          895: { mText: "种类" },
           586: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
           519: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
           524: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
@@ -528,7 +530,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
           135: { active: allCharsSelected },
           219: { active: !allCharsSelected },
         },
-        components: { 856: { mText: "选择全员" } },
+        components: { 856: { mText: "选择全部" } },
       }),
     [allCharsSelected],
   );
@@ -541,7 +543,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
               ...prev,
               characters: allCharsSelected ? [] : allSelectableChars,
             })),
-          label: "选择全员",
+          label: "选择全部",
         },
       },
     }),
@@ -572,21 +574,14 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
   );
 
   const skillFilterModel = useMemo(() => {
-    const components: Record<number, Record<string, unknown>> = {
-      135: { mText: "技能" },
-      114: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      118: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      102: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      115: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      111: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      98: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-      109: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
-    };
+    const components: Record<number, Record<string, unknown>> = { 135: { mText: "技能" } };
     for (const slot of SKILL_SLOT_MAP) {
+      components[slot.colId] = { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } };
       components[slot.lblId] = {
         mText: CARD_SKILL_CATEGORY_LABELS[slot.key],
-        mWidth: 320,
-        mMaxLineCount: 1,
+        mFontSize: 22,
+        mHeight: 78,
+        mMaxLineCount: 0,
       };
     }
     return new OriginalPrefabModel(ORDERED_SKILL_FILTER_PREFAB, {
@@ -595,10 +590,11 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
     });
   }, []);
   const skillFilterBindings = useMemo<OriginalViewBindings>(() => {
-    const checkboxes: Record<number, { checked: boolean; onChange: () => void }> = {};
+    const checkboxes: Record<number, { checked: boolean; label: string; onChange: () => void }> = {};
     for (const slot of SKILL_SLOT_MAP) {
       checkboxes[slot.cbId] = {
         checked: draft.skills.includes(slot.key),
+        label: CARD_SKILL_CATEGORY_LABELS[slot.key].replace(/\n/g, " "),
         onChange: () => setDraft((prev) => ({ ...prev, skills: toggleValue(prev.skills, slot.key) })),
       };
     }
@@ -610,7 +606,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
     [],
   );
   const sortHeaderModel = useMemo(
-    () => new OriginalPrefabModel(SUB_SORT_HEADER, { components: { 601: { mText: "排序" } } }),
+    () => new OriginalPrefabModel(SUB_SORT_HEADER, { components: { 601: { mText: "种类顺序" } } }),
     [],
   );
   const dotLineModel = useMemo(() => new OriginalPrefabModel(SUB_DOT_LINE), []);
@@ -807,7 +803,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
           <div style={{ ...place(-496, sortHeaderWorldY), zIndex: 4 }}>
             <OriginalPrefabView model={sortHeaderModel} root={18} />
           </div>
-          <div role="radiogroup" aria-label="排序">
+          <div role="radiogroup" aria-label="种类顺序">
             {sortOptions.map((sortKey, idx) => {
               const col = idx % SORT_COLS;
               const row = Math.floor(idx / SORT_COLS);

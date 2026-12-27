@@ -1697,7 +1697,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         pageId={page}
         section={page === "cards" || page === "cardDetail" ? "卡牌" : page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
         title={page === "live" ? (recordMode ? "录制" : profile.wording[preparationMode.sessionMode === "rehearsal"
-          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "cards" ? "卡牌库" : page === "cardDetail" ? "卡牌详情" : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
+          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "cards" ? "成员一览" : page === "cardDetail" ? "成员详情" : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         headerActions={page === "cardDetail" && cardLibrary.selectedCard?.kind === "mine" ? (() => {
           const activeId = cardLibrary.selectedCard.cardId;
