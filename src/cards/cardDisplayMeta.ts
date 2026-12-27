@@ -1,3 +1,4 @@
+import { containsJapaneseKana } from "../simulator/scene/presentationLocalization";
 import type { CardSelectionPreferences } from "../app/editorSettingsSnapshot";
 import type { StoredCustomCard } from "./cardLibrary";
 import type {
@@ -29,6 +30,13 @@ export const OFFICIAL_BAND_METAS: readonly OfficialBandMeta[] = Object.freeze([
 ]);
 
 const BAND_META_BY_ID = new Map(OFFICIAL_BAND_METAS.map((item) => [item.bandId, item]));
+
+export const CARD_JAPANESE_FONT_FAMILY = '"TTShinGoM", "ChartUI", sans-serif';
+
+/** Uses the Japanese face first only when content contains real kana; otherwise inherits the app default. */
+export function cardContentFontFamily(value: string): string | undefined {
+  return containsJapaneseKana(value) ? CARD_JAPANESE_FONT_FAMILY : undefined;
+}
 
 export const OFFICIAL_CHARACTER_NAMES: Readonly<Record<number, string>> = Object.freeze({
   1: "户山 香澄", 2: "花园 多惠", 3: "牛込 里美", 4: "山吹 沙绫", 5: "市谷 有咲",

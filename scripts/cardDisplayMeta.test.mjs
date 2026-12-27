@@ -128,3 +128,23 @@ test("filterAndSortMyCards handles recent timestamps, total power, selectedOnly,
   assert.deepEqual(meta.filterAndSortMyCards([tae, ...items], { ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "花园多惠" }, {}).map((x) => x.cardId.slice(-1)), ["9"]);
   assert.deepEqual(meta.filterAndSortMyCards([tae, ...items], { ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "花园 多惠" }, {}).map((x) => x.cardId.slice(-1)), ["9"]);
 });
+
+test("card and simulator font selection detects real kana and ignores middle dot and prolonged sound mark", async () => {
+  const loc = await server.ssrLoadModule("/src/simulator/scene/presentationLocalization.ts");
+  assert.equal(loc.containsJapaneseKana("星降る夜に"), true);
+  assert.equal(meta.cardContentFontFamily("星降る夜に"), meta.CARD_JAPANESE_FONT_FAMILY);
+  assert.equal(loc.simulatorTextFonts("星降る夜に", "TTShinGoM")[0], "TTShinGoM");
+
+  assert.equal(loc.containsJapaneseKana("極上、楽園気分"), false);
+  assert.equal(meta.cardContentFontFamily("極上、楽園気分"), undefined);
+  assert.equal(loc.simulatorTextFonts("極上、楽園気分", "TTShinGoM")[0], loc.SIMULATOR_CHINESE_FONT);
+
+  assert.equal(loc.containsJapaneseKana("Poppin'Party 12345"), false);
+  assert.equal(meta.cardContentFontFamily("Poppin'Party 12345"), undefined);
+
+  assert.equal(loc.containsJapaneseKana("认真・幸存者"), false);
+  assert.equal(meta.cardContentFontFamily("认真・幸存者"), undefined);
+  assert.equal(loc.simulatorTextFonts("认真・幸存者", "TTShinGoM")[0], loc.SIMULATOR_CHINESE_FONT);
+  assert.equal(loc.containsJapaneseKana("测试ー卡"), false);
+  assert.equal(meta.cardContentFontFamily("测试ー卡"), undefined);
+});

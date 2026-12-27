@@ -40,6 +40,7 @@ export interface OriginalViewBindings {
   labelMeasurements?: Readonly<Record<number, (width: number) => void>>;
   labelNaturalSizes?: Readonly<Record<number, { width: boolean; height: boolean }>>;
   horizontalScrollLabels?: ReadonlySet<number>;
+  fontFamilies?: Readonly<Record<number, string | undefined>>;
 }
 const color = (value: OriginalData) => `rgba(${value.r * 255},${value.g * 255},${value.b * 255},${value.a})`;
 const rectStyle = (model: OriginalPrefabModel, component: OriginalComponent): CSSProperties => {
@@ -84,9 +85,9 @@ function richText(text: string, initial: string): ReactNode {
 }
 let labelMetricsContext: CanvasRenderingContext2D | null = null;
 
-function LabelViewInner({ model, component, fontRevision, onMeasured, naturalSize, horizontalScroll = false }: { model: OriginalPrefabModel;
+function LabelViewInner({ model, component, fontRevision, onMeasured, naturalSize, horizontalScroll = false, fontFamily }: { model: OriginalPrefabModel;
   component: OriginalComponent; fontRevision: number; onMeasured?: (width: number) => void;
-  naturalSize?: { width: boolean; height: boolean }; horizontalScroll?: boolean }) {
+  naturalSize?: { width: boolean; height: boolean }; horizontalScroll?: boolean; fontFamily?: string }) {
   const label = useRef<HTMLSpanElement>(null);
   useHorizontalTextScroll(label, undefined, horizontalScroll);
   const visible = useContext(OriginalPageVisible);
@@ -154,7 +155,7 @@ function LabelViewInner({ model, component, fontRevision, onMeasured, naturalSiz
     }
     if (Number.isFinite(printedWidth)) onMeasured?.(printedWidth);
   }, [visible, fontRevision, text, box.x, box.y, box.width, box.height, fontSize, scale, transform.scaleX, spacingX, spacingY, data.mFontSize, data.mOverflow,
-    data.mMaxLineCount, data.mFontStyle, data.mEncoding, data.mPivot, naturalSize?.width, naturalSize?.height, onMeasured, horizontalScroll]);
+    data.mMaxLineCount, data.mFontStyle, data.mEncoding, data.mPivot, naturalSize?.width, naturalSize?.height, onMeasured, horizontalScroll, fontFamily]);
   useLayoutEffect(() => { if (horizontalScroll && label.current) label.current.scrollLeft = 0; }, [text, horizontalScroll]);
   const align = data.mAlignment === 1 ? "left" : data.mAlignment === 2 ? "center" : data.mAlignment === 3 ? "right"
     : data.mPivot % 3 === 0 ? "left" : data.mPivot % 3 === 2 ? "right" : "center";
@@ -162,7 +163,7 @@ function LabelViewInner({ model, component, fontRevision, onMeasured, naturalSiz
     tabIndex={horizontalScroll ? 0 : undefined} data-original-widget={component.id} style={{ ...rectStyle(model, component),
     fontSize, alignItems: "flex-start",
     whiteSpace: horizontalScroll || data.mMaxLineCount === 1 ? "pre" : "pre-wrap", color: textColor, textAlign: align, justifyContent: horizontalScroll || align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center",
-    fontWeight: data.mFontStyle === 1 ? 700 : 400, letterSpacing: spacingX,
+    fontFamily, fontWeight: data.mFontStyle === 1 ? 700 : 400, letterSpacing: spacingX,
     lineHeight: `${fontSize + spacingY}px`,
     textShadow: originalLabelTextShadow(data.mEffectStyle, data.mEffectDistance, data.mEffectColor,
       transform.scaleX, transform.scaleY, data.mColor.a),
@@ -332,7 +333,7 @@ function OriginalPrefabViewInner({ model: source, root, bindings: initialBinding
           : <SpriteView key={component.id} model={model} component={component} />;
         case "UILabel": return <LabelView key={component.id} model={model} component={component} fontRevision={fontRevision}
           onMeasured={bindings.labelMeasurements?.[component.id]} naturalSize={bindings.labelNaturalSizes?.[component.id]}
-          horizontalScroll={bindings.horizontalScrollLabels?.has(component.id)} />;
+          horizontalScroll={bindings.horizontalScrollLabels?.has(component.id)} fontFamily={bindings.fontFamilies?.[component.id]} />;
         case "UITexture": return bindings.textures?.[component.id] === undefined ? null :
           <div key={component.id} style={rectStyle(model, component)}>{bindings.textures[component.id]}</div>;
         case "StarUIButton": return <ButtonView key={component.id} model={model} component={component}

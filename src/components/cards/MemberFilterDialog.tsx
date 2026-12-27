@@ -9,6 +9,7 @@ import {
   MY_CARD_SORT_OPTIONS,
   OFFICIAL_BAND_METAS,
   OFFICIAL_CARD_SORT_OPTIONS,
+  cardContentFontFamily,
   getCardBandCharacterKey,
   resolveBandName,
   type CardCategoryFilterState,
@@ -243,6 +244,7 @@ function SingleCheckBoxView({
   scale = 1,
   labelWidth = 320,
   tooltip,
+  labelFontFamily,
   onToggle,
 }: {
   label: string;
@@ -252,6 +254,7 @@ function SingleCheckBoxView({
   scale?: number;
   labelWidth?: number;
   tooltip?: string;
+  labelFontFamily?: string;
   onToggle: () => void;
 }) {
   const model = useMemo(
@@ -269,11 +272,12 @@ function SingleCheckBoxView({
   );
   const bindings = useMemo<OriginalViewBindings>(
     () => ({
+      fontFamilies: labelFontFamily ? { 169: labelFontFamily } : undefined,
       checkboxes: {
         172: { checked, onChange: () => onToggle() },
       },
     }),
-    [checked, onToggle],
+    [checked, labelFontFamily, onToggle],
   );
   return (
     <div title={tooltip} style={{ ...place(worldX, worldY), zIndex: 3 }}>
@@ -745,10 +749,12 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
                     {customCharacterItems.map((item, idx) => {
                       const col = idx % 2;
                       const row = Math.floor(idx / 2);
+                      const displayedLabel = truncateLabel(item.label, 14);
                       return (
                         <SingleCheckBoxView
                           key={item.key}
-                          label={truncateLabel(item.label, 14)}
+                          label={displayedLabel}
+                          labelFontFamily={cardContentFontFamily(displayedLabel)}
                           tooltip={item.label}
                           checked={draft.characters.includes(item.key)}
                           worldX={-261 + col * 380}

@@ -3,6 +3,7 @@ import {
   CARD_ATTRIBUTE_LABELS,
   OFFICIAL_BAND_METAS,
   OFFICIAL_CHARACTER_NAMES,
+  cardContentFontFamily,
   formatCardDisplayName,
 } from "../../cards/cardDisplayMeta";
 import { convertImageFileToRgbaPng, detectSupportedAudioMime } from "../../cards/cardImagePrep";
@@ -685,7 +686,7 @@ export function CardEditorModal({
               variant={editVariant}
               size={160}
             />
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#3d333a", textAlign: "center" }}>{previewName}</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#3d333a", textAlign: "center", fontFamily: cardContentFontFamily(previewName) }}>{previewName}</div>
             <div ref={stagePreviewRef} className="card-editor-stage-preview" aria-label="首页与结算立绘位置预览">
               {fullUrl && <img className="bg" src={fullUrl} alt="" draggable={false} />}
               {trimUrl && (
@@ -720,6 +721,7 @@ export function CardEditorModal({
                   aria-label="卡牌称号"
                   placeholder="输入卡牌称号"
                   value={title}
+                  style={{ fontFamily: cardContentFontFamily(title) }}
                   onChange={(e) => { setTitle(e.target.value); markDirty(); }}
                 />
               </div>
@@ -734,7 +736,7 @@ export function CardEditorModal({
                   <OriginalScrollPopupList label="选择角色" width={220} oneLine options={CHAR_OPTIONS} value={String(charId)} onChange={(v) => { setCharId(Number(v)); markDirty(); }} />
                 ) : (
                   <div style={{ flex: 1, minWidth: 160 }}>
-                    <OriginalFormInput aria-label="角色名称" placeholder="输入角色名称" value={charCustomName} onChange={(e) => { setCharCustomName(e.target.value); markDirty(); }} />
+                    <OriginalFormInput aria-label="角色名称" placeholder="输入角色名称" value={charCustomName} style={{ fontFamily: cardContentFontFamily(charCustomName) }} onChange={(e) => { setCharCustomName(e.target.value); markDirty(); }} />
                   </div>
                 )}
               </div>
@@ -746,7 +748,7 @@ export function CardEditorModal({
                 ) : (
                   <>
                     <div style={{ flex: 1, minWidth: 150 }}>
-                      <OriginalFormInput aria-label="乐队名称" placeholder="输入乐队名称" value={bandCustomName} onChange={(e) => { setBandCustomName(e.target.value); markDirty(); }} />
+                      <OriginalFormInput aria-label="乐队名称" placeholder="输入乐队名称" value={bandCustomName} style={{ fontFamily: cardContentFontFamily(bandCustomName) }} onChange={(e) => { setBandCustomName(e.target.value); markDirty(); }} />
                     </div>
                     <>
                       <OriginalButton tone="gray" className="card-btn-compact" onClick={() => emblemInputRef.current?.click()}>选择徽标</OriginalButton>
@@ -884,7 +886,7 @@ export function CardEditorModal({
                   <div className="card-editor-grid2">
                     <div className="card-editor-field">
                       <span>技能名称</span>
-                      <OriginalFormInput aria-label="技能名称" placeholder="输入技能名称" value={skillName} onChange={(e) => { setSkillName(e.target.value); markDirty(); }} />
+                      <OriginalFormInput aria-label="技能名称" placeholder="输入技能名称" value={skillName} style={{ fontFamily: cardContentFontFamily(skillName) }} onChange={(e) => { setSkillName(e.target.value); markDirty(); }} />
                     </div>
                     <div className="card-editor-field">
                       <span>持续时间（秒）</span>
@@ -893,7 +895,7 @@ export function CardEditorModal({
                   </div>
                   <div className="card-editor-field">
                     <span>技能描述</span>
-                    <OriginalFormInput aria-label="技能描述" placeholder="输入技能描述" value={skillDesc} onChange={(e) => { setSkillDesc(e.target.value); markDirty(); }} />
+                    <OriginalFormInput aria-label="技能描述" placeholder="输入技能描述" value={skillDesc} style={{ fontFamily: cardContentFontFamily(skillDesc) }} onChange={(e) => { setSkillDesc(e.target.value); markDirty(); }} />
                   </div>
 
                   <div className="card-editor-row" style={{ justifyContent: "space-between" }}>
@@ -1223,6 +1225,7 @@ export function CardEditorModal({
                   aria-label="切入台词"
                   placeholder="输入切入台词"
                   value={cutInText}
+                  style={{ fontFamily: cardContentFontFamily(cutInText) }}
                   onChange={(e) => { setCutInText(e.target.value); markDirty(); }}
                 />
               </div>

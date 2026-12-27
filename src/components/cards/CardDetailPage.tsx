@@ -4,6 +4,7 @@ import cardProfile from "../../data/originalCardPagesProfile.json";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
 import type { ApplicationResourceSlot } from "../../resources/selections";
 import {
+  cardContentFontFamily,
   formatCardDisplayName,
   getAttributeSprite,
   getCardTotalPower,
@@ -141,6 +142,7 @@ function SingleLineFitLabel({
   height,
   fontSize,
   minFontSize,
+  fontFamily,
 }: {
   text: string;
   left: number;
@@ -149,6 +151,7 @@ function SingleLineFitLabel({
   height: number;
   fontSize: number;
   minFontSize: number;
+  fontFamily?: string;
 }) {
   const fontRevision = useOriginalFontRevision();
   const outerRef = useRef<HTMLDivElement>(null);
@@ -175,7 +178,7 @@ function SingleLineFitLabel({
     inner.style.maxWidth = prevMaxWidth;
     inner.style.overflow = prevOverflow;
     inner.style.flexShrink = prevFlexShrink;
-  }, [fontRevision, fontSize, minFontSize, text, width]);
+  }, [fontFamily, fontRevision, fontSize, minFontSize, text, width]);
 
   return (
     <div
@@ -188,6 +191,7 @@ function SingleLineFitLabel({
         width,
         height,
         transform: "translateY(-50%)",
+        fontFamily,
         fontSize,
       }}
     >
@@ -503,6 +507,10 @@ export function CardDetailPage({
         ? "缺少透明立绘"
         : "未使用";
   const lightBgStatusText = mode === "official" ? "导入后可用" : isLightBg ? "使用中" : "未使用";
+  const displayTitle = title || "无称号";
+  const skillNameText = skill ? (skill.name.trim() || "未命名技能") : "无技能";
+  const skillDescText = skill ? (skill.description.trim() || "无描述") : "该卡牌未设置技能";
+  const cutInText = manifest?.cutIn?.text?.trim() || "无切入台词";
 
   const detailModel = useMemo(() => {
     const nodes: Record<number, { active?: boolean; x?: number; y?: number; scaleX?: number; scaleY?: number }> = {
@@ -560,9 +568,9 @@ export function CardDetailPage({
       1299: { mText: "含满突破" },
       1542: { mText: mode === "mine" ? "编辑" : "导入卡牌" },
       1405: { mText: "技能" },
-      1230: { mText: skill ? (skill.name.trim() || "未命名技能") : "无技能" },
+      1230: { mText: skillNameText },
       1537: { mText: skill ? "MAX" : "" },
-      1211: { mText: skill ? (skill.description.trim() || "无描述") : "该卡牌未设置技能", mColor: DARK_TEXT },
+      1211: { mText: skillDescText, mColor: DARK_TEXT },
       1865: { mColor: { r: 0, g: 0, b: 0, a: 0.22 } },
       1832: { mColor: { r: 0, g: 0, b: 0, a: 0.22 } },
     };
@@ -583,6 +591,10 @@ export function CardDetailPage({
 
   const bindings = useMemo<OriginalViewBindings>(() => ({
     omit: BASE_OMIT_IDS,
+    fontFamilies: {
+      1230: cardContentFontFamily(skillNameText),
+      1211: cardContentFontFamily(skillDescText),
+    },
     textures: {
       1399: (
         <div className="card-detail-band-slot" title={bandName}>
@@ -591,7 +603,7 @@ export function CardDetailPage({
           ) : customBandUrl ? (
             <img src={customBandUrl} alt={bandName} draggable={false} style={{ maxWidth: 120, maxHeight: 68, objectFit: "contain", display: "block" }} />
           ) : (
-            <span className="card-detail-band-fallback"><span className="card-detail-band-fallback-text">{bandName}</span></span>
+            <span className="card-detail-band-fallback"><span className="card-detail-band-fallback-text" style={{ fontFamily: cardContentFontFamily(bandName) }}>{bandName}</span></span>
           )}
         </div>
       ),
@@ -682,7 +694,7 @@ export function CardDetailPage({
     customBandUrl, displayName, displayStatusText, dualVariant, frameUrl,
     includeLimitBreak, lightBgStatusText, mode, official, officialBandLogoUrl,
     officialImportDisabled, onEdit, onImportOfficial, onIncludeLimitBreakChange,
-    onToggleDisplayCard, onToggleLightBackgroundCard,
+    onToggleDisplayCard, onToggleLightBackgroundCard, skillDescText, skillNameText,
   ]);
 
   const chibiCode = mode === "mine" ? manifest?.stageChibi?.assetCode : official?.sdResourceName;
@@ -706,13 +718,14 @@ export function CardDetailPage({
 
               {/* Single-line title & character name: shrink to >= 60% of authored font size, then ellipsis with hover title */}
               <SingleLineFitLabel
-                text={title || "无称号"}
+                text={displayTitle}
                 left={-358}
                 top={-190}
                 width={285}
                 height={46}
                 fontSize={20}
                 minFontSize={12}
+                fontFamily={cardContentFontFamily(displayTitle)}
               />
               <SingleLineFitLabel
                 text={characterName}
@@ -722,6 +735,7 @@ export function CardDetailPage({
                 height={44}
                 fontSize={24}
                 minFontSize={14.4}
+                fontFamily={cardContentFontFamily(characterName)}
               />
 
               {/* Exact inline stat rows so multi-digit values and pink (+N) bonuses never overlap */}
@@ -785,7 +799,7 @@ export function CardDetailPage({
                     <div>{chibiCode ? `官方服装：${chibiCode}` : "默认小人"}</div>
                   </DarkHeaderBox>
                   <DarkHeaderBox top={160} height={mode === "official" ? 168 : 220} title="技能切入">
-                    <div style={{ wordBreak: "break-word" }}>{manifest?.cutIn?.text?.trim() || "无切入台词"}</div>
+                    <div style={{ wordBreak: "break-word", fontFamily: cardContentFontFamily(cutInText) }}>{cutInText}</div>
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       {voiceUrl ? (
                         <OriginalButton spriteScale={1} tone="gray" style={{ width: 120, height: 42, fontSize: 18 }} onClick={toggleVoicePreview}>
