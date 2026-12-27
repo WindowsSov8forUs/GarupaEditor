@@ -22,7 +22,7 @@ three.components.push(...clonedComponents.map(c => ({ ...c, id: c.id + 100, node
  * two-button dialog with its second button hidden and the first centred).
  */
 export function OriginalChoiceDialog({ open, title, message = "", choices, onClose, busy = false, children }: {
-  open: boolean; title: string; message?: string; choices: readonly { label: string; action(): void; tone?: "gray" | "pink" }[];
+  open: boolean; title: string; message?: string; choices: readonly { label: string; action(): void; tone?: "gray" | "pink"; disabled?: boolean }[];
   onClose(): void; busy?: boolean; children?: ReactNode;
 }) {
   const triple = choices.length === 3;
@@ -53,7 +53,7 @@ export function OriginalChoiceDialog({ open, title, message = "", choices, onClo
     components[label] = { mText: item.label, mFontSize: 32, mWidth: profile.labelSize[0],
       mColor: pink ? {r:1,g:1,b:1,a:1} : {r:80/255,g:80/255,b:80/255,a:1} };
     components[sprite] = components[cover] = { mSpriteName: pink ? "button_pink" : "button_gray" };
-    buttons[button] = { label: item.label, action: item.action, disabled: busy };
+    buttons[button] = { label: item.label, action: item.action, disabled: busy || Boolean(item.disabled) };
   });
   const model = new OriginalPrefabModel(triple ? three : two, { nodes, components });
   return <OriginalAuthoredDialog open={open} model={model} bindings={{buttons}} onClose={onClose} busy={busy}>

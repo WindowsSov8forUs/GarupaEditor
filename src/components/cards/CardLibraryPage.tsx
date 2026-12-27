@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import cardProfile from "../../data/originalCardPagesProfile.json";
+import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
 import {
   CARD_SORT_BY_LABELS,
   formatCardDisplayName,
@@ -14,21 +17,28 @@ import type { BrokenCustomCard, StoredCustomCard } from "../../cards/cardLibrary
 import { officialCardAssetUrls, type OfficialCardCatalogEntry } from "../../cards/officialCatalog";
 import type { CardVariant } from "../../cards/manifest";
 import type { CardSelectionPreferences } from "../../app/editorSettingsSnapshot";
+import { OriginalChoiceDialog } from "../OriginalChoiceDialog";
 import { OriginalFormInput } from "../OriginalFormParts";
+import { OriginalPrefabModel, type OriginalPrefab } from "../originalPrefabModel";
+import { OriginalPrefabView, type OriginalViewBindings } from "../OriginalPrefabView";
 import { OriginalScrollBar } from "../OriginalScrollBar";
 import { OriginalButton, OriginalSprite } from "../OriginalUi";
 import { UiPageViewport } from "../UiViewport";
-import { useUiViewport } from "../useUiViewport";
 import { CardThumbnail } from "./CardThumbnail";
 import { useCardMediaUrl } from "./useCardMediaUrl";
 import { setOfficialThumbScrolling, useOfficialCardThumb } from "./useOfficialCardArt";
 import "./cardPages.css";
 
+const MEMBER_LIST_PREFAB = cardProfile.prefabs.memberList as unknown as OriginalPrefab;
+const CATEGORY_CELL_PREFAB = cardProfile.prefabs.memberListCategoryCell as unknown as OriginalPrefab;
+const LIST_CONTAINER_NODE_ID = 13;
+
 // Original memberlist coordinates (1334x750, center-origin Y-up -> pixel = (667+x, 375-y)):
-// - Left categories: LeftTop (-667, 186), 240x88 active / 228x84 inactive at y=283.
-// - White panel bg_base_r12: (82, -66), 940x528 -> pixel left=279, top=177.
+// - Left dotBack strip: 240 wide, flush left, full height.
+// - Left categories: 240x88, pitch 95, top cell starts at y=186 (in place, no scrolling on switch).
+// - White panel bg_base_r12: (82, -66), 940x528 -> left=-388, top=-198 in center-origin Y-down.
 // - Scroll view: 7 cols x 108x108 (0.6x of 180x180), gap 20x20, pitch 128x128, pad top=26 bottom=20 left=27, clip height=510.
-// - Toolbar row center y=237 -> pixel center y=138.
+// - Toolbar row center y=238 (120x48 buttons at x=-326, -198, -70, +58; sort 200x48 at 391; dir 48x48 at 530.7).
 const GRID_COLS = 7;
 const CARD_SIZE = 108;
 const GRID_GAP = 20;
@@ -38,10 +48,22 @@ const GRID_PAD_TOP = 26;
 const GRID_PAD_BOTTOM = 20;
 const PANEL_WIDTH = 940;
 const PANEL_HEIGHT = 528;
-const PANEL_OFFSET_X = 82 - PANEL_WIDTH / 2; // -388 -> 279px at 1334
-const PANEL_OFFSET_Y = -(-66) - PANEL_HEIGHT / 2; // -198 -> 177px at 750
+const PANEL_OFFSET_X = 82 - PANEL_WIDTH / 2; // -388
+const PANEL_OFFSET_Y = -(-66) - PANEL_HEIGHT / 2; // -198
 const SCROLL_VIEW_HEIGHT = 510;
-const TOOLBAR_CY_OFFSET = -237; // pixel 138 = 375 - 237
+const CATEGORY_TOP_Y = -186; // CSS top offset from screen center
+const CATEGORY_PITCH = 95;
+const TOOLBAR_BTN_CY = -238; // CSS center y offset from screen center
+const TOOLBAR_FIRST_CX = -326;
+const TOOLBAR_BTN_STEP = 128;
+
+const WHITE_TEXT = { r: 1, g: 1, b: 1, a: 1 };
+const DARK_TEXT = { r: 80 / 255, g: 80 / 255, b: 80 / 255, a: 1 };
+
+const LIST_OMIT_IDS = new Set<number>([
+  142, // EmptyMessage label (rendered dynamically inside scroll box)
+  127, 128, // static prefab scrollbar (live OriginalScrollBar mounted over scroll view)
+]);
 
 export interface CardLibraryPageProps {
   readonly category: CardPageCategory;
@@ -185,6 +207,46 @@ function OfficialCardGridCell({
   );
 }
 
+function CategoryCellButton({
+  label,
+  active,
+  top,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  top: string;
+  onClick: () => void;
+}) {
+  const cellModel = useMemo(
+    () =>
+      new OriginalPrefabModel(CATEGORY_CELL_PREFAB, {
+        components: {
+          12: { mSpriteName: active ? "bg_base_buttonlist_choice" : "bg_base_buttonlist" },
+          15: { mText: label, mColor: active ? WHITE_TEXT : DARK_TEXT },
+        },
+      }),
+    [active, label],
+  );
+  const cellBindings = useMemo<OriginalViewBindings>(
+    () => ({
+      buttons: {
+        10: { action: onClick, label },
+      },
+    }),
+    [label, onClick],
+  );
+  return (
+    <div
+      className="card-page-category-cell"
+      data-active={active ? "true" : "false"}
+      style={{ position: "absolute", left: 0, top, width: 240, height: 88, pointerEvents: "auto" }}
+    >
+      <OriginalPrefabView model={cellModel} root={4} bindings={cellBindings} />
+    </div>
+  );
+}
+
 export function CardLibraryPage({
   category,
   onCategoryChange,
@@ -220,16 +282,23 @@ export function CardLibraryPage({
   onRetryOfficialCatalog,
   onSelectOfficialCard,
 }: CardLibraryPageProps) {
-  const viewport = useUiViewport();
+  const manager = useApplicationResourceManager();
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
-  const statusStripRef = useRef<HTMLDivElement>(null);
-  const brokenRef = useRef<HTMLDivElement>(null);
+  const [clipHeight, setClipHeight] = useState(SCROLL_VIEW_HEIGHT);
   const [statusStripHeight, setStatusStripHeight] = useState(0);
   const [brokenHeight, setBrokenHeight] = useState(0);
-  const [clipHeight, setClipHeight] = useState(SCROLL_VIEW_HEIGHT);
-  const [localScrollTop, setLocalScrollTop] = useState(category === "mine" ? myScrollTop : officialScrollTop);
   const [thumbScrolling, setThumbScrolling] = useState(false);
+  const [localScrollTop, setLocalScrollTop] = useState(category === "mine" ? myScrollTop : officialScrollTop);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState("");
   const scrollIdleTimerRef = useRef<number | null>(null);
+  const statusStripRef = useRef<HTMLDivElement>(null);
+  const brokenRef = useRef<HTMLDivElement>(null);
+
+  const dotBackUrl = useMemo(() => {
+    const resolved = manager.resolveBuiltinSlotUrl("ui.card-pages.dot-back");
+    return resolved.status === "accepted" ? resolved.value : null;
+  }, [manager]);
 
   useEffect(() => () => {
     if (scrollIdleTimerRef.current !== null) {
@@ -241,29 +310,29 @@ export function CardLibraryPage({
 
   const activeFilter = category === "mine" ? myFilter : officialFilter;
   const filteredActive = hasActiveCardFilters(activeFilter, category);
+  const hasKeyword = activeFilter.keyword.trim().length > 0;
   const storedScrollTop = category === "mine" ? myScrollTop : officialScrollTop;
   const showOfficialStrip = category === "official" && officialAvailable && (officialRefreshing || Boolean(officialStaleBanner));
 
   useLayoutEffect(() => {
-    if (!showOfficialStrip) {
+    if (!showOfficialStrip || !statusStripRef.current) {
       setStatusStripHeight(0);
       return;
     }
     const el = statusStripRef.current;
-    if (!el) return;
-    const measure = () => setStatusStripHeight(el.offsetHeight + 10);
-    measure();
+    const measure = () => setStatusStripHeight(el.offsetHeight);
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    measure();
     return () => ro.disconnect();
   }, [showOfficialStrip, officialRefreshing, officialStaleBanner]);
 
   useLayoutEffect(() => {
     if (!scrollEl) return;
     const measure = () => setClipHeight(scrollEl.clientHeight || SCROLL_VIEW_HEIGHT);
-    measure();
     const ro = new ResizeObserver(measure);
     ro.observe(scrollEl);
+    measure();
     return () => ro.disconnect();
   }, [scrollEl]);
 
@@ -275,9 +344,9 @@ export function CardLibraryPage({
     const el = brokenRef.current;
     if (!el) return;
     const measure = () => setBrokenHeight(el.offsetHeight);
-    measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    measure();
     return () => ro.disconnect();
   }, [category, brokenCards.length]);
 
@@ -300,16 +369,15 @@ export function CardLibraryPage({
 
   const lastMyResetSeqRef = useRef(myScrollResetSeq);
   const lastOfficialResetSeqRef = useRef(officialScrollResetSeq);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scrollEl) return;
     if (category === "mine") {
-      if (myScrollResetSeq !== lastMyResetSeqRef.current) {
-        lastMyResetSeqRef.current = myScrollResetSeq;
-        scrollEl.scrollTop = 0;
-        setLocalScrollTop(0);
-      }
-    } else if (officialScrollResetSeq !== lastOfficialResetSeqRef.current) {
+      if (myScrollResetSeq === lastMyResetSeqRef.current) return;
+      lastMyResetSeqRef.current = myScrollResetSeq;
+      scrollEl.scrollTop = 0;
+      setLocalScrollTop(0);
+    } else {
+      if (officialScrollResetSeq === lastOfficialResetSeqRef.current) return;
       lastOfficialResetSeqRef.current = officialScrollResetSeq;
       scrollEl.scrollTop = 0;
       setLocalScrollTop(0);
@@ -383,9 +451,19 @@ export function CardLibraryPage({
     }, 180);
   };
 
-  const setKeyword = (keyword: string) => {
+  const applyKeyword = (keyword: string) => {
     if (category === "mine") onMyFilterChange({ ...myFilter, keyword });
     else onOfficialFilterChange({ ...officialFilter, keyword });
+  };
+
+  const openSearchDialog = () => {
+    setSearchDraft(activeFilter.keyword);
+    setSearchOpen(true);
+  };
+
+  const confirmSearch = () => {
+    applyKeyword(searchDraft.trim());
+    setSearchOpen(false);
   };
 
   const toggleSortDirection = () => {
@@ -396,275 +474,330 @@ export function CardLibraryPage({
     }
   };
 
-  const centerX = "var(--ui-page-window-center-x)";
-  const centerY = "var(--ui-page-window-center-y)";
-  const originX = `calc(${centerX} - ${viewport.width / viewport.scale / 2}px)`;
-  const panelLeft = `calc(${centerX} + ${PANEL_OFFSET_X}px)`;
-  const panelTop = `calc(${centerY} + ${PANEL_OFFSET_Y}px)`;
-  const toolbarTop = `calc(${centerY} + ${TOOLBAR_CY_OFFSET - 24}px)`;
-  const searchLeft = category === "mine" ? `calc(${centerX} + 52px)` : panelLeft;
-  const searchWidth = category === "mine" ? 227 : 667;
-  const searchPlaceholder = category === "mine" ? "搜索卡牌" : "搜索称号、角色、技能或编号";
+  const listModel = useMemo(() => {
+    const isAsc = activeFilter.sortDirection === "asc";
+    const isOfficial = category === "official";
+    return new OriginalPrefabModel(MEMBER_LIST_PREFAB, {
+      nodes: {
+        42: { active: false }, // SkillPracticeFilter
+        45: { active: false }, // SpecialTrainingFilter
+        7: { active: filteredActive }, // SortState ("已筛选")
+        6: { active: false }, // static ScrollBar
+        18: { active: false }, // static EmptyMessage
+        50: { scaleY: isAsc ? -1 : 1 }, // sort triangle flipped when ascending
+      },
+      components: {
+        169: { mSpriteName: isOfficial && hasKeyword ? "button_pink" : "button_gray" },
+        147: { mText: isOfficial ? "搜索" : "新建卡牌", mColor: isOfficial && hasKeyword ? WHITE_TEXT : DARK_TEXT },
+        167: { mText: CARD_SORT_BY_LABELS[activeFilter.sortBy] },
+        137: { mText: "已筛选" },
+      },
+    });
+  }, [activeFilter.sortBy, activeFilter.sortDirection, category, filteredActive, hasKeyword]);
+
+  const listActionsRef = useRef({ openSearchDialog, toggleSortDirection });
+  listActionsRef.current = { openSearchDialog, toggleSortDirection };
+
+  const listBindings = useMemo<OriginalViewBindings>(() => ({
+    omit: LIST_OMIT_IDS,
+    buttons: {
+      164: category === "mine"
+        ? { action: !busy ? onOpenCreateCard : undefined, disabled: busy, label: "新建卡牌" }
+        : { action: () => listActionsRef.current.openSearchDialog(), disabled: false, label: "搜索" },
+      146: {
+        action: onOpenFilterDialog,
+        disabled: !onOpenFilterDialog,
+        label: `${CARD_SORT_BY_LABELS[activeFilter.sortBy]}${filteredActive ? "（已筛选）" : ""}`,
+      },
+      170: {
+        action: () => listActionsRef.current.toggleSortDirection(),
+        label: activeFilter.sortDirection === "asc" ? "当前升序，点击切换降序" : "当前降序，点击切换升序",
+      },
+    },
+  }), [activeFilter.sortBy, activeFilter.sortDirection, busy, category, filteredActive, onOpenCreateCard, onOpenFilterDialog]);
+
   const scrollTopOffset = showOfficialStrip ? 9 + statusStripHeight : 9;
   const scrollHeightPx = Math.max(120, SCROLL_VIEW_HEIGHT - statusStripHeight);
+  const searchPlaceholder = category === "mine" ? "输入称号、角色或技能" : "输入称号、角色、技能或编号";
+  const pageCenterY = `var(--ui-page-window-center-y)`;
 
   return (
     <UiPageViewport fullWindow>
-      <section className="card-page-root" aria-label="卡牌库">
-        <button
-          data-input-only=""
-          type="button"
-          className={`card-page-category-btn ${category === "mine" ? "is-active" : ""}`}
-          style={{
-            left: originX,
-            top: `calc(${centerY} + ${category === "mine" ? -186 : -184}px)`,
-            width: category === "mine" ? 240 : 228,
-            height: category === "mine" ? 88 : 84,
-          }}
-          aria-pressed={category === "mine"}
-          onClick={() => onCategoryChange("mine")}
-        >
-          <OriginalSprite
-            atlas="menu"
-            sprite={category === "mine" ? "bg_base_buttonlist_choice" : "bg_base_buttonlist"}
-            scale={1}
-            spriteType={1}
-            className="card-page-category-surface"
-            style={{ position: "absolute", left: 0, top: 0, width: category === "mine" ? 240 : 228, height: category === "mine" ? 88 : 84 }}
-          />
-          <span className="card-page-category-label">我的卡牌</span>
-        </button>
-
-        <button
-          data-input-only=""
-          type="button"
-          className={`card-page-category-btn ${category === "official" ? "is-active" : ""}`}
-          style={{
-            left: originX,
-            top: `calc(${centerY} + ${category === "official" ? -94 : -92}px)`,
-            width: category === "official" ? 240 : 228,
-            height: category === "official" ? 88 : 84,
-          }}
-          aria-pressed={category === "official"}
-          onClick={() => onCategoryChange("official")}
-        >
-          <OriginalSprite
-            atlas="menu"
-            sprite={category === "official" ? "bg_base_buttonlist_choice" : "bg_base_buttonlist"}
-            scale={1}
-            spriteType={1}
-            className="card-page-category-surface"
-            style={{ position: "absolute", left: 0, top: 0, width: category === "official" ? 240 : 228, height: category === "official" ? 88 : 84 }}
-          />
-          <span className="card-page-category-label">官方卡牌</span>
-        </button>
-
-        {category === "mine" && (
-          <>
-            <OriginalButton spriteScale={1}
-              tone="gray"
-              className="card-page-toolbar-btn"
-              disabled={busy}
-              onClick={onOpenCreateCard}
-              style={{ left: `calc(${centerX} - 388px)`, top: toolbarTop, width: 124, height: 48 }}
-            >
-              新建卡牌
-            </OriginalButton>
-            <OriginalButton spriteScale={1}
-              tone="gray"
-              className="card-page-toolbar-btn"
-              disabled={busy}
-              onClick={onImportFiles}
-              style={{ left: `calc(${centerX} - 254px)`, top: toolbarTop, width: 124, height: 48 }}
-            >
-              导入文件
-            </OriginalButton>
-            <OriginalButton spriteScale={1}
-              tone="gray"
-              className="card-page-toolbar-btn"
-              disabled={busy}
-              onClick={onUseLocalImage}
-              style={{ left: `calc(${centerX} - 120px)`, top: toolbarTop, width: 160, height: 48 }}
-            >
-              使用本地图片
-            </OriginalButton>
-          </>
-        )}
-
+      <section className="card-page-root" aria-label="卡牌库" data-card-list-prefab="memberlist" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+        {/* Left full-height dotBack strip + fixed non-scrolling categories */}
         <div
-          className="card-page-search"
-          style={{ left: searchLeft, top: `calc(${centerY} + ${TOOLBAR_CY_OFFSET - 20}px)`, width: searchWidth }}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 240,
+            height: "100%",
+            backgroundImage: dotBackUrl ? `url(${JSON.stringify(dotBackUrl)})` : undefined,
+            backgroundRepeat: "repeat",
+            backgroundSize: "16px 16px",
+            zIndex: 1,
+            pointerEvents: "none",
+          }}
         >
-          <OriginalFormInput
-            className="card-page-search-input"
-            value={activeFilter.keyword}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            onChange={(event) => setKeyword(event.target.value)}
+          <CategoryCellButton
+            label="我的卡牌"
+            active={category === "mine"}
+            top={`calc(${pageCenterY} + ${CATEGORY_TOP_Y}px)`}
+            onClick={() => onCategoryChange("mine")}
           />
-          {activeFilter.keyword && (
-            <button
-              data-input-only=""
-              type="button"
-              className="card-page-search-clear"
-              aria-label="清空搜索"
-              onClick={() => setKeyword("")}
-            >
-              ×
-            </button>
-          )}
+          <CategoryCellButton
+            label="官方卡牌"
+            active={category === "official"}
+            top={`calc(${pageCenterY} + ${CATEGORY_TOP_Y + CATEGORY_PITCH}px)`}
+            onClick={() => onCategoryChange("official")}
+          />
         </div>
 
-        <OriginalButton spriteScale={1}
-          tone="gray"
-          className="card-page-toolbar-btn"
-          onClick={onOpenFilterDialog}
-          style={{ left: `calc(${centerX} + 291px)`, top: toolbarTop, width: 200, height: 48 }}
+        {/* Authored memberlist container centered in design coordinates */}
+        <div
+          className="original-prefab-origin"
+          style={{
+            left: "var(--ui-page-window-center-x)",
+            top: "var(--ui-page-window-center-y)",
+            zIndex: 2,
+            pointerEvents: "auto",
+          }}
         >
-          {CARD_SORT_BY_LABELS[activeFilter.sortBy]}
-        </OriginalButton>
+          <OriginalPrefabView model={listModel} root={LIST_CONTAINER_NODE_ID} bindings={listBindings} />
 
-        {filteredActive && (
-          <div
-            className="card-page-sort-badge"
-            style={{ left: `calc(${centerX} + ${462 - 42}px)`, top: `calc(${centerY} + ${-261 - 14}px)` }}
-          >
-            <OriginalSprite
-              atlas="menu"
-              sprite="label_round_pink"
-              scale={1}
-              spriteType={1}
-              style={{ position: "absolute", inset: 0, width: 84, height: 28 }}
-            />
-            <span className="card-page-sort-badge-text">已筛选</span>
-          </div>
-        )}
+          {/* Additional 120x48 toolbar buttons matching WaitingRoomLabelButton geometry */}
+          {category === "mine" && (
+            <>
+              <OriginalButton
+                spriteScale={1}
+                tone="gray"
+                disabled={busy}
+                onClick={onImportFiles}
+                style={{
+                  position: "absolute",
+                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP - 60,
+                  top: TOOLBAR_BTN_CY - 24,
+                  width: 120,
+                  height: 48,
+                  fontSize: 20,
+                  zIndex: 25,
+                  pointerEvents: "auto",
+                }}
+              >
+                导入文件
+              </OriginalButton>
+              <OriginalButton
+                spriteScale={1}
+                tone="gray"
+                disabled={busy}
+                onClick={onUseLocalImage}
+                style={{
+                  position: "absolute",
+                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 2 - 60,
+                  top: TOOLBAR_BTN_CY - 24,
+                  width: 120,
+                  height: 48,
+                  fontSize: 20,
+                  zIndex: 25,
+                  pointerEvents: "auto",
+                }}
+              >
+                本地图片
+              </OriginalButton>
+              <OriginalButton
+                spriteScale={1}
+                tone={hasKeyword ? "pink" : "gray"}
+                onClick={openSearchDialog}
+                style={{
+                  position: "absolute",
+                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 3 - 60,
+                  top: TOOLBAR_BTN_CY - 24,
+                  width: 120,
+                  height: 48,
+                  fontSize: 20,
+                  zIndex: 25,
+                  pointerEvents: "auto",
+                }}
+              >
+                搜索
+              </OriginalButton>
+            </>
+          )}
 
-        <OriginalButton spriteScale={1}
-          tone="gray"
-          className="card-page-toolbar-btn"
-          aria-label={`排序方向：${activeFilter.sortDirection === "desc" ? "降序" : "升序"}`}
-          title={activeFilter.sortDirection === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序"}
-          onClick={toggleSortDirection}
-          style={{ left: `calc(${centerX} + 507px)`, top: toolbarTop, width: 48, height: 48 }}
-        >
-          <OriginalSprite
-            atlas="menu"
-            sprite="icon_sort"
-            scale={1}
-            spriteType={0}
-            className="card-page-sort-icon"
-            style={{
-              width: 20,
-              height: 14,
-              transform: activeFilter.sortDirection === "asc" ? "scaleY(-1)" : undefined,
-            }}
-          />
-        </OriginalButton>
-
-        <div className="card-page-panel" style={{ left: panelLeft, top: panelTop }}>
-          <OriginalSprite
-            atlas="menu"
-            sprite="bg_base_r12"
-            scale={1}
-            spriteType={1}
-            className="card-page-panel-bg"
-            style={{ position: "absolute", left: 0, top: 0, width: PANEL_WIDTH, height: PANEL_HEIGHT }}
-          />
-
-          {showOfficialStrip && (
-            <div ref={statusStripRef} className="card-page-status-strip">
-              <span>{officialRefreshing ? "正在更新官方卡牌目录……" : officialStaleBanner}</span>
+          {/* Active search indicator badge matching SortState ("已筛选") */}
+          {hasKeyword && (
+            <div
+              style={{
+                position: "absolute",
+                left: (category === "mine" ? TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 3 : TOOLBAR_FIRST_CX) + 34 - 32,
+                top: TOOLBAR_BTN_CY - 23 - 11,
+                width: 64,
+                height: 22,
+                zIndex: 66,
+                pointerEvents: "none",
+              }}
+            >
+              <OriginalSprite
+                atlas="menu"
+                sprite="label_round_pink"
+                scale={0.5}
+                spriteType={1}
+                style={{ position: "absolute", left: 0, top: 0, width: 64, height: 22 }}
+              />
+              <span
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 13,
+                  color: "#ffffff",
+                  fontWeight: 700,
+                }}
+              >
+                搜索中
+              </span>
             </div>
           )}
 
+          {/* 940x528 scroll panel matching memberlist bg_base_r12 */}
           <div
-            ref={setScrollEl}
-            className="card-page-scroll-clip"
-            style={{ top: scrollTopOffset, height: scrollHeightPx }}
-            onScroll={handleScroll}
+            style={{
+              position: "absolute",
+              left: PANEL_OFFSET_X,
+              top: PANEL_OFFSET_Y,
+              width: PANEL_WIDTH,
+              height: PANEL_HEIGHT,
+              zIndex: 22,
+              pointerEvents: "auto",
+            }}
           >
-            {category === "mine" ? (
-              loading && !hasAnyMyCards && brokenCards.length === 0 ? (
-                <div className="card-page-empty">正在加载卡牌库……</div>
-              ) : !hasAnyMyCards && brokenCards.length === 0 ? (
-                <div className="card-page-empty">{"还没有保存的卡牌。\n可新建卡牌、从「官方卡牌」导入，或导入 .gccard 文件。"}</div>
-              ) : (
-                <div className="card-page-grid-spacer" style={{ height: Math.max(totalContentHeight, clipHeight) }}>
-                  {brokenCards.length > 0 && (
-                    <div ref={brokenRef} className="card-page-broken-list">
-                      {brokenCards.map((item) => (
-                        <div key={item.cardId} className="card-page-broken-row">
-                          <div className="card-page-broken-text">
-                            <span className="card-page-broken-title">无法读取的卡牌</span>
-                            <span className="card-page-broken-reason">{item.reason}</span>
-                          </div>
-                          <OriginalButton spriteScale={1}
-                            tone="gray"
-                            className="card-page-broken-del"
-                            disabled={busy}
-                            onClick={() => onDeleteBrokenCard(item.cardId)}
-                          >
-                            删除
-                          </OriginalButton>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {myCards.length === 0 ? (
-                    <div
-                      className="card-page-empty"
-                      style={{ top: brokenHeight, bottom: 0, height: "auto" }}
-                    >
-                      未找到匹配的卡牌，可尝试更换关键词或筛选条件。
-                    </div>
-                  ) : (
-                    visibleMyItems.map(({ card, left, top }) => (
-                      <MyCardGridCell
-                        key={card.cardId}
-                        card={card}
-                        prefs={prefs}
-                        sortBy={myFilter.sortBy}
-                        left={left}
-                        top={top}
-                        onSelect={onSelectMyCard}
-                      />
-                    ))
-                  )}
-                </div>
-              )
-            ) : !officialAvailable ? (
-              <div className="card-page-empty">网页版暂不支持导入官方卡牌，请使用桌面版。</div>
-            ) : officialLoading && officialCards.length === 0 ? (
-              <div className="card-page-empty">正在加载官方卡牌目录……</div>
-            ) : officialCatalogError && officialCards.length === 0 ? (
-              <div className="card-page-empty">
-                <span>{officialCatalogError}</span>
-                <OriginalButton spriteScale={1} tone="pink" style={{ width: 140, height: 48, fontSize: 20 }} onClick={onRetryOfficialCatalog}>
-                  重试
-                </OriginalButton>
-              </div>
-            ) : officialCards.length === 0 ? (
-              <div className="card-page-empty">未找到匹配的卡牌，可尝试更换关键词或筛选条件。</div>
-            ) : (
-              <div className="card-page-grid-spacer" style={{ height: Math.max(totalContentHeight, clipHeight) }}>
-                {visibleOfficialItems.map(({ entry, left, top }) => (
-                  <OfficialCardGridCell
-                    key={entry.situationId}
-                    entry={entry}
-                    includeLimitBreak={includeLimitBreak}
-                    sortBy={officialFilter.sortBy}
-                    scrolling={thumbScrolling}
-                    left={left}
-                    top={top}
-                    onSelect={onSelectOfficialCard}
-                  />
-                ))}
+            {showOfficialStrip && (
+              <div ref={statusStripRef} className="card-page-status-strip">
+                <span>{officialRefreshing ? "正在更新官方卡牌目录……" : officialStaleBanner}</span>
               </div>
             )}
+
+            <div
+              ref={setScrollEl}
+              className="card-page-scroll-clip"
+              style={{ top: scrollTopOffset, height: scrollHeightPx }}
+              onScroll={handleScroll}
+            >
+              {category === "mine" ? (
+                loading && !hasAnyMyCards && brokenCards.length === 0 ? (
+                  <div className="card-page-empty">正在加载卡牌库……</div>
+                ) : !hasAnyMyCards && brokenCards.length === 0 ? (
+                  <div className="card-page-empty">{"还没有保存的卡牌。\n可新建卡牌、从「官方卡牌」导入，或导入 .gccard 文件。"}</div>
+                ) : (
+                  <div className="card-page-grid-spacer" style={{ height: Math.max(totalContentHeight, clipHeight) }}>
+                    {brokenCards.length > 0 && (
+                      <div ref={brokenRef} className="card-page-broken-list">
+                        {brokenCards.map((item) => (
+                          <div key={item.cardId} className="card-page-broken-row">
+                            <div className="card-page-broken-text">
+                              <span className="card-page-broken-title">无法读取的卡牌</span>
+                              <span className="card-page-broken-reason">{item.reason}</span>
+                            </div>
+                            <OriginalButton
+                              spriteScale={1}
+                              tone="gray"
+                              className="card-page-broken-del"
+                              disabled={busy}
+                              onClick={() => onDeleteBrokenCard(item.cardId)}
+                            >
+                              删除
+                            </OriginalButton>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {myCards.length === 0 ? (
+                      <div className="card-page-empty" style={{ top: brokenHeight, bottom: 0, height: "auto" }}>
+                        未找到匹配的卡牌，可尝试更换关键词或筛选条件。
+                      </div>
+                    ) : (
+                      visibleMyItems.map(({ card, left, top }) => (
+                        <MyCardGridCell
+                          key={card.cardId}
+                          card={card}
+                          prefs={prefs}
+                          sortBy={myFilter.sortBy}
+                          left={left}
+                          top={top}
+                          onSelect={onSelectMyCard}
+                        />
+                      ))
+                    )}
+                  </div>
+                )
+              ) : !officialAvailable ? (
+                <div className="card-page-empty">网页版暂不支持导入官方卡牌，请使用桌面版。</div>
+              ) : officialLoading && officialCards.length === 0 ? (
+                <div className="card-page-empty">正在加载官方卡牌目录……</div>
+              ) : officialCatalogError && officialCards.length === 0 ? (
+                <div className="card-page-empty">
+                  <span>{officialCatalogError}</span>
+                  <OriginalButton spriteScale={1} tone="pink" style={{ width: 140, height: 48, fontSize: 20 }} onClick={onRetryOfficialCatalog}>
+                    重试
+                  </OriginalButton>
+                </div>
+              ) : officialCards.length === 0 ? (
+                <div className="card-page-empty">未找到匹配的卡牌，可尝试更换关键词或筛选条件。</div>
+              ) : (
+                <div className="card-page-grid-spacer" style={{ height: Math.max(totalContentHeight, clipHeight) }}>
+                  {visibleOfficialItems.map(({ entry, left, top }) => (
+                    <OfficialCardGridCell
+                      key={entry.situationId}
+                      entry={entry}
+                      includeLimitBreak={includeLimitBreak}
+                      sortBy={officialFilter.sortBy}
+                      scrolling={thumbScrolling}
+                      left={left}
+                      top={top}
+                      onSelect={onSelectOfficialCard}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            {scrollEl && <OriginalScrollBar target={scrollEl} />}
           </div>
-          {scrollEl && <OriginalScrollBar target={scrollEl} />}
         </div>
+
+        {/* Search dialog rendered outside UiPageViewport scaling */}
+        {createPortal(
+          <OriginalChoiceDialog
+            open={searchOpen}
+            title="搜索卡牌"
+            onClose={() => setSearchOpen(false)}
+            choices={[
+              { label: "清空", tone: "gray", disabled: !searchDraft.trim() && !activeFilter.keyword, action: () => { applyKeyword(""); setSearchDraft(""); setSearchOpen(false); } },
+              { label: "取消", tone: "gray", action: () => setSearchOpen(false) },
+              { label: "确定", tone: "pink", action: confirmSearch },
+            ]}
+          >
+            <div style={{ padding: "26px 8px 0", display: "flex", justifyContent: "center" }}>
+              <OriginalFormInput
+                aria-label="搜索关键词"
+                value={searchDraft}
+                placeholder={searchPlaceholder}
+                autoFocus
+                className="card-page-search-input"
+                style={{ width: "100%" }}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    confirmSearch();
+                  }
+                }}
+              />
+            </div>
+          </OriginalChoiceDialog>,
+          document.body,
+        )}
       </section>
     </UiPageViewport>
   );

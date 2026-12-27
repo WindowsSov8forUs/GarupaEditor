@@ -1654,7 +1654,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         vm.showDialog("界面音效播放失败。", "error");
       }}>
     <OriginalMenuBackground type={shownPage === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
-      : shownPage === "search" ? 1 : shownPage === "cardDetail" ? 0 : shownPage === "song" || shownPage === "songEdit" || shownPage === "cards" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
+      : shownPage === "search" ? 1 : shownPage === "cardDetail" ? 0 : shownPage === "cards" ? 5 : shownPage === "song" || shownPage === "songEdit" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
       >
