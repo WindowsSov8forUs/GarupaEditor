@@ -32,6 +32,8 @@ import "./cardPages.css";
 const MEMBER_LIST_PREFAB = cardProfile.prefabs.memberList as unknown as OriginalPrefab;
 const CATEGORY_CELL_PREFAB = cardProfile.prefabs.memberListCategoryCell as unknown as OriginalPrefab;
 const LIST_CONTAINER_NODE_ID = 13;
+const LIST_BASE = new OriginalPrefabModel(MEMBER_LIST_PREFAB);
+const SUB_TOOLBAR_BUTTON = LIST_BASE.subtree(28);
 
 // Original memberlist coordinates (1334x750, center-origin Y-up -> pixel = (667+x, 375-y)):
 // - Left dotBack strip: 240 wide, flush left, full height.
@@ -44,7 +46,7 @@ const CARD_SIZE = 108;
 const GRID_GAP = 20;
 const GRID_STEP = CARD_SIZE + GRID_GAP; // 128
 const GRID_PAD_LEFT = 27;
-const GRID_PAD_TOP = 26;
+const GRID_PAD_TOP = 30.6;
 const GRID_PAD_BOTTOM = 20;
 const PANEL_WIDTH = 940;
 const PANEL_HEIGHT = 528;
@@ -243,6 +245,49 @@ function CategoryCellButton({
       style={{ position: "absolute", left: 0, top, width: 240, height: 88, pointerEvents: "auto" }}
     >
       <OriginalPrefabView model={cellModel} root={4} bindings={cellBindings} />
+    </div>
+  );
+}
+
+function ToolbarPrefabButton({
+  label,
+  active = false,
+  disabled = false,
+  left,
+  top,
+  onClick,
+}: {
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  left: number;
+  top: number;
+  onClick: () => void;
+}) {
+  const btnModel = useMemo(
+    () =>
+      new OriginalPrefabModel(SUB_TOOLBAR_BUTTON, {
+        components: {
+          169: { mSpriteName: active ? "button_pink" : "button_gray" },
+          147: { mText: label, mColor: active ? WHITE_TEXT : DARK_TEXT },
+        },
+      }),
+    [active, label],
+  );
+  const btnBindings = useMemo<OriginalViewBindings>(
+    () => ({
+      buttons: {
+        164: { action: !disabled ? onClick : undefined, disabled, label },
+      },
+    }),
+    [disabled, label, onClick],
+  );
+  return (
+    <div
+      className="original-prefab-origin"
+      style={{ left, top, zIndex: 25, pointerEvents: "auto" }}
+    >
+      <OriginalPrefabView model={btnModel} root={28} bindings={btnBindings} />
     </div>
   );
 }
@@ -476,9 +521,9 @@ export function CardLibraryPage({
 
   const listModel = useMemo(() => {
     const isAsc = activeFilter.sortDirection === "asc";
-    const isOfficial = category === "official";
     return new OriginalPrefabModel(MEMBER_LIST_PREFAB, {
       nodes: {
+        28: { active: false }, // WaitingRoomLabelButton (instantiated uniformly for toolbar buttons)
         42: { active: false }, // SkillPracticeFilter
         45: { active: false }, // SpecialTrainingFilter
         7: { active: filteredActive }, // SortState ("已筛选")
@@ -487,13 +532,11 @@ export function CardLibraryPage({
         50: { scaleY: isAsc ? -1 : 1 }, // sort triangle flipped when ascending
       },
       components: {
-        169: { mSpriteName: isOfficial && hasKeyword ? "button_pink" : "button_gray" },
-        147: { mText: isOfficial ? "搜索" : "新建卡牌", mColor: isOfficial && hasKeyword ? WHITE_TEXT : DARK_TEXT },
         167: { mText: CARD_SORT_BY_LABELS[activeFilter.sortBy] },
         137: { mText: "已筛选" },
       },
     });
-  }, [activeFilter.sortBy, activeFilter.sortDirection, category, filteredActive, hasKeyword]);
+  }, [activeFilter.sortBy, activeFilter.sortDirection, filteredActive]);
 
   const listActionsRef = useRef({ openSearchDialog, toggleSortDirection });
   listActionsRef.current = { openSearchDialog, toggleSortDirection };
@@ -501,9 +544,6 @@ export function CardLibraryPage({
   const listBindings = useMemo<OriginalViewBindings>(() => ({
     omit: LIST_OMIT_IDS,
     buttons: {
-      164: category === "mine"
-        ? { action: !busy ? onOpenCreateCard : undefined, disabled: busy, label: "新建卡牌" }
-        : { action: () => listActionsRef.current.openSearchDialog(), disabled: false, label: "搜索" },
       146: {
         action: onOpenFilterDialog,
         disabled: !onOpenFilterDialog,
@@ -565,63 +605,46 @@ export function CardLibraryPage({
         >
           <OriginalPrefabView model={listModel} root={LIST_CONTAINER_NODE_ID} bindings={listBindings} />
 
-          {/* Additional 120x48 toolbar buttons matching WaitingRoomLabelButton geometry */}
-          {category === "mine" && (
+          {/* Toolbar buttons instantiated uniformly from WaitingRoomLabelButton (120x48, pitch 128) */}
+          {category === "mine" ? (
             <>
-              <OriginalButton
-                spriteScale={1}
-                tone="gray"
+              <ToolbarPrefabButton
+                label="新建卡牌"
                 disabled={busy}
+                left={TOOLBAR_FIRST_CX}
+                top={TOOLBAR_BTN_CY}
+                onClick={onOpenCreateCard}
+              />
+              <ToolbarPrefabButton
+                label="导入文件"
+                disabled={busy}
+                left={TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP}
+                top={TOOLBAR_BTN_CY}
                 onClick={onImportFiles}
-                style={{
-                  position: "absolute",
-                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP - 60,
-                  top: TOOLBAR_BTN_CY - 24,
-                  width: 120,
-                  height: 48,
-                  fontSize: 20,
-                  zIndex: 25,
-                  pointerEvents: "auto",
-                }}
-              >
-                导入文件
-              </OriginalButton>
-              <OriginalButton
-                spriteScale={1}
-                tone="gray"
+              />
+              <ToolbarPrefabButton
+                label="本地图片"
                 disabled={busy}
+                left={TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 2}
+                top={TOOLBAR_BTN_CY}
                 onClick={onUseLocalImage}
-                style={{
-                  position: "absolute",
-                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 2 - 60,
-                  top: TOOLBAR_BTN_CY - 24,
-                  width: 120,
-                  height: 48,
-                  fontSize: 20,
-                  zIndex: 25,
-                  pointerEvents: "auto",
-                }}
-              >
-                本地图片
-              </OriginalButton>
-              <OriginalButton
-                spriteScale={1}
-                tone={hasKeyword ? "pink" : "gray"}
+              />
+              <ToolbarPrefabButton
+                label="搜索"
+                active={hasKeyword}
+                left={TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 3}
+                top={TOOLBAR_BTN_CY}
                 onClick={openSearchDialog}
-                style={{
-                  position: "absolute",
-                  left: TOOLBAR_FIRST_CX + TOOLBAR_BTN_STEP * 3 - 60,
-                  top: TOOLBAR_BTN_CY - 24,
-                  width: 120,
-                  height: 48,
-                  fontSize: 20,
-                  zIndex: 25,
-                  pointerEvents: "auto",
-                }}
-              >
-                搜索
-              </OriginalButton>
+              />
             </>
+          ) : (
+            <ToolbarPrefabButton
+              label="搜索"
+              active={hasKeyword}
+              left={TOOLBAR_FIRST_CX}
+              top={TOOLBAR_BTN_CY}
+              onClick={openSearchDialog}
+            />
           )}
 
           {/* Active search indicator badge matching SortState ("已筛选") */}
@@ -762,7 +785,7 @@ export function CardLibraryPage({
                 </div>
               )}
             </div>
-            {scrollEl && <OriginalScrollBar target={scrollEl} />}
+            {scrollEl && <OriginalScrollBar target={scrollEl} trackInset={5} />}
           </div>
         </div>
 

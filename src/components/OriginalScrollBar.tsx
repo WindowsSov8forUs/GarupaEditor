@@ -21,7 +21,7 @@ function measure(element: HTMLElement): Metrics {
 }
 
 /** The bar for `target`, drawn in its offset parent while it can scroll; the thumb drags it. */
-export function OriginalScrollBar({ target }: { target: HTMLElement }) {
+export function OriginalScrollBar({ target, trackInset = TRACK_INSET }: { target: HTMLElement; trackInset?: number }) {
   const [metrics, setMetrics] = useState(() => measure(target));
   const drag = useRef<{ pointer: number; y: number; scrollTop: number } | null>(null);
   useEffect(() => {
@@ -45,11 +45,11 @@ export function OriginalScrollBar({ target }: { target: HTMLElement }) {
   const host = target.offsetParent;
   const maximum = metrics.scrollHeight - metrics.height;
   if (!(host instanceof HTMLElement) || maximum <= 1) return null;
-  const track = Math.max(0, metrics.height - 2 * TRACK_INSET);
+  const track = Math.max(0, metrics.height - 2 * trackInset);
   const thumb = Math.min(track, Math.max(MIN_THUMB, track * metrics.height / metrics.scrollHeight));
   const thumbTop = (track - thumb) * Math.min(1, Math.max(0, metrics.scrollTop / maximum));
   return createPortal(<div className="original-scroll-bar" aria-hidden="true" style={{ position: "absolute",
-    left: metrics.left + metrics.width + BAR_OFFSET, top: metrics.top + TRACK_INSET, width: BAR_WIDTH, height: track,
+    left: metrics.left + metrics.width + BAR_OFFSET, top: metrics.top + trackInset, width: BAR_WIDTH, height: track,
     zIndex: 20 }}>
     <OriginalSprite sprite="scrollbar_base" atlas="menu" scale={1} spriteType={1}
       style={{ position: "absolute", left: 0, top: 0, width: BAR_WIDTH, height: track, pointerEvents: "none" }} />

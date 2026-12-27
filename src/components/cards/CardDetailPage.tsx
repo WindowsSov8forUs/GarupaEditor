@@ -23,6 +23,7 @@ import { OriginalPrefabView, type OriginalViewBindings } from "../OriginalPrefab
 import { OriginalButton, OriginalSprite } from "../OriginalUi";
 import { UiPageViewport } from "../UiViewport";
 import { useUiViewport } from "../useUiViewport";
+import { useOriginalFontRevision } from "../useOriginalFontRevision";
 import { useCardMediaUrl } from "./useCardMediaUrl";
 import "./cardPages.css";
 
@@ -87,6 +88,7 @@ const BASE_OMIT_IDS = new Set<number>([
   1239, 1490, // total & total bonus labels (rendered inline)
   1718, 1234, 1207, 1694, // Level Lv. X / Y (rendered inline for multi-digit alignment)
   1412, 1348, 1317, 1470, // Skill Lv. X / Y (rendered inline for multi-digit alignment)
+  1735, 1738, // Title prefix & character name (single-line shrink with floor & ellipsis)
 ]);
 
 export interface OfficialCardDetailPayload {
@@ -130,6 +132,69 @@ export interface CardDetailPageProps {
 
 type DetailTab = "stats" | "more";
 type ZoomPhase = "idle" | "expanding" | "expanded" | "shrinking";
+
+function SingleLineFitLabel({
+  text,
+  left,
+  top,
+  width,
+  height,
+  fontSize,
+  minFontSize,
+}: {
+  text: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  minFontSize: number;
+}) {
+  const fontRevision = useOriginalFontRevision();
+  const outerRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = textRef.current;
+    if (!outer || !inner) return;
+    const outerRect = outer.getBoundingClientRect();
+    const scale = outerRect.width > 0 ? outerRect.width / width : 1;
+    const prevMaxWidth = inner.style.maxWidth;
+    const prevOverflow = inner.style.overflow;
+    const prevFlexShrink = inner.style.flexShrink;
+    inner.style.maxWidth = "none";
+    inner.style.overflow = "visible";
+    inner.style.flexShrink = "0";
+    let size = fontSize;
+    outer.style.fontSize = `${size}px`;
+    while (size > minFontSize && inner.getBoundingClientRect().width / scale > width + 0.25) {
+      size = Math.max(minFontSize, Math.round((size - 0.5) * 10) / 10);
+      outer.style.fontSize = `${size}px`;
+    }
+    inner.style.maxWidth = prevMaxWidth;
+    inner.style.overflow = prevOverflow;
+    inner.style.flexShrink = prevFlexShrink;
+  }, [fontRevision, fontSize, minFontSize, text, width]);
+
+  return (
+    <div
+      ref={outerRef}
+      className="card-detail-single-line-label"
+      title={text}
+      style={{
+        left,
+        top,
+        width,
+        height,
+        transform: "translateY(-50%)",
+        fontSize,
+      }}
+    >
+      <span ref={textRef} className="card-detail-single-line-text">{text}</span>
+    </div>
+  );
+}
 
 function DarkHeaderBox({
   top,
@@ -441,6 +506,7 @@ export function CardDetailPage({
 
   const detailModel = useMemo(() => {
     const nodes: Record<number, { active?: boolean; x?: number; y?: number; scaleX?: number; scaleY?: number }> = {
+      31: { active: false }, // ReductionButton (collapse overlay belongs to expand portal)
       76: { active: false }, // masterrank badge on card
       22: { active: false }, // EpisodeButton UnacquiredIcon
       29: { active: false }, // MemorialEpisodeButton UnacquiredIcon
@@ -456,7 +522,7 @@ export function CardDetailPage({
       253: { active: false }, // hidden duplicate SPTraning label
       363: { active: mode === "official" }, // SPTraningParent checkbox ("含满突破")
       87: { active: includeLimitBreak }, // CheckIcon
-      386: { active: busy }, // DisableCover
+      386: { active: false }, // DisableCover (keep import checkbox un-grayed while busy)
       526: { active: false }, // GrayoutCover
       274: { active: mode === "official" }, // EpisodeButton lockIcon
       476: { active: mode === "official" }, // MemorialEpisodeButton lockIconBase
@@ -478,8 +544,6 @@ export function CardDetailPage({
     });
 
     const components: Record<number, Record<string, any>> = {
-      1735: { mText: title || "无称号", mMaxLineCount: 1 },
-      1738: { mText: characterName },
       1515: { mSpriteName: attrSprite },
       1709: { mText: "首页与结算图片", mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : DARK_TEXT },
       1606: { mText: displayStatusText, mDepth: busy ? 25 : 15, mColor: busy ? WHITE_TEXT : isDisplay ? PINK_TEXT : DARK_TEXT },
@@ -523,7 +587,7 @@ export function CardDetailPage({
       1399: (
         <div className="card-detail-band-slot" title={bandName}>
           {officialBandLogoUrl ? (
-            <img src={officialBandLogoUrl} alt={bandName} draggable={false} style={{ maxWidth: 156, maxHeight: 74, objectFit: "contain", display: "block" }} />
+            <img src={officialBandLogoUrl} alt={bandName} draggable={false} style={{ maxWidth: 170, maxHeight: 80, objectFit: "contain", display: "block" }} />
           ) : customBandUrl ? (
             <img src={customBandUrl} alt={bandName} draggable={false} style={{ maxWidth: 120, maxHeight: 68, objectFit: "contain", display: "block" }} />
           ) : (
@@ -639,6 +703,26 @@ export function CardDetailPage({
             style={{ left: "var(--ui-page-window-center-x)", top: "var(--ui-page-window-center-y)", pointerEvents: "auto" }}
           >
               <OriginalPrefabView model={detailModel} root={VIEW1_NODE_ID} bindings={bindings} />
+
+              {/* Single-line title & character name: shrink to >= 60% of authored font size, then ellipsis with hover title */}
+              <SingleLineFitLabel
+                text={title || "无称号"}
+                left={-358}
+                top={-190}
+                width={285}
+                height={46}
+                fontSize={20}
+                minFontSize={12}
+              />
+              <SingleLineFitLabel
+                text={characterName}
+                left={-358}
+                top={-162}
+                width={285}
+                height={44}
+                fontSize={24}
+                minFontSize={14.4}
+              />
 
               {/* Exact inline stat rows so multi-digit values and pink (+N) bonuses never overlap */}
               {activeTab === "stats" && (

@@ -36,9 +36,28 @@ const DECK_SORT_BASE = new OriginalPrefabModel(DECK_SORT_PREFAB);
 const SKILL_FILTER_BASE = new OriginalPrefabModel(SKILL_FILTER_PREFAB);
 const BAND_GROUP_BASE = new OriginalPrefabModel(BAND_GROUP_PREFAB);
 
+function reorderButtonComponents(prefab: OriginalPrefab, orderedNodeIds: readonly number[]): OriginalPrefab {
+  const rank = new Map(orderedNodeIds.map((id, idx) => [id, idx]));
+  const buttons = prefab.components
+    .filter((c) => c.kind === "StarUIButton" && rank.has(c.node))
+    .sort((a, b) => (rank.get(a.node) ?? 0) - (rank.get(b.node) ?? 0));
+  let cursor = 0;
+  return {
+    ...prefab,
+    components: prefab.components.map((c) =>
+      c.kind === "StarUIButton" && rank.has(c.node) ? buttons[cursor++]! : c,
+    ),
+  };
+}
+
+const ORDERED_SKILL_FILTER_PREFAB = reorderButtonComponents(
+  SKILL_FILTER_PREFAB,
+  [36, 40, 13, 37, 29, 9, 19],
+);
+
 const SUB_FILTER_HEADER = DECK_SORT_BASE.subtree(216);
-const SUB_ATTR_FILTER = DECK_SORT_BASE.subtree(236);
-const SUB_RARITY_FILTER = DECK_SORT_BASE.subtree(131);
+const SUB_ATTR_FILTER = reorderButtonComponents(DECK_SORT_BASE.subtree(236), [220, 31, 37, 157]);
+const SUB_RARITY_FILTER = reorderButtonComponents(DECK_SORT_BASE.subtree(131), [213, 61, 202, 182, 47]);
 const SUB_CHAR_HEADER = DECK_SORT_BASE.subtree(78);
 const SUB_ALL_SELECT_BTN = DECK_SORT_BASE.subtree(141);
 const SUB_DETAIL_HEADER = DECK_SORT_BASE.subtree(237);
@@ -240,6 +259,7 @@ function SingleCheckBoxView({
           36: { scaleX: scale, scaleY: scale },
         },
         components: {
+          114: { m_Size: { x: 380, y: 52 }, m_Offset: { x: 160, y: 0 } },
           169: { mText: label, mMaxLineCount: 1, mWidth: labelWidth },
         },
       }),
@@ -282,6 +302,7 @@ function SortRadioCell({
           1: { active: selected },
         },
         components: {
+          9: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 80, y: 0 } },
           14: { mText: label, mFontSize: 22, mMaxLineCount: 1, mWidth: 160 },
         },
       }),
@@ -414,6 +435,10 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
       new OriginalPrefabModel(SUB_ATTR_FILTER, {
         components: {
           895: { mText: "属性" },
+          586: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
+          519: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
+          524: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
+          566: { m_Size: { x: 204, y: 60 }, m_Offset: { x: 76, y: 0 } },
           881: { mText: CARD_ATTRIBUTE_LABELS.powerful, mWidth: 118, mMaxLineCount: 1, mFontSize: 20 },
           625: { mText: CARD_ATTRIBUTE_LABELS.cool, mWidth: 118, mMaxLineCount: 1, mFontSize: 20 },
           643: { mText: CARD_ATTRIBUTE_LABELS.pure, mWidth: 118, mMaxLineCount: 1, mFontSize: 20 },
@@ -438,7 +463,17 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
   }, [draft.attributes]);
 
   const rarityModel = useMemo(
-    () => new OriginalPrefabModel(SUB_RARITY_FILTER, { components: { 874: { mText: "稀有度" } } }),
+    () =>
+      new OriginalPrefabModel(SUB_RARITY_FILTER, {
+        components: {
+          874: { mText: "稀有度" },
+          579: { m_Size: { x: 150, y: 60 }, m_Offset: { x: 45, y: 0 } },
+          530: { m_Size: { x: 130, y: 60 }, m_Offset: { x: 35, y: 0 } },
+          575: { m_Size: { x: 130, y: 60 }, m_Offset: { x: 35, y: 0 } },
+          571: { m_Size: { x: 130, y: 60 }, m_Offset: { x: 35, y: 0 } },
+          527: { m_Size: { x: 110, y: 60 }, m_Offset: { x: 25, y: 0 } },
+        },
+      }),
     [],
   );
   const rarityBindings = useMemo<OriginalViewBindings>(() => {
@@ -537,7 +572,16 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
   );
 
   const skillFilterModel = useMemo(() => {
-    const components: Record<number, Record<string, unknown>> = { 135: { mText: "技能" } };
+    const components: Record<number, Record<string, unknown>> = {
+      135: { mText: "技能" },
+      114: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      118: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      102: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      115: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      111: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      98: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+      109: { m_Size: { x: 380, y: 64 }, m_Offset: { x: 160, y: 0 } },
+    };
     for (const slot of SKILL_SLOT_MAP) {
       components[slot.lblId] = {
         mText: CARD_SKILL_CATEGORY_LABELS[slot.key],
@@ -545,7 +589,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
         mMaxLineCount: 1,
       };
     }
-    return new OriginalPrefabModel(SKILL_FILTER_PREFAB, {
+    return new OriginalPrefabModel(ORDERED_SKILL_FILTER_PREFAB, {
       nodes: { [UNUSED_SKILL_SLOT_NODE]: { active: false } },
       components,
     });
@@ -566,7 +610,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
     [],
   );
   const sortHeaderModel = useMemo(
-    () => new OriginalPrefabModel(SUB_SORT_HEADER, { components: { 601: { mText: "排序", mFontSize: 20 } } }),
+    () => new OriginalPrefabModel(SUB_SORT_HEADER, { components: { 601: { mText: "排序" } } }),
     [],
   );
   const dotLineModel = useMemo(() => new OriginalPrefabModel(SUB_DOT_LINE), []);
@@ -782,7 +826,7 @@ export function MemberFilterDialog(props: MemberFilterDialogProps) {
           </div>
         </div>
       </div>
-      {scrollEl && <OriginalScrollBar target={scrollEl} />}
+      {scrollEl && <OriginalScrollBar target={scrollEl} trackInset={5} />}
     </OriginalAuthoredDialog>
   );
 }

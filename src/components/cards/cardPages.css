@@ -56,6 +56,8 @@
   overflow-x: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 4px, #000 calc(100% - 4px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 4px, #000 calc(100% - 4px), transparent 100%);
   z-index: 1;
 }
 
@@ -164,7 +166,29 @@ button.original-button.card-page-broken-del {
   position: absolute;
   inset: 0;
   pointer-events: auto;
+  touch-action: pan-y;
   will-change: transform, opacity;
+}
+
+.card-detail-single-line-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: #505050;
+  line-height: 1.2;
+  pointer-events: auto;
+  cursor: default;
+  z-index: 10;
+}
+
+.card-detail-single-line-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .card-detail-prefab-layer.is-zoom-open {
@@ -219,8 +243,8 @@ button.original-button.card-page-broken-del {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 156px;
-  height: 74px;
+  width: 170px;
+  height: 80px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -311,6 +335,8 @@ button.original-button.card-page-broken-del {
   overscroll-behavior: contain;
   scrollbar-width: none;
   touch-action: pan-y;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
 }
 
 .card-filter-scroll::-webkit-scrollbar {
