@@ -128,5 +128,86 @@ test("sortOfficialCardEntries supports releaseOrder, situationId, rarity, and li
   assert.deepEqual(cards.sortOfficialCardEntries([a, b], "rarity", "desc").map((x) => x.situationId), [200, 100]);
   assert.deepEqual(cards.sortOfficialCardEntries([a, b], "performance", "desc", false).map((x) => x.situationId), [100, 200]);
   assert.deepEqual(cards.sortOfficialCardEntries([a, b], "performance", "desc", true).map((x) => x.situationId), [200, 100]);
-  assert.deepEqual(cards.sortOfficialCardEntries([a, b], "totalPower", "desc", false).map((x) => x.situationId), [200, 100]);
+  assert.deepEqual(cards.sortOfficialCardEntries([a, b], "total", "desc", false).map((x) => x.situationId), [200, 100]);
+});
+
+test("filterAndSortOfficialCards pins exact #id/id matches, respects includeFullLimitBreak, and combines filters", async () => {
+  const { filterAndSortOfficialCards } = await server.ssrLoadModule("/src/cards/officialImport.ts");
+  const { DEFAULT_OFFICIAL_CARDS_FILTER } = await server.ssrLoadModule("/src/cards/cardDisplayMeta.ts");
+  const mk = (id, charId, bandId, rarity, attr, basePerf, lbPerf, skill) => ({
+    situationId: id,
+    cardId: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+    title: `T${id}`,
+    characterId: charId,
+    characterName: `C${charId}`,
+    bandId,
+    bandName: `B${bandId}`,
+    rarity,
+    attribute: attr,
+    statsWithoutLimitBreak: { performance: basePerf, technique: 10000, visual: 10000 },
+    statsWithFullLimitBreak: { performance: lbPerf, technique: 10000, visual: 10000 },
+    releasedAtByServer: { jp: id * 1000 },
+    availableServers: ["jp"],
+    expectedVariants: ["normal"],
+    ...(skill ? { skill } : {}),
+  });
+  const list = [
+    mk(19, 1, 1, 4, "happy", 10000, 15000, undefined),
+    mk(119, 1, 1, 5, "happy", 12000, 12000, { name: "S", description: "", durationSec: 7, timedEffects: [{ kind: "score_up", boostPct: 110, condition: { kind: "always" } }] }),
+    mk(219, 6, 2, 4, "cool", 11000, 13000, undefined),
+  ];
+
+  // Exact ID pinning for both "19" and "#19"
+  for (const kw of ["19", "#19"]) {
+    const pinned = filterAndSortOfficialCards(list, { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: kw, sortBy: "situationId", sortDirection: "desc" });
+    assert.deepEqual(pinned.map((x) => x.situationId), [19, 219, 119]);
+  }
+
+  // includeFullLimitBreak changes sort order
+  const baseOrder = filterAndSortOfficialCards(list, { ...DEFAULT_OFFICIAL_CARDS_FILTER, sortBy: "performance", sortDirection: "desc" }, false);
+  assert.deepEqual(baseOrder.map((x) => x.situationId), [119, 219, 19]);
+  const lbOrder = filterAndSortOfficialCards(list, { ...DEFAULT_OFFICIAL_CARDS_FILTER, sortBy: "performance", sortDirection: "desc" }, true);
+  assert.deepEqual(lbOrder.map((x) => x.situationId), [19, 219, 119]);
+
+  // Multi-select attribute OR + skill AND
+  const narrowed = filterAndSortOfficialCards(list, {
+    ...DEFAULT_OFFICIAL_CARDS_FILTER,
+    attributes: ["happy", "cool"],
+    skills: ["none"],
+    rarities: [4],
+    sortBy: "situationId",
+    sortDirection: "asc",
+  });
+  assert.deepEqual(narrowed.map((x) => x.situationId), [19, 219]);
+});
+
+test("official card display name uses spaced surname and given name while search ignores spaces and keeps 米歇尔", async () => {
+  const { filterAndSortOfficialCards } = await server.ssrLoadModule("/src/cards/officialImport.ts");
+  const { DEFAULT_OFFICIAL_CARDS_FILTER, resolveCharacterName } = await server.ssrLoadModule("/src/cards/cardDisplayMeta.ts");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 15 }, { 15: "米歇尔" }), "奥泽 美咲");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 2 }, { 2: "花园多惠" }), "花园 多惠");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 999 }, { 999: "新角色" }), "新角色");
+
+  const base = {
+    title: "测试称号",
+    bandId: 3,
+    bandName: "Hello, Happy World!",
+    rarity: 4,
+    attribute: "happy",
+    resourceSetName: "res015999",
+    hasTraining: false,
+    statsWithoutLimitBreak: { performance: 10000, technique: 10000, visual: 10000 },
+    statsWithFullLimitBreak: { performance: 10000, technique: 10000, visual: 10000 },
+    releasedAtByServer: { cn: 1000 },
+    availableServers: ["cn"],
+    expectedVariants: ["normal"],
+    cutInPlacementByVariant: {},
+  };
+  const misaki = { ...base, situationId: 999, cardId: "00000000-0000-4000-8000-000000000999", characterId: 15, characterName: "米歇尔" };
+  const tae = { ...base, situationId: 1000, cardId: "00000000-0000-4000-8000-000000001000", characterId: 2, characterName: "花园 多惠", bandId: 1, bandName: "Poppin'Party" };
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "米歇尔" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "奥泽美咲" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "奥泽 美咲" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "花园多惠" }).map((x) => x.situationId), [1000]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "花园 多惠" }).map((x) => x.situationId), [1000]);
 });

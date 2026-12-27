@@ -1,6 +1,6 @@
 import { inspectPng } from "../resources/normalizeImagePng";
 import { observeResourceIntegrity } from "../resources/sha256";
-import { formatCardDisplayName } from "./cardDisplayMeta";
+import { formatCardDisplayName, normalizeCardSearchText, resolveCharacterName } from "./cardDisplayMeta";
 import {
   CARD_FORMAT,
   CARD_SCHEMA_VERSION,
@@ -10,6 +10,7 @@ import {
   type CustomCardManifest,
   type MediaRef,
 } from "./manifest";
+import { getCardSkillCategories, type OfficialCardFilterState, type OfficialCardSortBy } from "./cardDisplayMeta";
 import type { OfficialCardCatalogEntry, OfficialCardVariantImages } from "./officialCatalog";
 
 export type OfficialImportOutcome =
@@ -155,25 +156,6 @@ export async function buildManifestFromOfficialEntry(
   return { manifest, media, outcome };
 }
 
-export type OfficialCardSortKey =
-  | "releaseOrder"
-  | "situationId"
-  | "rarity"
-  | "totalPower"
-  | "performance"
-  | "technique"
-  | "visual";
-
-export const OFFICIAL_CARD_SORT_LABELS: Readonly<Record<OfficialCardSortKey, string>> = Object.freeze({
-  releaseOrder: "发布顺序",
-  situationId: "卡牌编号",
-  rarity: "稀有度",
-  totalPower: "综合能力",
-  performance: "演出",
-  technique: "技巧",
-  visual: "形象",
-});
-
 function earliestReleaseAt(entry: OfficialCardCatalogEntry): number {
   let min = Number.POSITIVE_INFINITY;
   for (const val of Object.values(entry.releasedAtByServer)) {
@@ -186,7 +168,7 @@ function earliestReleaseAt(entry: OfficialCardCatalogEntry): number {
 
 export function sortOfficialCardEntries(
   entries: readonly OfficialCardCatalogEntry[],
-  sortKey: OfficialCardSortKey,
+  sortKey: OfficialCardSortBy,
   sortOrder: "asc" | "desc",
   includeFullLimitBreak = false,
 ): OfficialCardCatalogEntry[] {
@@ -205,7 +187,7 @@ export function sortOfficialCardEntries(
       case "rarity":
         diff = a.rarity - b.rarity;
         break;
-      case "totalPower":
+      case "total":
         diff = (sa.performance + sa.technique + sa.visual) - (sb.performance + sb.technique + sb.visual);
         break;
       case "performance":
@@ -221,4 +203,38 @@ export function sortOfficialCardEntries(
     if (diff !== 0) return diff * dir;
     return (a.situationId - b.situationId) * dir;
   });
+}
+
+export function filterAndSortOfficialCards(
+  entries: readonly OfficialCardCatalogEntry[],
+  filter: OfficialCardFilterState,
+  includeFullLimitBreak = false,
+): OfficialCardCatalogEntry[] {
+  const kw = filter.keyword.trim().toLowerCase();
+  const idMatch = /^#?(\d+)$/.exec(kw);
+  const targetId = idMatch ? Number(idMatch[1]) : null;
+  const searchTerm = idMatch ? idMatch[1]! : normalizeCardSearchText(kw);
+
+  const matched = entries.filter((entry) => {
+    if (filter.rarities.length > 0 && !filter.rarities.includes(entry.rarity)) return false;
+    if (filter.attributes.length > 0 && !filter.attributes.includes(entry.attribute)) return false;
+    if (filter.characters.length > 0 && !filter.characters.includes(`official:${entry.characterId}`)) return false;
+    if (filter.skills.length > 0) {
+      const cats = getCardSkillCategories(entry.skill);
+      if (!filter.skills.some((selected) => cats.includes(selected))) return false;
+    }
+    if (searchTerm) {
+      const displayCharacterName = resolveCharacterName({ kind: "official", characterId: entry.characterId }, { [entry.characterId]: entry.characterName });
+      const hay = normalizeCardSearchText(`${entry.situationId} ${entry.title} ${displayCharacterName} ${entry.characterName} ${entry.bandName} ${entry.skill?.name ?? ""} ${entry.skill?.description ?? ""}`);
+      if (!hay.includes(searchTerm)) return false;
+    }
+    return true;
+  });
+
+  const sorted = sortOfficialCardEntries(matched, filter.sortBy, filter.sortDirection, includeFullLimitBreak);
+  if (targetId === null) return sorted;
+  const exact = sorted.filter((entry) => entry.situationId === targetId);
+  if (exact.length === 0) return sorted;
+  const rest = sorted.filter((entry) => entry.situationId !== targetId);
+  return [...exact, ...rest];
 }

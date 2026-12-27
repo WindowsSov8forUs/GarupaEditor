@@ -34,10 +34,12 @@ const searchModel = new OriginalPrefabModel(source.halfLive.prefab as unknown as
   components: { [source.halfLive.label]: { mText: searchLabel } },
 });
 
-export function LiveSelectionPage({ onFreeLive, onImportProject, onSearchCharts, cardPreferences, onCardPreferencesChange }: {
+export function LiveSelectionPage({ onFreeLive, onImportProject, onSearchCharts, cardPreferences, portraitRevision, cardBusy, onOpenCardLibrary }: {
   onFreeLive(): void; onImportProject(): void; onSearchCharts(): void;
   cardPreferences: CardSelectionPreferences;
-  onCardPreferencesChange: (next: CardSelectionPreferences) => void;
+  portraitRevision: number;
+  cardBusy: boolean;
+  onOpenCardLibrary: () => void;
 }) {
   const manager = useApplicationResourceManager();
   const icon = manager.resolveBuiltinSlotUrl("ui.live-selection.chart-editor");
@@ -48,7 +50,7 @@ export function LiveSelectionPage({ onFreeLive, onImportProject, onSearchCharts,
   if (searchIcon.status === "rejected") throw new Error(`${searchIcon.failure.capability}: ${searchIcon.failure.boundary}`);
   return <UiPageViewport><section aria-label="选择功能"
     style={{ position: "absolute", inset: 0 }}>
-    <HomeDisplayImage cardPreferences={cardPreferences} onCardPreferencesChange={onCardPreferencesChange} />
+    <HomeDisplayImage cardPreferences={cardPreferences} portraitRevision={portraitRevision} busy={cardBusy} onOpenCardLibrary={onOpenCardLibrary} />
     <div className="original-prefab-origin" style={{ left: "var(--ui-page-window-center-x)", top: "var(--ui-page-window-center-y)" }}>
       <OriginalPrefabView model={model} bindings={{
         buttons: { [source.button]: { label: editorLabel, action: onFreeLive } },

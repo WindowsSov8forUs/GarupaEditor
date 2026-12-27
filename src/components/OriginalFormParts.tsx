@@ -255,7 +255,7 @@ export function OriginalFormInput({ multiline = false, rows = 6, className = "",
     // Measure the host line's baseline, then place it using the same source
     // UILabel baseline calculation as OriginalPrefabView. Background stays fixed.
     setTextTop(target - marker.offsetTop);
-  }, [fontRevision, multiline, label, left]);
+  }, [fontRevision, multiline, label, left, style?.fontFamily]);
   const height = multiline ? (fillHeight && fillHeight > 0 ? fillHeight : Math.max(1, rows) * lineHeight + textTop + left)
     : backgroundRect.height;
   const surface = useOriginalSurface(fieldBackground.data.mSpriteName,
@@ -266,6 +266,7 @@ export function OriginalFormInput({ multiline = false, rows = 6, className = "",
   const right = props.readOnly ? left : markerRight + markerRect.width + left;
   const bottom = multiline ? left : height - lineHeight - textTop;
   const textStyle = {
+    ...(style?.fontFamily ? { fontFamily: style.fontFamily } : {}),
     fontSize: label.mFontSize, fontWeight: label.mFontStyle === 1 ? 700 : 400,
     lineHeight: `${lineHeight}px`, letterSpacing: label.mSpacingX };
   const inputStyle: CSSProperties = { ...style, ...surface, ...textStyle, width: "100%", height,

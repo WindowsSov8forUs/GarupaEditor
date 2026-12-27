@@ -3,7 +3,7 @@
  * BackUIScreen returns to the one below. Home ("entrance") is the root; the editor is one
  * page entered from it, not the fallback when nothing is open.
  */
-export type AppPage = "entrance" | "editor" | "search" | "live" | "song" | "songEdit";
+export type AppPage = "entrance" | "editor" | "search" | "live" | "song" | "songEdit" | "cards" | "cardDetail";
 export type PageStack = readonly AppPage[];
 
 export const HOME_STACK: PageStack = Object.freeze(["entrance"]);

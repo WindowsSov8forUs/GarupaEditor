@@ -20,6 +20,13 @@ import { computeOfficialCardStats, type OfficialLimitBreakRow } from "./official
 /** Field-by-field text localization fallback order. */
 export const CARD_TEXT_SERVER_ORDER: readonly OfficialServer[] = ["cn", "jp", "tw", "en"];
 
+export const OFFICIAL_SERVER_LABELS: Readonly<Record<OfficialServer, string>> = Object.freeze({
+  jp: "日服",
+  cn: "大陆服",
+  tw: "台服",
+  en: "英服",
+});
+
 /** Image & structural metadata priority order: JP first. */
 export const CARD_ASSET_SERVER_ORDER: readonly OfficialServer[] = OFFICIAL_SERVER_ORDER; // ["jp", "cn", "tw", "en"]
 

@@ -1,3 +1,4 @@
+import { OFFICIAL_SERVER_LABELS as officialServerLabels } from "../cards/officialCatalog";
 import { usePreparationPending } from "./PagePreparation";
 import { useContext } from "react";
 import { OriginalPageExiting, OriginalPageVisible } from "./OriginalPrefabView";
@@ -65,7 +66,6 @@ const importButtonModel = new OriginalPrefabModel(prefabs.info, {
   },
 });
 const charterScrollLabels = new Set([270]);
-const officialServerLabels = { jp: "日服", cn: "大陆服", tw: "台服", en: "英服" } as const;
 // StarUIAnchor anchors both vertical sides of UIWidget 377 to the panel top.
 // Their identical absolute offset survives UIWidget.OnAnchor; child 108 keeps
 // its authored local position. Header geometry is independent of this chain.

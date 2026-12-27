@@ -11,6 +11,17 @@ import menuBackground2Url from "../../assets/game/menu-background/normal-bg_obje
 import menuBackground3Url from "../../assets/game/menu-background/bg-common-common.webp?url&no-inline";
 import menuBackground4Url from "../../assets/game/menu-background/bg-common-rehearsal.webp?url&no-inline";
 import menuBackground5Url from "../../assets/game/menu-background/bg-text-rehearsal.webp?url&no-inline";
+import menuBackgroundBandUrl from "../../assets/game/menu-background/bg-common-band.webp?url&no-inline";
+import menuBackgroundBandTextUrl from "../../assets/game/menu-background/bg-text-band.webp?url&no-inline";
+import cardDotBackUrl from "../../assets/game/card-pages/bg_base_dot.webp?url&no-inline";
+import cardFrameNPowerfulUrl from "../../assets/game/card-pages/frame_n_powerful.webp?url&no-inline";
+import cardFrameNCoolUrl from "../../assets/game/card-pages/frame_n_cool.webp?url&no-inline";
+import cardFrameNPureUrl from "../../assets/game/card-pages/frame_n_pure.webp?url&no-inline";
+import cardFrameNHappyUrl from "../../assets/game/card-pages/frame_n_happy.webp?url&no-inline";
+import cardFrameRSilverUrl from "../../assets/game/card-pages/frame_r_silver.webp?url&no-inline";
+import cardFrameSGoldUrl from "../../assets/game/card-pages/frame_s_gold.webp?url&no-inline";
+import cardFrameSSRainbowUrl from "../../assets/game/card-pages/frame_ss_rainbow.webp?url&no-inline";
+import cardFrameUROrangeUrl from "../../assets/game/card-pages/frame_ur_orange.webp?url&no-inline";
 import fieldBandLogo1Url from "../../assets/game/field-band-logos/001-logoS.webp?url&no-inline";
 import fieldBandLogo2Url from "../../assets/game/field-band-logos/002-logoS.webp?url&no-inline";
 import fieldBandLogo4Url from "../../assets/game/field-band-logos/004-logoS.webp?url&no-inline";
@@ -223,6 +234,27 @@ const DEFINITIONS: readonly BuiltinDefinition[] = Object.freeze([
     path: "game/menu-background/bg-text-rehearsal.webp",
     title: "Menu background rehearsal-text", kind: "image", mediaType: "image/webp", url: menuBackground5Url,
   }),
+  Object.freeze({
+    slot: "ui.application-background.band",
+    id: "builtin/ui/application-background/band",
+    path: "game/menu-background/bg-common-band.webp",
+    title: "Menu background band", kind: "image", mediaType: "image/webp", url: menuBackgroundBandUrl,
+  }),
+  Object.freeze({
+    slot: "ui.application-background.band-text",
+    id: "builtin/ui/application-background/band-text",
+    path: "game/menu-background/bg-text-band.webp",
+    title: "Menu background band-text", kind: "image", mediaType: "image/webp", url: menuBackgroundBandTextUrl,
+  }),
+  Object.freeze({ slot: "ui.card-pages.dot-back", id: "builtin/ui/card-pages/dot-back", path: "game/card-pages/bg_base_dot.webp", title: "Card list dot pattern", kind: "image", mediaType: "image/webp", url: cardDotBackUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.n-powerful", id: "builtin/ui/card-pages/frame/n-powerful", path: "game/card-pages/frame_n_powerful.webp", title: "Card frame 1-star Powerful", kind: "image", mediaType: "image/webp", url: cardFrameNPowerfulUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.n-cool", id: "builtin/ui/card-pages/frame/n-cool", path: "game/card-pages/frame_n_cool.webp", title: "Card frame 1-star Cool", kind: "image", mediaType: "image/webp", url: cardFrameNCoolUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.n-pure", id: "builtin/ui/card-pages/frame/n-pure", path: "game/card-pages/frame_n_pure.webp", title: "Card frame 1-star Pure", kind: "image", mediaType: "image/webp", url: cardFrameNPureUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.n-happy", id: "builtin/ui/card-pages/frame/n-happy", path: "game/card-pages/frame_n_happy.webp", title: "Card frame 1-star Happy", kind: "image", mediaType: "image/webp", url: cardFrameNHappyUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.r-silver", id: "builtin/ui/card-pages/frame/r-silver", path: "game/card-pages/frame_r_silver.webp", title: "Card frame 2-star Silver", kind: "image", mediaType: "image/webp", url: cardFrameRSilverUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.s-gold", id: "builtin/ui/card-pages/frame/s-gold", path: "game/card-pages/frame_s_gold.webp", title: "Card frame 3-star Gold", kind: "image", mediaType: "image/webp", url: cardFrameSGoldUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.ss-rainbow", id: "builtin/ui/card-pages/frame/ss-rainbow", path: "game/card-pages/frame_ss_rainbow.webp", title: "Card frame 4-star Rainbow", kind: "image", mediaType: "image/webp", url: cardFrameSSRainbowUrl }),
+  Object.freeze({ slot: "ui.card-pages.frame.ur-orange", id: "builtin/ui/card-pages/frame/ur-orange", path: "game/card-pages/frame_ur_orange.webp", title: "Card frame 5-star Orange", kind: "image", mediaType: "image/webp", url: cardFrameUROrangeUrl }),
   Object.freeze({
     slot: "ui.home.display-button",
     id: "builtin/ui/home/display-button",

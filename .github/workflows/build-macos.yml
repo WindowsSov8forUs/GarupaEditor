@@ -1,8 +1,9 @@
 name: Build macOS Release
 
-# Builds and uploads both macOS architectures sequentially on a single macos-15 runner so both share one frontend
-# build, one rust-cache entry and one runner slot. Called asynchronously by build.yml (so non-macOS releases are not
-# blocked by macOS queue timeouts) and runnable manually via workflow_dispatch to backfill a release by tag.
+# Builds and uploads both macOS architectures sequentially on a single runner (default macos-15; selectable as
+# macos-15-intel) so both share one frontend build, one rust-cache entry and one runner slot. Called asynchronously
+# by build.yml (so non-macOS releases are not blocked by macOS queue timeouts) and runnable manually via
+# workflow_dispatch to backfill a release by tag.
 on:
   workflow_call:
     inputs:
@@ -10,12 +11,25 @@ on:
         description: Tag to build (vX.Y.Z or vX.Y.Z-pre), already pushed
         required: true
         type: string
+      runner:
+        description: GitHub runner label (macos-15 or macos-15-intel)
+        required: false
+        type: string
+        default: macos-15
   workflow_dispatch:
     inputs:
       tag:
         description: 要补传 macOS 安装包的 Release 标签（如 v0.5.0 或 0.5.0）
         required: true
         type: string
+      runner:
+        description: 构建机（ARM macos-15 或 Intel macos-15-intel）
+        required: false
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: write
@@ -31,8 +45,8 @@ env:
 jobs:
   macos:
     name: macOS arm64 + x64
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: ${{ (inputs.runner == 'macos-15-intel') && 75 || 45 }}
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       exists: ${{ steps.check.outputs.exists }}

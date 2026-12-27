@@ -1,5 +1,5 @@
 .original-page-header { position: relative; width: 100%; flex-shrink: 0; }
-.original-page-header-left, .original-page-header-menu { position: absolute; }
+.original-page-header-left, .original-page-header-menu, .original-page-header-actions { position: absolute; }
 /* The persistent Header owns window-edge layout independently of page content. */
 .original-page-header-host {
   position: relative;
@@ -11,3 +11,4 @@
   margin-right: calc(-1 * max(var(--editor-space), var(--ui-editor-safe-right)));
 }
 .original-page-header-host button { pointer-events: auto; }
+.original-page-header-actions button.original-button { min-width: 0; min-height: 0; padding: 0; }

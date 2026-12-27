@@ -87,6 +87,51 @@
       "sha256": "11561E16EA36201957F8FC365CC8C108760108A4C381A11F972C36A674821896"
     },
     {
+      "path": "game/card-pages/bg_base_dot.webp",
+      "byteLength": 108,
+      "sha256": "8FA8186D15C439E792F45211EDAA2D4F70B79C439628509EB3337AED3A3EFAE3"
+    },
+    {
+      "path": "game/card-pages/frame_n_cool.webp",
+      "byteLength": 13948,
+      "sha256": "B8F1E76B4164E433450B9E33BDB537F22025871F8DDC8947DFFBD417A64DA8FA"
+    },
+    {
+      "path": "game/card-pages/frame_n_happy.webp",
+      "byteLength": 10178,
+      "sha256": "54F73E342E714973A2BF5512E7436CFB924FFEC4F085507A985BB3017CE46551"
+    },
+    {
+      "path": "game/card-pages/frame_n_powerful.webp",
+      "byteLength": 12334,
+      "sha256": "C07F8542A0A8932B65815EEE7745C9CF6A3CA87BFCEB4B49BEC12F4D9EA3F047"
+    },
+    {
+      "path": "game/card-pages/frame_n_pure.webp",
+      "byteLength": 12144,
+      "sha256": "C968E27959187B868090CB14BB80AA051957FB3F5C08D6312A97B70DD23959B8"
+    },
+    {
+      "path": "game/card-pages/frame_r_silver.webp",
+      "byteLength": 11394,
+      "sha256": "93D11D521005AAFD5275DA33E3B7BDF8EE093596047CA9E8A0F010064C2D5A4B"
+    },
+    {
+      "path": "game/card-pages/frame_s_gold.webp",
+      "byteLength": 12870,
+      "sha256": "D37EE798E102B13425AC1B6D376A0C50641FE7EB9CA2C9C529CC604E2C83503B"
+    },
+    {
+      "path": "game/card-pages/frame_ss_rainbow.webp",
+      "byteLength": 19978,
+      "sha256": "14B6E419837645BE9C9FC3D0DF0A8AF486A9ACCF2315D31A1F3A29921B0EA5D0"
+    },
+    {
+      "path": "game/card-pages/frame_ur_orange.webp",
+      "byteLength": 18686,
+      "sha256": "701BA43761238954FE45D5547EC4F212CA6A761AC25FED0686C8CE8CB1EEBC59"
+    },
+    {
       "path": "game/default-display-kasumi-9th.png",
       "byteLength": 580003,
       "sha256": "9260D035154F26CB54180C37026044DB15EDDB9E0C247B8481C2325E43A18354"
@@ -97,14 +142,14 @@
       "sha256": "C9D6A6663C062C86788496990002387F8842B24EA4C470CF237A9023828350CB"
     },
     {
-      "path": "game/default-skin/ingameskin/bgskin/habahiro/liveBG_fever.png",
-      "byteLength": 323205,
-      "sha256": "D787DB11F9A6D55FBCE7C602D778522E7D93B850E1EC9B7DED101BF107A89BCC"
-    },
-    {
       "path": "game/default-skin/ingameskin/bgskin/habahiro/liveBG.png",
       "byteLength": 328318,
       "sha256": "F6E48111962EBC4D8DEE9B1B9E55B03C835596D4703C909817E46A4817638D4C"
+    },
+    {
+      "path": "game/default-skin/ingameskin/bgskin/habahiro/liveBG_fever.png",
+      "byteLength": 323205,
+      "sha256": "D787DB11F9A6D55FBCE7C602D778522E7D93B850E1EC9B7DED101BF107A89BCC"
     },
     {
       "path": "game/default-skin/ingameskin/bgskin/habahiro/source.asset",
@@ -142,14 +187,14 @@
       "sha256": "170F8A0CF4EF5DD88540CCCC76AFC40638C9E6B9D4013548B59586B1C498BDCC"
     },
     {
-      "path": "game/default-skin/ingameskin/fieldskin/habahiro/game_play_line_skill_adjust_effect.png",
-      "byteLength": 11118,
-      "sha256": "B225D8C98742143D8780BF4A8A25454DA4ADEF75D7752E2B2D623991A66941D9"
-    },
-    {
       "path": "game/default-skin/ingameskin/fieldskin/habahiro/game_play_line.png",
       "byteLength": 10476,
       "sha256": "33454B184D09660EDBB49148646A8D4DB869F7B87D3DB4470D015DCB677FA715"
+    },
+    {
+      "path": "game/default-skin/ingameskin/fieldskin/habahiro/game_play_line_skill_adjust_effect.png",
+      "byteLength": 11118,
+      "sha256": "B225D8C98742143D8780BF4A8A25454DA4ADEF75D7752E2B2D623991A66941D9"
     },
     {
       "path": "game/default-skin/ingameskin/fieldskin/habahiro/ingameskin-fieldskin-habahiro.bundle",
@@ -167,14 +212,14 @@
       "sha256": "8681D34824AE150D7FEE746F2FF3B320FBBBC1912F322BFB18558104A18533A4"
     },
     {
-      "path": "game/default-skin/ingameskin/fieldskin/skin00/game_play_line_skill_adjust_effect.png",
-      "byteLength": 1898,
-      "sha256": "76E3F9D2CA0DE24C8B8E8C97E84DDB3506794B70AFEDEE29ABAEC05F2D305480"
-    },
-    {
       "path": "game/default-skin/ingameskin/fieldskin/skin00/game_play_line.png",
       "byteLength": 2064,
       "sha256": "75E2CD903A99349A8F85B08260309D151677C5052F2F49E9B3E3C134A4C6142A"
+    },
+    {
+      "path": "game/default-skin/ingameskin/fieldskin/skin00/game_play_line_skill_adjust_effect.png",
+      "byteLength": 1898,
+      "sha256": "76E3F9D2CA0DE24C8B8E8C97E84DDB3506794B70AFEDEE29ABAEC05F2D305480"
     },
     {
       "path": "game/default-skin/ingameskin/fieldskin/skin00/ingameskin-fieldskin-skin00.bundle",
@@ -257,6 +302,61 @@
       "sha256": "F92F375C5B562276CD4EF2C42351BB6F503A092E199FAE6F16242306BCBD5999"
     },
     {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites1.png",
+      "byteLength": 505257,
+      "sha256": "BD949E997D85E58BE1E674E1115870E14C81369142CF85D6E73AF80CC0383656"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites16.png",
+      "byteLength": 500135,
+      "sha256": "6FFE3A079FF03191F03A2A9CCA46B651DA1B3D4013D7E1556DD8D0C4E9E0A877"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites2.png",
+      "byteLength": 438702,
+      "sha256": "F1319CE2143BA1DEBE7F2B5BB0B6208F134C6E0FF077D12C938D2CDA0B373894"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites3.png",
+      "byteLength": 252911,
+      "sha256": "3193607C11352516393AFB0AE23144C575A92EB58B7D21349621F9F676823E97"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites4.png",
+      "byteLength": 445320,
+      "sha256": "E1D7E6C8F11A70BB2B633DFD9DA5C6D6F36005A47875DF7D652123D8C626D12D"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites5.png",
+      "byteLength": 443964,
+      "sha256": "CC4464CF02E143B37E9E01E87352ED30CDC90EDA9A4CB19D4E0AC38C2C69AD11"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/ingameskin-noteskin-habahiro.bundle",
+      "byteLength": 10448,
+      "sha256": "E4F0D2A380DC217AFB3EAD8A601493D72ED7A2C84746B949C0FD1BC4B08A96C5"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/longNoteLine.png",
+      "byteLength": 3124,
+      "sha256": "DC28380A2110D07022C63F323499DEC597DE5A82924F81DFC19394909C97E26E"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/longNoteLine2.png",
+      "byteLength": 727,
+      "sha256": "845FE4E4FFC693B4C05526A765060E24E35E79A34CD9E4EA7F900104D4A9E397"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/simultaneous_line.png",
+      "byteLength": 408,
+      "sha256": "1C9F1D79986F609733810D1068A927D895D9DA2E6366C2C5D68C975CAEB1BD88"
+    },
+    {
+      "path": "game/default-skin/ingameskin/noteskin/habahiro/source.sprites",
+      "byteLength": 1214567,
+      "sha256": "BEFD45C7D0702D4479365AFFD527DFB5D5FA263A8B58176EA7C5EA88B3740B6A"
+    },
+    {
       "path": "game/default-skin/ingameskin/noteskin/habahiro_sample/ingameskin-noteskin-habahiro_sample.bundle",
       "byteLength": 1974,
       "sha256": "043B62AAF04C353BD8724137CAA7D7C94E850C4884BE121DED76A4F4035C2AB1"
@@ -297,59 +397,9 @@
       "sha256": "30EF3C5DAA30A49B4DE65C8C572FBBBCCF7E385F69500BA0846BDEF2AF48F632"
     },
     {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/ingameskin-noteskin-habahiro.bundle",
-      "byteLength": 10448,
-      "sha256": "E4F0D2A380DC217AFB3EAD8A601493D72ED7A2C84746B949C0FD1BC4B08A96C5"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/longNoteLine.png",
-      "byteLength": 3124,
-      "sha256": "DC28380A2110D07022C63F323499DEC597DE5A82924F81DFC19394909C97E26E"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/longNoteLine2.png",
-      "byteLength": 727,
-      "sha256": "845FE4E4FFC693B4C05526A765060E24E35E79A34CD9E4EA7F900104D4A9E397"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites1.png",
-      "byteLength": 505257,
-      "sha256": "BD949E997D85E58BE1E674E1115870E14C81369142CF85D6E73AF80CC0383656"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites16.png",
-      "byteLength": 500135,
-      "sha256": "6FFE3A079FF03191F03A2A9CCA46B651DA1B3D4013D7E1556DD8D0C4E9E0A877"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites2.png",
-      "byteLength": 438702,
-      "sha256": "F1319CE2143BA1DEBE7F2B5BB0B6208F134C6E0FF077D12C938D2CDA0B373894"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites3.png",
-      "byteLength": 252911,
-      "sha256": "3193607C11352516393AFB0AE23144C575A92EB58B7D21349621F9F676823E97"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites4.png",
-      "byteLength": 445320,
-      "sha256": "E1D7E6C8F11A70BB2B633DFD9DA5C6D6F36005A47875DF7D652123D8C626D12D"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/RhythmGameSprites5.png",
-      "byteLength": 443964,
-      "sha256": "CC4464CF02E143B37E9E01E87352ED30CDC90EDA9A4CB19D4E0AC38C2C69AD11"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/simultaneous_line.png",
-      "byteLength": 408,
-      "sha256": "1C9F1D79986F609733810D1068A927D895D9DA2E6366C2C5D68C975CAEB1BD88"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/habahiro/source.sprites",
-      "byteLength": 1214567,
-      "sha256": "BEFD45C7D0702D4479365AFFD527DFB5D5FA263A8B58176EA7C5EA88B3740B6A"
+      "path": "game/default-skin/ingameskin/noteskin/skin00/RhythmGameSprites.png",
+      "byteLength": 205455,
+      "sha256": "28DB3C52EE4C3BA50C49DB09B33D3087AC3688B8E9F2C6E8113EB87FCC3D572E"
     },
     {
       "path": "game/default-skin/ingameskin/noteskin/skin00/ingameskin-noteskin-skin00.bundle",
@@ -365,11 +415,6 @@
       "path": "game/default-skin/ingameskin/noteskin/skin00/longNoteLine2.png",
       "byteLength": 1634,
       "sha256": "33927D82C90AC5F19C1D87169F322C088AC2620EE41F0D600E887F09D209D1DF"
-    },
-    {
-      "path": "game/default-skin/ingameskin/noteskin/skin00/RhythmGameSprites.png",
-      "byteLength": 205455,
-      "sha256": "28DB3C52EE4C3BA50C49DB09B33D3087AC3688B8E9F2C6E8113EB87FCC3D572E"
     },
     {
       "path": "game/default-skin/ingameskin/noteskin/skin00/simultaneous_line.png",
@@ -477,6 +522,21 @@
       "sha256": "1CB338CC071BD91260FF313F90891381010994B97C718B2F4163CDBFC25C3993"
     },
     {
+      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Default-Particle.png",
+      "byteLength": 3207,
+      "sha256": "AF37D70B06663DDADF90006ED8351396679D6DB38AEFAFA33216241E474951A7"
+    },
+    {
+      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Tex_parSet_1.png",
+      "byteLength": 162434,
+      "sha256": "89B7980DBC45E231EDE161E3386629C6A18BE1E42C137628E17047CC94DE745A"
+    },
+    {
+      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Tex_parSet_2.png",
+      "byteLength": 104790,
+      "sha256": "255901DAD9F1A60CD0031EEFD219C0637B67F035CC629299073E56EBC4534CFC"
+    },
+    {
       "path": "game/default-skin/ingameskin/tapeffect/habahiro/bg_line_rhythm_flash.png",
       "byteLength": 9983,
       "sha256": "E48794270CC231C916D5D8B4A45F9B4FBBBF482FBD2449A0794C34BE1546EC8A"
@@ -485,11 +545,6 @@
       "path": "game/default-skin/ingameskin/tapeffect/habahiro/bg_line_rhythm_flash2.png",
       "byteLength": 52825,
       "sha256": "333D70C7E66EE389A90F099E23C04F4EACAFF3726D246082BFCC09E147D6F415"
-    },
-    {
-      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Default-Particle.png",
-      "byteLength": 3207,
-      "sha256": "AF37D70B06663DDADF90006ED8351396679D6DB38AEFAFA33216241E474951A7"
     },
     {
       "path": "game/default-skin/ingameskin/tapeffect/habahiro/effect_circle.png",
@@ -527,19 +582,19 @@
       "sha256": "CC9BD71A12D523492A063B52A3E6A9F008443A97F9B0623AD9817EC70C673838"
     },
     {
-      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Tex_parSet_1.png",
+      "path": "game/default-skin/ingameskin/tapeffect/skin00/Default-Particle.png",
+      "byteLength": 3207,
+      "sha256": "AF37D70B06663DDADF90006ED8351396679D6DB38AEFAFA33216241E474951A7"
+    },
+    {
+      "path": "game/default-skin/ingameskin/tapeffect/skin00/Tex_parSet_1.png",
       "byteLength": 162434,
       "sha256": "89B7980DBC45E231EDE161E3386629C6A18BE1E42C137628E17047CC94DE745A"
     },
     {
-      "path": "game/default-skin/ingameskin/tapeffect/habahiro/Tex_parSet_2.png",
+      "path": "game/default-skin/ingameskin/tapeffect/skin00/Tex_parSet_2.png",
       "byteLength": 104790,
       "sha256": "255901DAD9F1A60CD0031EEFD219C0637B67F035CC629299073E56EBC4534CFC"
-    },
-    {
-      "path": "game/default-skin/ingameskin/tapeffect/skin00/Default-Particle.png",
-      "byteLength": 3207,
-      "sha256": "AF37D70B06663DDADF90006ED8351396679D6DB38AEFAFA33216241E474951A7"
     },
     {
       "path": "game/default-skin/ingameskin/tapeffect/skin00/effect_circle.png",
@@ -562,26 +617,6 @@
       "sha256": "7160CA911140769CFA9507627FADE009709E180F1D324363B9EC3A734D9149AB"
     },
     {
-      "path": "game/default-skin/ingameskin/tapeffect/skin00/Tex_parSet_1.png",
-      "byteLength": 162434,
-      "sha256": "89B7980DBC45E231EDE161E3386629C6A18BE1E42C137628E17047CC94DE745A"
-    },
-    {
-      "path": "game/default-skin/ingameskin/tapeffect/skin00/Tex_parSet_2.png",
-      "byteLength": 104790,
-      "sha256": "255901DAD9F1A60CD0031EEFD219C0637B67F035CC629299073E56EBC4534CFC"
-    },
-    {
-      "path": "game/default-skin/sound/common/bad.mp3",
-      "byteLength": 504,
-      "sha256": "CF82488C460F11D15EF397FB2092BD69D7A36B531F439CEB59CA40253518764D"
-    },
-    {
-      "path": "game/default-skin/sound/common/miss.mp3",
-      "byteLength": 792,
-      "sha256": "AB46E1F81AFAB357A77CD50B12E3764FB5CD660D14295B3C45EA13CFE17C5FCF"
-    },
-    {
       "path": "game/default-skin/sound/common/SE_RESULT_FAILED.mp3",
       "byteLength": 40689,
       "sha256": "F42F4C39D7F840FA608AD7F43B6D99531675CBCA43B7179C6E26BFD990AE74D7"
@@ -597,14 +632,14 @@
       "sha256": "8F54FFF37FE59F95395D4ED237972E1AECF4E0FE7CAC5BCE4BCA2ACF6D8CDDBC"
     },
     {
-      "path": "game/default-skin/sound/common/SE_RHYTHM_CLEAR_VO.mp3",
-      "byteLength": 37081,
-      "sha256": "13CBEDA60E8668E3B9CA9ECE0D714207F47EE522F117C64CD5E40BCD111C08F5"
-    },
-    {
       "path": "game/default-skin/sound/common/SE_RHYTHM_CLEAR.mp3",
       "byteLength": 36197,
       "sha256": "8E57D46360A45A3F1BD27A108D5F567803FA4CCD024E1AB66ACF5E7F3B1AD7A4"
+    },
+    {
+      "path": "game/default-skin/sound/common/SE_RHYTHM_CLEAR_VO.mp3",
+      "byteLength": 37081,
+      "sha256": "13CBEDA60E8668E3B9CA9ECE0D714207F47EE522F117C64CD5E40BCD111C08F5"
     },
     {
       "path": "game/default-skin/sound/common/SE_RHYTHM_FULLCOMBO.mp3",
@@ -622,6 +657,26 @@
       "sha256": "7467C6E498B3784DDC9C8E0C25B66937E6D60B9F00E510760CA3793EEB684CEA"
     },
     {
+      "path": "game/default-skin/sound/common/bad.mp3",
+      "byteLength": 504,
+      "sha256": "CF82488C460F11D15EF397FB2092BD69D7A36B531F439CEB59CA40253518764D"
+    },
+    {
+      "path": "game/default-skin/sound/common/miss.mp3",
+      "byteLength": 792,
+      "sha256": "AB46E1F81AFAB357A77CD50B12E3764FB5CD660D14295B3C45EA13CFE17C5FCF"
+    },
+    {
+      "path": "game/default-skin/sound/tapseskin/directionalflickskin00/SoundBundleBuildData.asset",
+      "byteLength": 358,
+      "sha256": "6ECD90609DAB54D89D924EABE0ED1AEB2BBD63177740F16B2DEB845B1B786051"
+    },
+    {
+      "path": "game/default-skin/sound/tapseskin/directionalflickskin00/directional_fl.mp3",
+      "byteLength": 19920,
+      "sha256": "439727B162B67CA472A11AC1753D9F7D64FF5396EEDBC8123F3EA2AEC1F48514"
+    },
+    {
       "path": "game/default-skin/sound/tapseskin/directionalflickskin00/directional_fl_2.mp3",
       "byteLength": 20064,
       "sha256": "34E74BCF8FA35A93C35FCF4147978A58C0C0546F8FDC0B9707C0033B56C19681"
@@ -632,19 +687,19 @@
       "sha256": "BC0C3260BF33DFAC13B3986254D39F2EA44B536FF601C43A8C22B7D11E076ED5"
     },
     {
-      "path": "game/default-skin/sound/tapseskin/directionalflickskin00/directional_fl.mp3",
-      "byteLength": 19920,
-      "sha256": "439727B162B67CA472A11AC1753D9F7D64FF5396EEDBC8123F3EA2AEC1F48514"
-    },
-    {
       "path": "game/default-skin/sound/tapseskin/directionalflickskin00/sound-tapseskin-directionalflickskin00.bundle",
       "byteLength": 923,
       "sha256": "741BF6F3801850D0A898425E425F5401CA4C207F78B0424EF0291632BBBCD55F"
     },
     {
-      "path": "game/default-skin/sound/tapseskin/directionalflickskin00/SoundBundleBuildData.asset",
-      "byteLength": 358,
-      "sha256": "6ECD90609DAB54D89D924EABE0ED1AEB2BBD63177740F16B2DEB845B1B786051"
+      "path": "game/default-skin/sound/tapseskin/skin00/SE_RHYTHM_TAP_LONG.mp3",
+      "byteLength": 21400,
+      "sha256": "34A646330C4A350FA7FFB402F7D0B9013C01C888500A8AFD00FD72445C1D13E5"
+    },
+    {
+      "path": "game/default-skin/sound/tapseskin/skin00/SoundBundleBuildData.asset",
+      "byteLength": 319,
+      "sha256": "5521F13CE9BC6D1CE0A49A33C1CB6605E59FD1278AB3A3139B718FCA042B58C9"
     },
     {
       "path": "game/default-skin/sound/tapseskin/skin00/flick.mp3",
@@ -672,19 +727,9 @@
       "sha256": "1001775FB8AEF6CA29F1A184B037FD05B5B4D507E6A5C55D505715FEB36D3D7E"
     },
     {
-      "path": "game/default-skin/sound/tapseskin/skin00/SE_RHYTHM_TAP_LONG.mp3",
-      "byteLength": 21400,
-      "sha256": "34A646330C4A350FA7FFB402F7D0B9013C01C888500A8AFD00FD72445C1D13E5"
-    },
-    {
       "path": "game/default-skin/sound/tapseskin/skin00/sound-tapseskin-skin00.bundle",
       "byteLength": 846,
       "sha256": "CB11B9A00B7C84A3E094C7D2FDB13AB542A26CE70ADE8EEB269B264F5364F4F2"
-    },
-    {
-      "path": "game/default-skin/sound/tapseskin/skin00/SoundBundleBuildData.asset",
-      "byteLength": 319,
-      "sha256": "5521F13CE9BC6D1CE0A49A33C1CB6605E59FD1278AB3A3139B718FCA042B58C9"
     },
     {
       "path": "game/field-band-logos/001-logoS.webp",
@@ -802,6 +847,11 @@
       "sha256": "6F516F387F3967DFAD1B53CDF54A8DC8F9DE8865C7568AC141799E8EAE547558"
     },
     {
+      "path": "game/menu-background/bg-common-band.webp",
+      "byteLength": 108318,
+      "sha256": "1BAA4ED7052BC651BC23203F13FCDD545962EC2F06F0ABA87C266486544CFF5A"
+    },
+    {
       "path": "game/menu-background/bg-common-common.webp",
       "byteLength": 62490,
       "sha256": "DCF2AF1DA45EC27B9869EF68B4C6767FB14406A9923B48705E3A3909233FD7F2"
@@ -810,6 +860,11 @@
       "path": "game/menu-background/bg-common-rehearsal.webp",
       "byteLength": 50556,
       "sha256": "6D1D979F8C3396D256744E4AEACC56333282946324530D1E40DBE60B4704F470"
+    },
+    {
+      "path": "game/menu-background/bg-text-band.webp",
+      "byteLength": 8828,
+      "sha256": "3BEF7B47BEF31039E85DF0630708BFE14B2C843B719C8127B02C54181E083261"
     },
     {
       "path": "game/menu-background/bg-text-editor.webp",
@@ -867,16 +922,6 @@
       "sha256": "DA6E91E00F401C352900D3FAF2151BF8FA90C9D1F731C6039C7453135FEB0DC2"
     },
     {
-      "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/effect_circle.png",
-      "byteLength": 40235,
-      "sha256": "D8AB0762BC5841BDB1917B0C4744BE2F6252F2A5DACD1FDB96C12F8BC5B61EE9"
-    },
-    {
-      "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/light.png",
-      "byteLength": 13393,
-      "sha256": "DD4AE4DB60300E9404B6E27B543B44F8927E18A20609E7FA91B3E458E8DF68D2"
-    },
-    {
       "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/Tex_parSet_1.png",
       "byteLength": 236417,
       "sha256": "A6F33F5B074D4900FB5DE868D1388A71F2C6DFF06E266A7C9BC8298B7F2129F9"
@@ -885,6 +930,16 @@
       "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/Tex_parSet_2.png",
       "byteLength": 222637,
       "sha256": "47B252C8673167E804B7BF0D9202F1DD8D46BBA99F203DDFBD6D118C8A36A742"
+    },
+    {
+      "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/effect_circle.png",
+      "byteLength": 40235,
+      "sha256": "D8AB0762BC5841BDB1917B0C4744BE2F6252F2A5DACD1FDB96C12F8BC5B61EE9"
+    },
+    {
+      "path": "game/portable/profiles/default-particle/particle-portable-textures/ordinary/light.png",
+      "byteLength": 13393,
+      "sha256": "DD4AE4DB60300E9404B6E27B543B44F8927E18A20609E7FA91B3E458E8DF68D2"
     },
     {
       "path": "game/portable/profiles/default-particle/profile.json",
@@ -977,24 +1032,9 @@
       "sha256": "09FDFA4C4CB9AC4D6A4AC6DCABCBCC43FE64799FA5EA4BD5DC177F320D7B9090"
     },
     {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_e_2-6904C32130BB.png",
-      "byteLength": 1079,
-      "sha256": "1CC73F4A04BD2BE105641B78612E4982CB76C9867AC0EB4AFF79DCC34A9B3549"
-    },
-    {
       "path": "game/prefabs/bms/gameclear/AllPerfect_F-414E7DD71C28.png",
       "byteLength": 9506,
       "sha256": "1DD31271D3B35DAEB49664EF87CC5B36CF2D202F0DA0AC728F1B353A3F082B07"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_fu-96000BD8DFBE.png",
-      "byteLength": 1300,
-      "sha256": "524E010BF700432D563A062B1D40B863BA58EBBB1FB159C84CAE549BFF7DDB95"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_ku-711F3EF6A5B1.png",
-      "byteLength": 1661,
-      "sha256": "B626254F52D5F5547A3622CE6530D52158FF8E44AFFDE512FB0E1894B0C74B43"
     },
     {
       "path": "game/prefabs/bms/gameclear/AllPerfect_L-78BBF7C63D71.png",
@@ -1002,34 +1042,14 @@
       "sha256": "C4D07ED123A406560BF1315B4DEFF805F994DAA03F66DF16820E2914B9930636"
     },
     {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_o-D502DAE04E88.png",
-      "byteLength": 1710,
-      "sha256": "34B57CBB04EC75A14202B0928B0167B543B37B9A648A99667C82C5DADD1CFCAC"
-    },
-    {
       "path": "game/prefabs/bms/gameclear/AllPerfect_P-EE4423100630.png",
       "byteLength": 10661,
       "sha256": "EE649117398CD2CAEE7BC06A6E1CE5A0C8F9ACE53D6D3BED9DA55E151DE5A4CF"
     },
     {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_pa-A7BBBE0FAEAA.png",
-      "byteLength": 2020,
-      "sha256": "61394F05C5FEB16ACCDB758D34B486B9B75D60051804739F36B9B570A2CFF795"
-    },
-    {
       "path": "game/prefabs/bms/gameclear/AllPerfect_R-412309338FC8.png",
       "byteLength": 13720,
       "sha256": "A0422DD345B01025B027E682B5E4E6EAA31C5FC2689AFDE792F9F7C2A5E08382"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_ru-27F859425593.png",
-      "byteLength": 2016,
-      "sha256": "CA611C5E3BFA94E4179CB410D8C311E56BF01FFAF270D12C4294A89F97642068"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/AllPerfect_star-7FD3FBF99A6E.png",
-      "byteLength": 5302,
-      "sha256": "822CC030173A3AC3E237E90EA66C69BD1F61A9EFFC5D07F932DEE0A749AD2B56"
     },
     {
       "path": "game/prefabs/bms/gameclear/AllPerfect_T-5618F22BF1EC.png",
@@ -1042,6 +1062,41 @@
       "sha256": "476A9BC9465CA96710A9287DB66FECB58ACCEC4C43B919F913B99500848271A2"
     },
     {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_e_2-6904C32130BB.png",
+      "byteLength": 1079,
+      "sha256": "1CC73F4A04BD2BE105641B78612E4982CB76C9867AC0EB4AFF79DCC34A9B3549"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_fu-96000BD8DFBE.png",
+      "byteLength": 1300,
+      "sha256": "524E010BF700432D563A062B1D40B863BA58EBBB1FB159C84CAE549BFF7DDB95"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_ku-711F3EF6A5B1.png",
+      "byteLength": 1661,
+      "sha256": "B626254F52D5F5547A3622CE6530D52158FF8E44AFFDE512FB0E1894B0C74B43"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_o-D502DAE04E88.png",
+      "byteLength": 1710,
+      "sha256": "34B57CBB04EC75A14202B0928B0167B543B37B9A648A99667C82C5DADD1CFCAC"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_pa-A7BBBE0FAEAA.png",
+      "byteLength": 2020,
+      "sha256": "61394F05C5FEB16ACCDB758D34B486B9B75D60051804739F36B9B570A2CFF795"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_ru-27F859425593.png",
+      "byteLength": 2016,
+      "sha256": "CA611C5E3BFA94E4179CB410D8C311E56BF01FFAF270D12C4294A89F97642068"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/AllPerfect_star-7FD3FBF99A6E.png",
+      "byteLength": 5302,
+      "sha256": "822CC030173A3AC3E237E90EA66C69BD1F61A9EFFC5D07F932DEE0A749AD2B56"
+    },
+    {
       "path": "game/prefabs/bms/gameclear/AllPerfect_to-F66DAA868FFA.png",
       "byteLength": 1400,
       "sha256": "BECD8BEFD76F7149E7DD7ED4707F56A6A0919A792BCEA3330C943B542822A6AB"
@@ -1052,11 +1107,6 @@
       "sha256": "F43B8793AA670C3559666E1E5F2051F37ED66445B6C72E4F16428FA559F9C4A5"
     },
     {
-      "path": "game/prefabs/bms/gameclear/FullCombo_bo-748F555F4EB0.png",
-      "byteLength": 2800,
-      "sha256": "F879FDC9188412FF28CBCB8664E44049763E912B1195A8FFD42464953BFADC80"
-    },
-    {
       "path": "game/prefabs/bms/gameclear/FullCombo_C-6604C59BBF04.png",
       "byteLength": 11146,
       "sha256": "F193DE40C6F3FF44D26FD4436CC5FA07E188105EB19A2C11A8BE96E8599615E1"
@@ -1065,16 +1115,6 @@
       "path": "game/prefabs/bms/gameclear/FullCombo_F-F0202DE6EB77.png",
       "byteLength": 5801,
       "sha256": "C4041486ECA39E6C99C1D89ADC49DD9824D541081514D861A441D3EC1FD1D75A"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/FullCombo_fu-0E4B7C573B42.png",
-      "byteLength": 2154,
-      "sha256": "A9BBC540799929FE55F87313BCF93BB7EC0A0AD97ACE1F56B78159AA0B80B9AF"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/FullCombo_ko-B515E2F47FC5.png",
-      "byteLength": 1917,
-      "sha256": "A62CB93A34559EA1FE6D33A9379E51641DAE6580591D374EE6EFA12F873CBA34"
     },
     {
       "path": "game/prefabs/bms/gameclear/FullCombo_L-001D2D7A72A3.png",
@@ -1092,6 +1132,26 @@
       "sha256": "1BDFE2994CCA3D46273CAA3BAE5BF6DA05D834DA12A4737956A30B9697381576"
     },
     {
+      "path": "game/prefabs/bms/gameclear/FullCombo_U-55801FB5E0AB.png",
+      "byteLength": 8943,
+      "sha256": "633F68E681FE5551D60726850E97F04054A02EB50176FCFC43EC24DE1642B7F5"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/FullCombo_bo-748F555F4EB0.png",
+      "byteLength": 2800,
+      "sha256": "F879FDC9188412FF28CBCB8664E44049763E912B1195A8FFD42464953BFADC80"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/FullCombo_fu-0E4B7C573B42.png",
+      "byteLength": 2154,
+      "sha256": "A9BBC540799929FE55F87313BCF93BB7EC0A0AD97ACE1F56B78159AA0B80B9AF"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/FullCombo_ko-B515E2F47FC5.png",
+      "byteLength": 1917,
+      "sha256": "A62CB93A34559EA1FE6D33A9379E51641DAE6580591D374EE6EFA12F873CBA34"
+    },
+    {
       "path": "game/prefabs/bms/gameclear/FullCombo_ru-102D11889A10.png",
       "byteLength": 2713,
       "sha256": "7A666BFA6FFB3813E0DE7CA9A097872FC868B17AA8720C0E950BBD578CA85916"
@@ -1107,24 +1167,9 @@
       "sha256": "AAC0288F08FD96BBACBD375CD4F7023532F18B63465BE81D3E50507222D2E8BC"
     },
     {
-      "path": "game/prefabs/bms/gameclear/FullCombo_U-55801FB5E0AB.png",
-      "byteLength": 8943,
-      "sha256": "633F68E681FE5551D60726850E97F04054A02EB50176FCFC43EC24DE1642B7F5"
-    },
-    {
       "path": "game/prefabs/bms/gameclear/FullCombo_un-ED49CDED2ADF.png",
       "byteLength": 2701,
       "sha256": "217746C38CEE237533FE3453D55D2232C012BBEBE1D9D92135D091E047AAC5A9"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/game-clear-native-semantic-profile.json",
-      "byteLength": 75408,
-      "sha256": "19A32E6652E17BFD637B39C21F9565E0B4431035737D4F100002D9A896482F14"
-    },
-    {
-      "path": "game/prefabs/bms/gameclear/game-clear-profile.json",
-      "byteLength": 2237033,
-      "sha256": "558FFBC854ADA8D064D98FDC53C90D2A7DDC1ACF79368F8DB5806222CC5BCDDB"
     },
     {
       "path": "game/prefabs/bms/gameclear/Tex_parSet_1-E114CC275B2B.png",
@@ -1135,6 +1180,16 @@
       "path": "game/prefabs/bms/gameclear/Tex_parSet_2-E9CE6B25A9A1.png",
       "byteLength": 223909,
       "sha256": "0EC337E4C64C7F02592EDF68A97A9A7EA8C87EA81E80BAEB762FC74C229CE7E2"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/game-clear-native-semantic-profile.json",
+      "byteLength": 75408,
+      "sha256": "19A32E6652E17BFD637B39C21F9565E0B4431035737D4F100002D9A896482F14"
+    },
+    {
+      "path": "game/prefabs/bms/gameclear/game-clear-profile.json",
+      "byteLength": 2237033,
+      "sha256": "558FFBC854ADA8D064D98FDC53C90D2A7DDC1ACF79368F8DB5806222CC5BCDDB"
     },
     {
       "path": "game/prefabs/bms/information/startup-line-star.png",
@@ -1187,6 +1242,16 @@
       "sha256": "253C5D9B67EF8DFE589F166E3ADC57D69B6A4D2D086E28FFF6E93E446C810918"
     },
     {
+      "path": "game/prefabs/bms/result/Tex_parSet_1.png",
+      "byteLength": 227776,
+      "sha256": "1CF604F72629777C36DBD1322A6E6F1AE7912F97EC30016EDCA9AF414E8B6E7C"
+    },
+    {
+      "path": "game/prefabs/bms/result/Tex_parSet_2.png",
+      "byteLength": 219812,
+      "sha256": "341D828873B5A744CDBE254CF6B70F4FE5DC268B9B7CC60B2239D918647178E5"
+    },
+    {
       "path": "game/prefabs/bms/result/result-allperfect-add.png",
       "byteLength": 13947,
       "sha256": "C195F30127E1992F3C665BE0CB1F412D66B68FD500A84B61B9697FE311C3846A"
@@ -1210,16 +1275,6 @@
       "path": "game/prefabs/bms/result/rhythmBG.png",
       "byteLength": 720224,
       "sha256": "54D8235EA3BDC0CD1B889EAD82652EBEF33140F4EF850E574DBF46687CC5394C"
-    },
-    {
-      "path": "game/prefabs/bms/result/Tex_parSet_1.png",
-      "byteLength": 227776,
-      "sha256": "1CF604F72629777C36DBD1322A6E6F1AE7912F97EC30016EDCA9AF414E8B6E7C"
-    },
-    {
-      "path": "game/prefabs/bms/result/Tex_parSet_2.png",
-      "byteLength": 219812,
-      "sha256": "341D828873B5A744CDBE254CF6B70F4FE5DC268B9B7CC60B2239D918647178E5"
     },
     {
       "path": "game/prefabs/bms/rhythmgamegauge/score/high-rank-kira.png",
