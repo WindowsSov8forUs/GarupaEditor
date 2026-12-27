@@ -229,7 +229,28 @@ fn append_repeated(list: &mut Vec<Value>, wire: Wire<'_>, element: &str, schema:
 const SUITE_RETAINED: &[&str] = &["masterMusicList", "masterMusicDifficultyList", "masterBandMap",
     "masterMusicLargeCategoryDataMap", "masterMusicMediumCategoryDataMap", "masterMusicCategoryInfoMap",
     "masterMusicCategoryInfoTargets", "masterMusicCategorySetMap", "masterMusicVideoListMap", "masterMusicJacketMap",
-    "masterMusicVideo3dMap", "masterMusicVideo3dIdListMap", "masterCollaboOriginalMusicPageList", "masterLimitedSkinMap"];
+    "masterMusicVideo3dMap", "masterMusicVideo3dIdListMap", "masterCollaboOriginalMusicPageList", "masterLimitedSkinMap",
+    "masterCharacterInfoMap", "masterCharacterSituationMap", "masterSituationSkillMap",
+    "masterSkillList", "masterSkillActivateEffectList", "masterSkillOnceEffectList",
+    "masterCutInSituationPositionListMap", "masterLimitBreakMap"];
+
+/// Keeps only the highest-level entry in `MasterCharacterSituation.parameterMap`, preserving the
+/// original `Dictionary<uint, MasterSituationParameter>` type so schema validation still passes.
+fn trim_situation_parameter_map(output: &mut Map<String, Value>) {
+    let Some(Value::Object(map)) = output.get_mut("parameterMap") else { return; };
+    if map.len() <= 1 { return; }
+    let best_key = map.iter().max_by_key(|(key, value)| {
+        value.get("level").and_then(Value::as_u64).filter(|level| *level > 0)
+            .or_else(|| key.parse::<u64>().ok())
+            .unwrap_or(0)
+    }).map(|(key, _)| key.clone());
+    if let Some(best_key) = best_key {
+        if let Some(entry) = map.remove(&best_key) {
+            map.clear();
+            map.insert(best_key, entry);
+        }
+    }
+}
 
 fn decode_message(bytes: &[u8], ty: &str, schema: &Value, depth: usize, undeclared: &mut Undeclared) -> Result<Value, String> {
     decode_fields(bytes, ty, schema, depth, undeclared, None)
@@ -276,6 +297,9 @@ fn decode_fields(bytes: &[u8], ty: &str, schema: &Value, depth: usize, undeclare
         if let Some(keep) = keep {
             if !keep.contains(&name) { output.remove(name); }
         }
+    }
+    if ty == "MasterCharacterSituation" {
+        trim_situation_parameter_map(&mut output);
     }
     Ok(Value::Object(output))
 }
@@ -375,5 +399,27 @@ mod tests {
         println!("{server}: {} undeclared (message, tag) pairs over {} messages", undeclared.len(), per_message.len());
         for (ty, number) in undeclared.iter().take(50) { println!("  undeclared {ty}.{number}"); }
         assert!(value.is_object());
+        if let Some(sits) = value.pointer("/masterCharacterSituationMap/entries").and_then(Value::as_object) {
+            let max_pm = sits.values()
+                .filter_map(|sit| sit.get("parameterMap").and_then(Value::as_object).map(Map::len))
+                .max().unwrap_or(0);
+            println!("{server}: situations={}, max parameterMap len={max_pm}", sits.len());
+            assert!(max_pm <= 1);
+        }
+    }
+
+    #[test]
+    fn trims_situation_parameter_map_to_highest_level_entry() {
+        let mut param_map = Map::new();
+        param_map.insert("1".into(), json!({ "situationId": 1, "level": 1, "performance": 100 }));
+        param_map.insert("60".into(), json!({ "situationId": 1, "level": 60, "performance": 9999 }));
+        param_map.insert("30".into(), json!({ "situationId": 1, "level": 30, "performance": 5000 }));
+        let mut sit = Map::new();
+        sit.insert("situationId".into(), json!(1));
+        sit.insert("parameterMap".into(), Value::Object(param_map));
+        trim_situation_parameter_map(&mut sit);
+        let kept = sit["parameterMap"].as_object().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept["60"]["performance"].as_u64(), Some(9999));
     }
 }

@@ -27,12 +27,16 @@ export function OriginalChoiceDialog({ open, title, message = "", choices, onClo
 }) {
   const triple = choices.length === 3;
   const layout = triple ? CURRENT_PAUSE_SERIALIZED_GRAPHS.retryable : CURRENT_PAUSE_SERIALIZED_GRAPHS.selectable;
+  // Reserve extra vertical room when custom content (e.g. checkbox below text) is rendered above the button row.
+  const extraHeight = children ? 84 : 0;
+  const extraHalf = extraHeight / 2;
+  const contentWidth = layout.window.size[0] - 80;
   const nodes: Record<number, any> = {
-    3: { y: -layout.header.position[1] }, 1: { x: layout.title.position[0], y: -layout.title.position[1] },
+    3: { y: -layout.header.position[1] + extraHalf }, 1: { x: layout.title.position[0], y: -layout.title.position[1] },
     2: { y: -layout.content.position[1], active: !children },
   };
   const components: NonNullable<OriginalOverrides["components"]> extends Readonly<infer T> ? T : never = {
-    30: { mWidth: layout.window.size[0], mHeight: layout.window.size[1] },
+    30: { mWidth: layout.window.size[0], mHeight: layout.window.size[1] + extraHeight },
     31: { mWidth: layout.header.size[0], mHeight: layout.header.size[1] },
     33: { mText: title, mFontSize: layout.title.fontSize, mSpacingX: layout.title.spacingX },
     35: { mText: message, mWidth: layout.window.size[0] - 60, mHeight: 114, mFontSize: 24, mSpacingY: 6 },
@@ -44,7 +48,7 @@ export function OriginalChoiceDialog({ open, title, message = "", choices, onClo
   if (single) nodes[12] = { active: false };
   rows.forEach(([node, button, label, sprite, cover], i) => {
     const item = choices[i], profile = layout.buttons[i];
-    nodes[node] = { x: single ? 0 : profile.position[0], y: -profile.position[1] };
+    nodes[node] = { x: single ? 0 : profile.position[0], y: -profile.position[1] - extraHalf };
     const pink = item.tone === "pink";
     components[label] = { mText: item.label, mFontSize: 32, mWidth: profile.labelSize[0],
       mColor: pink ? {r:1,g:1,b:1,a:1} : {r:80/255,g:80/255,b:80/255,a:1} };
@@ -53,6 +57,6 @@ export function OriginalChoiceDialog({ open, title, message = "", choices, onClo
   });
   const model = new OriginalPrefabModel(triple ? three : two, { nodes, components });
   return <OriginalAuthoredDialog open={open} model={model} bindings={{buttons}} onClose={onClose} busy={busy}>
-    {children && <div style={{position:"absolute",left:-280,top:-35,width:560,zIndex:11}}>{children}</div>}
+    {children && <div style={{position:"absolute",left:-contentWidth / 2,top:-108,width:contentWidth,zIndex:11}}>{children}</div>}
   </OriginalAuthoredDialog>;
 }

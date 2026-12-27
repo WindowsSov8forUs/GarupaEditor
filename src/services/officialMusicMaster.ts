@@ -82,6 +82,21 @@ export interface OfficialMaster {
   masterCollaboOriginalMusicPageList?: { entries?: MasterCollaboOriginalMusicPage[] };
   masterLimitedSkinMap?: { entries?: Record<string, MasterLimitedSkin> };
   masterCollaborationSkinMap?: { entries?: Record<string, MasterCollaborationSkin> };
+  masterCharacterInfoMap?: { entries?: Record<string, { characterId: number; characterName?: string; bandId?: number; colorCode?: string; uiColorCode?: string; firstName?: string; lastName?: string; nickname?: string; sdAssetBundleName?: string; defaultCostumeId?: number }> };
+  masterCharacterSituationMap?: { entries?: Record<string, {
+    situationId: number; characterId: number; rarity: number; attribute?: string; prefix?: string;
+    situationSkillId?: number; resourceSetName?: string; sdResourceName?: string; costumeId?: number;
+    releasedAt?: number; seq?: number; levelLimit?: number; situationType?: string;
+    parameterMap?: Record<string, { situationId?: number; level?: number; performance?: number; technique?: number; visual?: number }>;
+    training?: { trainingPerformance?: number; trainingTechnique?: number; trainingVisual?: number; trainingLevelLimit?: number; trainingCostumeId?: number };
+    episodes?: { entries?: { appendPerformance?: number; appendTechnique?: number; appendVisual?: number }[] };
+  }> };
+  masterSituationSkillMap?: { entries?: Record<string, { situationSkillId: number; skillName?: string; skillId?: number }> };
+  masterSkillList?: { entries?: { skillId: number; skillLevel?: number; duration?: number; simpleDescription?: string; description?: string; skillSortType?: string }[] };
+  masterSkillActivateEffectList?: { entries?: { skillId: number; skillLevel?: number; seq?: number; colorDescription?: string; activateEffectType?: string; activateEffectValueType?: string; activateCondition?: string; activateEffectValue?: number; activateConditionLife?: number; unificationActivateEffectValue?: number; unificationActivateConditionType?: string; unificationActivateConditionBandId?: number; activateEffectMaxValue?: number; activateEffectStackValue?: number }[] };
+  masterSkillOnceEffectList?: { entries?: { skillId: number; skillLevel?: number; colorDescription?: string; onceEffectType?: string; onceEffectValueType?: string; onceEffectValue?: number; onceEffectConditionLifeType?: string; onceEffectConditionLife?: number }[] };
+  masterCutInSituationPositionListMap?: { entries?: Record<string, { entries?: { situationId?: number; situationStatus?: string; positionX?: number; positionY?: number; scale?: number }[] }> };
+  masterLimitBreakMap?: { entries?: Record<string, { rarity?: number; rank?: number; risePerformance?: number; riseTechniue?: number; riseVisual?: number }> };
 }
 export interface OfficialMasterSnapshot {
   clientVersion: string; dataVersion: string; masterDataVersion: string; master: OfficialMaster;

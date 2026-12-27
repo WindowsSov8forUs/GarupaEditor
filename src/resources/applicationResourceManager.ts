@@ -3,6 +3,8 @@ import { detectUserMediaType, hasCompatibleUserMediaMagic, normalizeMediaType } 
 import { appLog, startOperation } from "../logging/applicationLogger";
 import type {
   ApplicationResourceBackend,
+  CustomCardInstallInput,
+  CustomCardManifestEntry,
   ResourceCatalogProvider,
   ResourceInstallFile,
   ResourceObjectUrlFactory,
@@ -41,7 +43,7 @@ import {
   type ChartMediaResources,
 } from "./selections";
 import { observeResourceIntegrity } from "./sha256";
-import { DEFAULT_DISPLAY_IMAGE_REF, DISPLAY_IMAGE_REF } from "./displayImage";
+import { DEFAULT_DISPLAY_IMAGE_REF, DISPLAY_IMAGE_REF, managedUserImageDescriptor, type ManagedUserImagePurpose } from "./displayImage";
 
 export interface BuiltinResourceRegistrationFile {
   readonly logicalPath: string;
@@ -95,13 +97,42 @@ export class ApplicationResourceManager {
   }
 
   async setDisplayImage(bytes: Uint8Array): Promise<ResourceResult<ResourceDescriptor>> {
-    const validated = validateChartMediaImport({ purpose: "cover", fileName: "display.png", mediaType: "image/png", bytes });
+    return this.installUserImage("display-image", bytes);
+  }
+
+  hasInstalledRecord(ref: ResourceRef): boolean {
+    return this.installed.has(ref.id);
+  }
+
+  getInstalledDescriptor(ref: ResourceRef): ApplicationResourceDescriptor | null {
+    return this.installed.get(ref.id)?.descriptor ?? null;
+  }
+
+  async installUserImage(purpose: ManagedUserImagePurpose, bytes: Uint8Array): Promise<ResourceResult<ResourceDescriptor>> {
+    const descriptor = managedUserImageDescriptor(purpose);
+    const validated = validateChartMediaImport({ purpose: "cover", fileName: descriptor.fileName, mediaType: "image/png", bytes });
     if (validated.status === "rejected") return validated;
-    const installed = await this.backend.installDisplayImage({ logicalPath: "display.png", mediaType: "image/png", bytes: validated.value.bytes });
+    const installed = await this.backend.installUserImage(purpose, {
+      logicalPath: descriptor.fileName,
+      mediaType: "image/png",
+      bytes: validated.value.bytes,
+    });
     if (installed.status === "rejected") return installed;
-    this.installed.set(DISPLAY_IMAGE_REF.id, installed.value);
-    appLog("info", "resources.display-image.replaced", { byteLength: bytes.byteLength });
+    this.installed.set(descriptor.ref.id, installed.value);
+    appLog("info", "resources.user-image.replaced", { purpose, byteLength: bytes.byteLength });
     return resourceAccepted(installed.value.descriptor);
+  }
+
+  async installCustomCard(input: CustomCardInstallInput): Promise<ResourceResult<ApplicationResourceDescriptor>> {
+    const installed = await this.backend.installCustomCard(input);
+    if (installed.status === "rejected") return installed;
+    this.installed.set(installed.value.descriptor.ref.id, installed.value);
+    return resourceAccepted(installed.value.descriptor);
+  }
+  async readCustomCardManifests(): Promise<ResourceResult<readonly CustomCardManifestEntry[]>> {
+    const initialized = await this.initialize();
+    if (initialized.status === "rejected") return initialized;
+    return this.backend.readCustomCardManifests();
   }
   readSkinThumbnail(key: string) { return this.backend.readSkinThumbnail(key); }
   writeSkinThumbnail(key: string, bytes: Uint8Array) { return this.backend.writeSkinThumbnail(key, bytes); }

@@ -1,7 +1,7 @@
 import { isPlainRecord, isRecord } from "../../isRecord";
 import { decodeBase64 } from "../../base64";
 import { loadEditorSettingsCache, saveEditorSettingsCache } from "../editorSettingsCache";
-import { parseSettingsSnapshot, restoreEditorPreferencesFromSnapshot } from "../editorSettingsSnapshot";
+import { parseSettingsSnapshot, restoreCardSelectionPreferencesFromSnapshot, restoreEditorPreferencesFromSnapshot } from "../editorSettingsSnapshot";
 import { useStartupReadiness } from "../startupReadiness";
 import { PROJECT_FORMAT, canonicalJson, readChartProject } from "../../project/chartProject";
 import { captureChartProject } from "../../project/projectResources";
@@ -81,6 +81,8 @@ type SettingsSnapshotV1 = {
   uploadCommunityPostContent?: string;
   uploadCommunityPostTags?: BestdoriPostTag[];
   skinSelection?: Record<string, unknown>;
+  displayCardId?: string;
+  lightBackgroundCardId?: string;
 };
 
 type ParsedDataUrl = {
@@ -166,6 +168,8 @@ export function useEditorSessionCache(params: any) {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    cardSelectionPreferences,
+    setCardSelectionPreferences,
     unloadedSavedSkinSelection,
     windowPresetId,
     playbackWindowPresetId,
@@ -324,6 +328,8 @@ export function useEditorSessionCache(params: any) {
             resolveSimulatorAllPerfectStatusDisplayMode(snapshot.playbackAllPerfectStatusDisplayMode);
           setPlaybackAllPerfectStatusDisplayMode(resolvedPlaybackAllPerfectStatusDisplayMode);
           const restoredPrefs = restoreEditorPreferencesFromSnapshot(parsedSettings);
+          const restoredCardPrefs = restoreCardSelectionPreferencesFromSnapshot(parsedSettings);
+          setCardSelectionPreferences(restoredCardPrefs);
           const resolvedPlaybackLinePositionPercent = restoredPrefs.playbackLinePositionPercent;
           setPlaybackLinePositionPercent(resolvedPlaybackLinePositionPercent);
           const resolvedPlaybackFollowEnabled = restoredPrefs.playbackFollowEnabled;
@@ -374,6 +380,8 @@ export function useEditorSessionCache(params: any) {
             uploadCommunityPostContent: nextUploadCommunityPostContent,
             uploadCommunityPostTags: nextUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
+            ...(restoredCardPrefs.displayCardId ? { displayCardId: restoredCardPrefs.displayCardId } : {}),
+            ...(restoredCardPrefs.lightBackgroundCardId ? { lightBackgroundCardId: restoredCardPrefs.lightBackgroundCardId } : {}),
           } as Omit<SettingsSnapshotV1, "savedAt">);
         }
 
@@ -760,6 +768,8 @@ export function useEditorSessionCache(params: any) {
             uploadCommunityPostContent: normalizedUploadCommunityPostContent,
             uploadCommunityPostTags: normalizedUploadCommunityPostTags,
             skinSelection: normalizedSkinSelection,
+            ...(cardSelectionPreferences?.displayCardId ? { displayCardId: cardSelectionPreferences.displayCardId } : {}),
+            ...(cardSelectionPreferences?.lightBackgroundCardId ? { lightBackgroundCardId: cardSelectionPreferences.lightBackgroundCardId } : {}),
           };
 
           const fingerprint = JSON.stringify(settingsCore);
@@ -798,6 +808,7 @@ export function useEditorSessionCache(params: any) {
     uploadCommunityPostContent,
     uploadCommunityPostTags,
     skinSelection,
+    cardSelectionPreferences,
     unloadedSavedSkinSelection,
     normalizeSkinSelection,
     showDialog,

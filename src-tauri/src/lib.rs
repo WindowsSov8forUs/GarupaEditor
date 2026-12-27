@@ -18,8 +18,15 @@ mod resource_manager;
 mod system_proxy;
 mod video_encoder_hardware;
 mod video_export;
-use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail, resource_install_display_image};
-use resource_manager::{resource_inspect_snapshot_movie, resource_discard_staged_downloads, resource_install_display_image_bytes, resource_write_skin_thumbnail_bytes};
+use resource_manager::{resource_read_skin_thumbnail, resource_write_skin_thumbnail};
+use resource_manager::{
+    resource_abort_custom_card_install, resource_append_custom_card_blob_bytes,
+    resource_append_custom_card_blob_chunk, resource_begin_custom_card_install,
+    resource_commit_custom_card_install, resource_discard_staged_downloads, resource_read_custom_card_manifests,
+    resource_inspect_snapshot_movie,
+    resource_install_user_image, resource_install_user_image_bytes,
+    resource_write_skin_thumbnail_bytes,
+};
 use resource_manager::{
     resource_abort_workspace_media_import, resource_adopt_workspace_media_upload, resource_install_builtin_assets, resource_import_staged_workspace_media, resource_append_workspace_media_bytes,
     resource_append_workspace_media_chunk,
@@ -1489,6 +1496,36 @@ async fn export_chart_project(
     }).await
 }
 
+
+#[tauri::command]
+async fn export_custom_card(
+    app: tauri::AppHandle,
+    card_id: String,
+    file_name: String,
+    manifest_json: String,
+) -> Result<Option<String>, String> {
+    let file_name = ensure_extension(PathBuf::from(sanitize_share_file_name(&file_name, "card")), "gccard")
+        .to_string_lossy().to_string();
+    resource_manager::blocking(move || {
+        #[cfg(not(mobile))]
+        let path = {
+            let Some(path) = rfd::FileDialog::new().add_filter("GarupaEditor 卡牌文件", &["gccard"])
+                .set_file_name(&file_name).save_file() else { return Ok(None); };
+            ensure_extension(path, "gccard")
+        };
+        #[cfg(mobile)]
+        let path = resolve_share_cache_root(&app)?.join(&file_name);
+        ensure_parent_directory(&path)?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+        let temp = path.with_extension(format!("gccard.{stamp}.tmp"));
+        let result = resource_manager::write_custom_card_archive_for_app(&app, &card_id, &temp, &manifest_json)
+            .and_then(|()| fs::rename(&temp, &path).map_err(|error| format!("publish custom card archive failed: {error}")));
+        if result.is_err() { let _ = fs::remove_file(&temp); }
+        result?;
+        Ok(Some(path.to_string_lossy().to_string()))
+    }).await
+}
+
 #[tauri::command]
 #[cfg(not(mobile))]
 fn save_chart_json_via_dialog(
@@ -1657,6 +1694,7 @@ pub fn run() {
             load_editor_settings_cache,
             save_chart_json_via_dialog,
             export_chart_project,
+            export_custom_card,
             save_chart_png_via_dialog,
             share_file,
             discard_uploaded_files,
@@ -1672,8 +1710,14 @@ pub fn run() {
             resource_install_builtin_assets,
             resource_import_staged_workspace_media,
             resource_install_network_package,
-            resource_install_display_image,
-            resource_install_display_image_bytes,
+            resource_install_user_image,
+            resource_install_user_image_bytes,
+            resource_begin_custom_card_install,
+            resource_append_custom_card_blob_bytes,
+            resource_append_custom_card_blob_chunk,
+            resource_commit_custom_card_install,
+            resource_abort_custom_card_install,
+            resource_read_custom_card_manifests,
             resource_discard_staged_downloads,
             resource_begin_workspace_media_import,
             resource_append_workspace_media_bytes,

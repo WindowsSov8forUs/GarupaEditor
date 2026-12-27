@@ -204,7 +204,7 @@
     "dialog_liveSettings_cutin3DMode_Message": "※3D角色将在「3D切入模式」的切入场景中登场。",
     "dialog_liveSettings_cutinLive2dMode_Message": "※Live2D角色将在「Live2D模式」的切入场景中登场。",
     "dialog_liveSettings_cutinLightMode_Message": "※「轻量模式」不会显示切入场景。",
-    "dialog_liveSettings_bgLightMode_Message": "※将演出的动作模式设定为「轻量模式」时，\\n「背景亮度」也会应用于「排练」的背景。"
+    "dialog_liveSettings_bgLightMode_Message": "※将演出动作模式设置为「轻量模式」时，\\n「背景亮度」也会应用于「排练」中的背景。"
   },
   "literals": {
     "レーン・判定ライン": "按键条・判定线",

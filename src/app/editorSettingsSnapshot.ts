@@ -59,3 +59,26 @@ export function restoreEditorPreferencesFromSnapshot(
     editorVerticalZoom: normalizeEditorVerticalZoom(snapshot.editorVerticalZoom),
   };
 }
+
+const CARD_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** App-level custom card selections; never stored inside chart project (.gcp) files. */
+export interface CardSelectionPreferences {
+  readonly displayCardId?: string;
+  readonly lightBackgroundCardId?: string;
+}
+
+export function normalizeCardIdPreference(value: unknown): string | undefined {
+  return typeof value === "string" && CARD_UUID_PATTERN.test(value) ? value : undefined;
+}
+
+export function restoreCardSelectionPreferencesFromSnapshot(
+  snapshot: Record<string, unknown>,
+): CardSelectionPreferences {
+  const displayCardId = normalizeCardIdPreference(snapshot.displayCardId);
+  const lightBackgroundCardId = normalizeCardIdPreference(snapshot.lightBackgroundCardId);
+  return {
+    ...(displayCardId ? { displayCardId } : {}),
+    ...(lightBackgroundCardId ? { lightBackgroundCardId } : {}),
+  };
+}

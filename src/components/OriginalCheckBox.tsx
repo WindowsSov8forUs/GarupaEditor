@@ -13,6 +13,11 @@ const local = new OriginalPrefabModel(prefab);
 const box = local.rect(prefab.components.find(component => component.node === rootId && component.kind === "UISprite")!);
 const LABEL_ID = 619;
 const label = local.rect(local.components.get(LABEL_ID)!);
+const COLLIDER_ID = 423;
+const colliderData = local.components.get(COLLIDER_ID)!.data;
+const colliderOffset = colliderData.m_Offset as { x: number; y: number };
+const colliderSize = colliderData.m_Size as { x: number; y: number };
+const colliderLeft = colliderOffset.x - colliderSize.x / 2;
 /** Height of the checkbox row (its label box), in design px. */
 export const ORIGINAL_CHECKBOX_HEIGHT = label.height;
 
@@ -20,9 +25,19 @@ export const ORIGINAL_CHECKBOX_HEIGHT = label.height;
 export function OriginalCheckBox({ label: text, checked, onChange, disabled = false, labelWidth = label.width }: {
   label: string; checked: boolean; onChange(value: boolean): void; disabled?: boolean; labelWidth?: number;
 }) {
-  const model = useMemo(() => new OriginalPrefabModel(prefab, { components: {
-    [LABEL_ID]: { mText: text, mWidth: labelWidth, mMaxLineCount: 1 },
-  } }), [text, labelWidth]);
+  const model = useMemo(() => {
+    const components: Record<number, Record<string, unknown>> = {
+      [LABEL_ID]: { mText: text, mWidth: labelWidth, mMaxLineCount: 1 },
+    };
+    if (labelWidth !== label.width) {
+      const right = label.x + labelWidth;
+      components[COLLIDER_ID] = {
+        m_Offset: { ...colliderOffset, x: (colliderLeft + right) / 2 },
+        m_Size: { ...colliderSize, x: Math.max(box.width, right - colliderLeft) },
+      };
+    }
+    return new OriginalPrefabModel(prefab, { components });
+  }, [text, labelWidth]);
   return <div style={{ position: "relative", flex: "0 0 auto", width: label.x + labelWidth - box.x, height: label.height }}>
     <div className="original-prefab-origin" style={{ left: -box.x, top: label.height / 2 }}>
       <OriginalPrefabView model={model} bindings={{ checkboxes: { [CHECKBOX_ID]: { checked, disabled, onChange } } }} />

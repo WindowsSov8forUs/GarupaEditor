@@ -10,6 +10,7 @@ import type {
   ResourceSnapshotId,
   ResourceSnapshotReceipt,
   UserMediaPurpose,
+  UserResourceDescriptor,
   WorkspaceMediaProvenance,
 } from "./contracts";
 
@@ -80,8 +81,36 @@ export interface OpenedResourceSnapshot extends ResourceSnapshotReceipt {
   readonly filesBySlot: Readonly<Record<string, readonly ResourceFileRecord[]>>;
 }
 
+
+export interface CustomCardInstallMediaFile {
+  readonly sha256: string;
+  readonly byteLength: number;
+  readonly mediaType: string;
+  /** Omit to reuse an already stored, integrity-verified blob for this hash. */
+  readonly bytes?: Uint8Array;
+}
+
+export interface CustomCardInstallInput {
+  readonly cardId: string;
+  readonly title: string;
+  readonly manifestJson: string;
+  readonly media: readonly CustomCardInstallMediaFile[];
+  readonly nowMs?: number;
+}
+
+export interface CustomCardManifestEntry {
+  readonly descriptor: UserResourceDescriptor;
+  readonly manifestJson: string | null;
+  readonly readError?: string | null;
+}
+
 export interface ApplicationResourceBackend {
-  installDisplayImage(input: ResourceInstallFile): Promise<ResourceResult<StoredResourceRecord>>;
+  installUserImage(
+    purpose: "display-image" | "card-display-portrait" | "card-light-background",
+    input: ResourceInstallFile,
+  ): Promise<ResourceResult<StoredResourceRecord>>;
+  installCustomCard(input: CustomCardInstallInput): Promise<ResourceResult<StoredResourceRecord>>;
+  readCustomCardManifests(): Promise<ResourceResult<readonly CustomCardManifestEntry[]>>;
   readSkinThumbnail(key: string): Promise<ResourceResult<Uint8Array | null>>;
   writeSkinThumbnail(key: string, bytes: Uint8Array): Promise<ResourceResult<void>>;
   initialize(): Promise<ResourceResult<readonly StoredResourceRecord[]>>;

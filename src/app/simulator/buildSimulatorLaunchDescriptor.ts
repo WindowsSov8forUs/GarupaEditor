@@ -5,6 +5,8 @@ import type { SimulatorLaunchConfig } from "../../simulator/public/contracts";
 import { simulatorResourceRef, simulatorResourceSlot } from "./simulatorResourceBinding";
 import { projectGarupaChart } from "../../project/projectChartAdapter";
 import type { SimulatorOriginalSkinSettings } from "../../simulator/public/contracts";
+import type { CardSelectionPreferences } from "../editorSettingsSnapshot";
+import { resolveDisplayImageRef, resolveLightBackgroundRef } from "../../cards/cardLibrary";
 import type { ApplicationResourceManager } from "../../resources/applicationResourceManager";
 import { UserFacingError } from "../../services/userFacingError";
 import {
@@ -52,11 +54,32 @@ export interface BuildSimulatorLaunchDescriptorInput extends SimulatorModeSelect
   readonly seGainPercent: number;
   readonly requestedWindowWidth: number;
   readonly requestedWindowHeight: number;
+  readonly cardPreferences?: CardSelectionPreferences;
 }
 
 export interface PreparedSimulatorLaunchDescriptor {
   readonly descriptor: SimulatorLaunchTransportDescriptor;
   readonly handoffLease: ResourceConsumerLease;
+}
+
+
+/**
+ * Resolves display portrait and light-mode card background refs for simulator launch:
+ * - display portrait: active card's derived portrait > user local display image > builtin default
+ * - light-mode background: live only (rehearsal stays practice room); chart custom background > selected card > skin background
+ */
+export function resolveEffectiveLaunchCardRefs(
+  manager: ApplicationResourceManager,
+  cardPreferences: CardSelectionPreferences,
+  sessionMode: "live" | "rehearsal",
+  chartIllustBackground: ResourceRef | null,
+): { readonly displayImageRef: ResourceRef; readonly lightBackgroundRef: ResourceRef | null } {
+  return {
+    displayImageRef: resolveDisplayImageRef(manager, cardPreferences),
+    lightBackgroundRef: sessionMode === "live"
+      ? (chartIllustBackground ?? resolveLightBackgroundRef(manager, cardPreferences))
+      : null,
+  };
 }
 
 export async function buildSimulatorLaunchDescriptor(
@@ -114,13 +137,19 @@ export async function buildSimulatorLaunchDescriptor(
     throw new UserFacingError("当前工程没有可用的 MV，请关闭 MV 开关或先上传 MV。");
   }
   const mvResourceLeadIn = input.mvEnabled ? await bestdoriMovieLeadInMilliseconds(input.manager, media.mv!, mvDelay) : 0;
+  const effectiveRefs = resolveEffectiveLaunchCardRefs(
+    input.manager,
+    input.cardPreferences ?? {},
+    input.sessionMode,
+    media.illustBackground,
+  );
   const mediaBindings: Record<string, ResourceRef> = {
     [SIMULATOR_MEDIA_SLOTS.bgm]: media.bgm,
     [SIMULATOR_MEDIA_SLOTS.jacket]: cover,
     [SIMULATOR_MEDIA_SLOTS.stage]: stage,
     ...(input.mvEnabled ? { [SIMULATOR_MEDIA_SLOTS.mv]: media.mv! } : {}),
-    ...(media.illustBackground !== null ? { [SIMULATOR_MEDIA_SLOTS.illustBackground]: media.illustBackground } : {}),
-    [SIMULATOR_MEDIA_SLOTS.displayImage]: input.manager.getDisplayImageRef(),
+    ...(effectiveRefs.lightBackgroundRef !== null ? { [SIMULATOR_MEDIA_SLOTS.illustBackground]: effectiveRefs.lightBackgroundRef } : {}),
+    [SIMULATOR_MEDIA_SLOTS.displayImage]: effectiveRefs.displayImageRef,
   };
   // One snapshot carries the media and every resource the resolved Skin needs; the Simulator only opens it.
   const launchBindings = (skin: SimulatorLaunchConfig["skin"]) => {
