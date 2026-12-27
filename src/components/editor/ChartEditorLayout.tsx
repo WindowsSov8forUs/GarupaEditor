@@ -53,12 +53,12 @@ import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
 import { createPortal } from "react-dom";
-import { StandardModal } from "../StandardModal";
 import { CardBatchImportResultModal } from "../cards/CardBatchImportResultModal";
 import { CardConflictDialog } from "../cards/CardConflictDialog";
-import { CardDetailView } from "../cards/CardDetailView";
+import { CardDetailPage } from "../cards/CardDetailPage";
 import { CardEditorModal } from "../cards/CardEditorModal";
 import { CardLibraryPage } from "../cards/CardLibraryPage";
+import { getAdjacentCardIndex } from "../../cards/cardPagination";
 import { MemberFilterDialog } from "../cards/MemberFilterDialog";
 import {
   LIGHT_BACKGROUND_CONFIRM_MESSAGE,
@@ -1742,8 +1742,45 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onImportFiles={cardLibrary.openCardFilePicker}
         onUseLocalImage={cardLibrary.openLocalImagePicker}
         onOpenFilterDialog={cardLibrary.openFilterDialog}
-        onSelectMyCard={card => cardLibrary.setSelectedCard({ kind: "mine", cardId: card.cardId })}
-        onDeleteBrokenCard={cardLibrary.requestDeleteCard} /> : <SongInformationEditPage
+        onSelectMyCard={card => {
+          cardLibrary.setSelectedCard({ kind: "mine", cardId: card.cardId });
+          setPageStack(stack => pushPage(stack, "cardDetail"));
+        }}
+        onDeleteBrokenCard={cardLibrary.requestDeleteCard} /> : page === "cardDetail" ? (() => {
+        const selected = cardLibrary.selectedCard;
+        const myList = cardLibrary.filteredMyCards;
+        const activeId = selected?.kind === "mine" ? selected.cardId : "";
+        const idx = myList.findIndex(item => item.cardId === activeId);
+        const current = idx >= 0 ? myList[idx] : cardLibrary.cards.find(item => item.cardId === activeId);
+        if (!current) return <div />;
+        const listIdx = idx >= 0 ? idx : 0;
+        const listTotal = idx >= 0 ? myList.length : 1;
+        return (
+          <CardDetailPage
+            mode="mine"
+            card={current}
+            index={listIdx}
+            total={listTotal}
+            prefs={vm.cardSelectionPreferences}
+            busy={cardLibrary.busy}
+            hasModalOpen={cardLibrary.hasAnyModalOpen}
+            onBack={() => setPageStack(popPage)}
+            onNavigate={delta => {
+              if (idx < 0) return;
+              const target = getAdjacentCardIndex(listTotal, listIdx, delta);
+              if (target !== null) {
+                cardLibrary.setSelectedCard({ kind: "mine", cardId: myList[target]!.cardId });
+              }
+            }}
+            onSwitchVariant={variant => cardLibrary.requestSwitchVariant(current, variant)}
+            onToggleDisplayCard={() => cardLibrary.requestToggleDisplayCard(current)}
+            onToggleLightBackgroundCard={() => cardLibrary.requestToggleLightBackgroundCard(current.cardId)}
+            onEdit={() => cardLibrary.openEditCard(current)}
+            onExport={() => void cardLibrary.handleExportCard(current)}
+            onDelete={() => cardLibrary.requestDeleteCard(current.cardId)}
+          />
+        );
+      })() : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
         durationSec={vm.playbackClockTotalSec}
@@ -2204,28 +2241,6 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         }}
       />
       {createPortal(<>
-        {(() => {
-          const selected = cardLibrary.selectedCard;
-          if (!selected || selected.kind !== "mine") return null;
-          const current = cardLibrary.cards.find(item => item.cardId === selected.cardId);
-          if (!current) return null;
-          return (
-            <StandardModal open title="卡牌详情" onClose={() => cardLibrary.setSelectedCard(null)}>
-              <CardDetailView
-                card={current}
-                prefs={vm.cardSelectionPreferences}
-                busy={cardLibrary.busy}
-                onBack={() => cardLibrary.setSelectedCard(null)}
-                onSwitchVariant={variant => cardLibrary.requestSwitchVariant(current, variant)}
-                onToggleDisplayCard={() => cardLibrary.requestToggleDisplayCard(current)}
-                onToggleLightBackgroundCard={() => cardLibrary.requestToggleLightBackgroundCard(current.cardId)}
-                onEdit={() => cardLibrary.openEditCard(current)}
-                onExport={() => void cardLibrary.handleExportCard(current)}
-                onDelete={() => cardLibrary.requestDeleteCard(current.cardId)}
-              />
-            </StandardModal>
-          );
-        })()}
         <MemberFilterDialog
           open={cardLibrary.filterDialogOpen}
           category={cardLibrary.category}
@@ -2299,6 +2314,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
                 void cardLibrary.confirmDeleteCard().then((deletedId) => {
                   if (deletedId && cardLibrary.selectedCard?.kind === "mine" && cardLibrary.selectedCard.cardId === deletedId) {
                     cardLibrary.setSelectedCard(null);
+                    setPageStack(stack => topPage(stack) === "cardDetail" ? popPage(stack) : stack);
                   }
                 });
               },
