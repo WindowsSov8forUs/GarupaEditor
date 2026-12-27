@@ -50,7 +50,7 @@ export const CARD_ATTRIBUTE_LABELS: Readonly<Record<CardAttribute, string>> = Ob
 
 export const CARD_SKILL_CATEGORY_LABELS = Object.freeze({
   none: "无技能",
-  score_up: "得分提升",
+  score_up: "高分",
   perfect_score_up: "附带条件得分提升",
   life_recover: "生命回复",
   judgment_upgrade: "判定强化",

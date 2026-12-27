@@ -1029,3 +1029,236 @@ button.original-button.card-detail-action-btn {
 .card-detail-prefab-layer.is-zoom-open {
   transition: opacity 200ms linear;
 }
+
+/* Prefab-rebuilt MemberFilterDialog (deckSortDialog 1064x680) */
+.card-filter-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  font-family: "ChartUI", "TTShinGoM", sans-serif;
+}
+
+.card-filter-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.card-filter-section-hdr {
+  position: absolute;
+  pointer-events: none;
+}
+
+.card-filter-section-hdr-text {
+  position: absolute;
+  left: 40px;
+  top: 0;
+  height: 30px;
+  line-height: 30px;
+  font-size: 20px;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.card-filter-fold-circle {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.card-filter-fold-circle:focus-visible {
+  outline: 2px solid #ff3b72;
+  outline-offset: 0;
+  border-radius: 50%;
+}
+
+.card-filter-capsule {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-filter-capsule-text {
+  position: relative;
+  z-index: 1;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.card-filter-check-hit {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.card-filter-check-hit:focus-visible,
+.card-filter-char-cell:focus-visible,
+.card-filter-custom-char-cell:focus-visible,
+.card-filter-radio-hit:focus-visible {
+  outline: 2px solid #ff3b72;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.card-filter-attr-label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.card-filter-band-row-group {
+  position: static;
+}
+
+.card-filter-band-capsule {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.card-filter-band-capsule-text {
+  position: relative;
+  z-index: 1;
+  max-width: 156px;
+  padding: 0 6px;
+  font-weight: 500;
+  line-height: 1;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.original-button.card-filter-band-btn {
+  position: absolute;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-filter-band-btn-inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+
+.card-filter-band-btn-label {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  color: #505050;
+  white-space: nowrap;
+}
+
+.card-filter-char-cell {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.card-filter-char-name {
+  position: absolute;
+  left: 79.6px;
+  top: 42.6px;
+  transform: translateY(-50%);
+  width: 62px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: #505050;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.card-filter-custom-char-cell {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.card-filter-custom-char-label {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: #505050;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-filter-skill-label {
+  margin-left: 12px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: #505050;
+  white-space: nowrap;
+}
+
+.card-filter-radio-hit {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.card-filter-radio-circle {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+.card-filter-radio-label {
+  margin-left: 16px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: #505050;
+  white-space: nowrap;
+}

@@ -33,7 +33,7 @@ export interface OriginalViewBindings {
   buttons?: Readonly<Record<number, OriginalButtonBinding | undefined>>;
   radios?: Readonly<Record<number, OriginalRadioBinding | undefined>>;
   sliders?: Readonly<Record<number, OriginalSliderBinding>>;
-  checkboxes?: Readonly<Record<number, { checked: boolean; disabled?: boolean; onChange?: (value: boolean) => void }>>;
+  checkboxes?: Readonly<Record<number, { checked: boolean; disabled?: boolean; label?: string; onChange?: (value: boolean) => void }>>;
   textures?: Readonly<Record<number, ReactNode>>;
   omit?: ReadonlySet<number>;
   beforeClick?: (type: number) => void;
@@ -301,7 +301,7 @@ function bindOriginalCheckboxes(source: OriginalPrefabModel, bindings: OriginalV
     nodes[cover.node] = { ...nodes[cover.node], active: !enabled };
     const label = source.components.get(originalRef(control.data.label));
     buttons[button] = { role: "checkbox", selected: state.checked, disabled: !enabled,
-      label: label ? source.text(label) : undefined, action: state.onChange ? () => state.onChange?.(!state.checked) : undefined };
+      label: state.label ?? (label ? source.text(label) : undefined), action: state.onChange ? () => state.onChange?.(!state.checked) : undefined };
   }
   return { model: new OriginalPrefabModel(source.prefab, { components, nodes }), bindings: { ...bindings, buttons } };
 }
