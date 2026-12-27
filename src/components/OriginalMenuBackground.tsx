@@ -9,7 +9,7 @@ import { UiScaleOrigin } from "./UiViewport";
 import { useUiViewport } from "./useUiViewport";
 import "./OriginalMenuBackground.css";
 
-export type MenuBackgroundType = 0 | 1 | 2 | 257 | "editor" | "home";
+export type MenuBackgroundType = 0 | 1 | 2 | 5 | 257 | "editor" | "home";
 interface Layer {
   role: string; slot: string; x: number; y: number; rotationDegrees: number;
   width: number; height: number; textureWidth: number; textureHeight: number;
