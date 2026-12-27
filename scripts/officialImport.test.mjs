@@ -180,3 +180,34 @@ test("filterAndSortOfficialCards pins exact #id/id matches, respects includeFull
   });
   assert.deepEqual(narrowed.map((x) => x.situationId), [19, 219]);
 });
+
+test("official card display name uses spaced surname and given name while search ignores spaces and keeps 米歇尔", async () => {
+  const { filterAndSortOfficialCards } = await server.ssrLoadModule("/src/cards/officialImport.ts");
+  const { DEFAULT_OFFICIAL_CARDS_FILTER, resolveCharacterName } = await server.ssrLoadModule("/src/cards/cardDisplayMeta.ts");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 15 }, { 15: "米歇尔" }), "奥泽 美咲");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 2 }, { 2: "花园多惠" }), "花园 多惠");
+  assert.equal(resolveCharacterName({ kind: "official", characterId: 999 }, { 999: "新角色" }), "新角色");
+
+  const base = {
+    title: "测试称号",
+    bandId: 3,
+    bandName: "Hello, Happy World!",
+    rarity: 4,
+    attribute: "happy",
+    resourceSetName: "res015999",
+    hasTraining: false,
+    statsWithoutLimitBreak: { performance: 10000, technique: 10000, visual: 10000 },
+    statsWithFullLimitBreak: { performance: 10000, technique: 10000, visual: 10000 },
+    releasedAtByServer: { cn: 1000 },
+    availableServers: ["cn"],
+    expectedVariants: ["normal"],
+    cutInPlacementByVariant: {},
+  };
+  const misaki = { ...base, situationId: 999, cardId: "00000000-0000-4000-8000-000000000999", characterId: 15, characterName: "米歇尔" };
+  const tae = { ...base, situationId: 1000, cardId: "00000000-0000-4000-8000-000000001000", characterId: 2, characterName: "花园 多惠", bandId: 1, bandName: "Poppin'Party" };
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "米歇尔" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "奥泽美咲" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "奥泽 美咲" }).map((x) => x.situationId), [999]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "花园多惠" }).map((x) => x.situationId), [1000]);
+  assert.deepEqual(filterAndSortOfficialCards([misaki, tae], { ...DEFAULT_OFFICIAL_CARDS_FILTER, keyword: "花园 多惠" }).map((x) => x.situationId), [1000]);
+});

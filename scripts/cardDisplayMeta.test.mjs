@@ -124,4 +124,7 @@ test("filterAndSortMyCards handles recent timestamps, total power, selectedOnly,
   assert.deepEqual(meta.filterAndSortMyCards(items, { ...meta.DEFAULT_MY_CARDS_FILTER, sortBy: "total", sortDirection: "desc" }, {}).map((x) => x.cardId.slice(-1)), ["3", "1", "2"]);
   assert.deepEqual(meta.filterAndSortMyCards(items, { ...meta.DEFAULT_MY_CARDS_FILTER, selectedOnly: true }, { displayCardId: items[0].cardId }).map((x) => x.cardId.slice(-1)), ["1"]);
   assert.deepEqual(meta.filterAndSortMyCards(items, { ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "美竹兰" }, {}).map((x) => x.cardId.slice(-1)), ["2"]);
+  const tae = mk("00000000-0000-4000-8000-000000000009", "星光", 2, 1, 4, "happy", { performance: 10000, technique: 10000, visual: 10000 }, undefined, 50, 50);
+  assert.deepEqual(meta.filterAndSortMyCards([tae, ...items], { ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "花园多惠" }, {}).map((x) => x.cardId.slice(-1)), ["9"]);
+  assert.deepEqual(meta.filterAndSortMyCards([tae, ...items], { ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "花园 多惠" }, {}).map((x) => x.cardId.slice(-1)), ["9"]);
 });

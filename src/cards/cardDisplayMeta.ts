@@ -31,14 +31,14 @@ export const OFFICIAL_BAND_METAS: readonly OfficialBandMeta[] = Object.freeze([
 const BAND_META_BY_ID = new Map(OFFICIAL_BAND_METAS.map((item) => [item.bandId, item]));
 
 export const OFFICIAL_CHARACTER_NAMES: Readonly<Record<number, string>> = Object.freeze({
-  1: "户山香澄", 2: "花园多惠", 3: "牛込里美", 4: "山吹沙绫", 5: "市谷有咲",
-  6: "美竹兰", 7: "青叶摩卡", 8: "上原绯玛丽", 9: "宇田川巴", 10: "羽泽鸫",
-  11: "弦卷心", 12: "濑田薰", 13: "北泽育美", 14: "松原花音", 15: "奥泽美咲",
-  16: "丸山彩", 17: "冰川日菜", 18: "白鹭千圣", 19: "大和麻弥", 20: "若宫伊芙",
-  21: "凑友希那", 22: "冰川纱夜", 23: "今井莉莎", 24: "宇田川亚子", 25: "白金燐子",
-  26: "仓田真白", 27: "桐谷透子", 28: "广町七深", 29: "二叶筑紫", 30: "八潮瑠唯",
-  31: "和奏瑞依", 32: "朝日六花", 33: "佐藤益木", 34: "鳰原令王那", 35: "珠手知由",
-  36: "高松灯", 37: "千早爱音", 38: "要乐奈", 39: "长崎爽世", 40: "椎名立希",
+  1: "户山 香澄", 2: "花园 多惠", 3: "牛込 里美", 4: "山吹 沙绫", 5: "市谷 有咲",
+  6: "美竹 兰", 7: "青叶 摩卡", 8: "上原 绯玛丽", 9: "宇田川 巴", 10: "羽泽 鸫",
+  11: "弦卷 心", 12: "濑田 薰", 13: "北泽 育美", 14: "松原 花音", 15: "奥泽 美咲",
+  16: "丸山 彩", 17: "冰川 日菜", 18: "白鹭 千圣", 19: "大和 麻弥", 20: "若宫 伊芙",
+  21: "凑 友希那", 22: "冰川 纱夜", 23: "今井 莉莎", 24: "宇田川 亚子", 25: "白金 燐子",
+  26: "仓田 真白", 27: "桐谷 透子", 28: "广町 七深", 29: "二叶 筑紫", 30: "八潮 瑠唯",
+  31: "和奏 瑞依", 32: "朝日 六花", 33: "佐藤 益木", 34: "鳰原 令王那", 35: "珠手 知由",
+  36: "高松 灯", 37: "千早 爱音", 38: "要 乐奈", 39: "长崎 爽世", 40: "椎名 立希",
 });
 
 export const CARD_ATTRIBUTE_LABELS: Readonly<Record<CardAttribute, string>> = Object.freeze({
@@ -83,12 +83,9 @@ export function getBandMarkSprite(band: CardBand): string | null {
   return BAND_META_BY_ID.get(band.bandId)?.markSprite ?? null;
 }
 
-export function resolveBandName(
-  band: CardBand,
-  overrides?: Readonly<Record<number, string>>,
-): string {
+export function resolveBandName(band: CardBand): string {
   if (band.kind === "custom") return band.name;
-  return overrides?.[band.bandId] ?? BAND_META_BY_ID.get(band.bandId)?.name ?? `乐队 #${band.bandId}`;
+  return BAND_META_BY_ID.get(band.bandId)?.name ?? `乐队 #${band.bandId}`;
 }
 
 export function resolveCharacterName(
@@ -96,7 +93,7 @@ export function resolveCharacterName(
   overrides?: Readonly<Record<number, string>>,
 ): string {
   if (character.kind === "custom") return character.name;
-  return overrides?.[character.characterId] ?? OFFICIAL_CHARACTER_NAMES[character.characterId] ?? `角色 #${character.characterId}`;
+  return OFFICIAL_CHARACTER_NAMES[character.characterId] ?? (overrides?.[character.characterId]?.trim() || `角色 #${character.characterId}`);
 }
 
 export function formatCardDisplayName(
@@ -280,16 +277,16 @@ export function getCardSelectionStatusText(isDisplay: boolean, isLightBg: boolea
   return null;
 }
 
+export function normalizeCardSearchText(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, "");
+}
+
 export function filterAndSortMyCards(
   items: readonly StoredCustomCard[],
   filter: MyCardFilterState,
   prefs: CardSelectionPreferences,
-  names?: {
-    readonly bands?: Readonly<Record<number, string>>;
-    readonly characters?: Readonly<Record<number, string>>;
-  },
 ): StoredCustomCard[] {
-  const kw = filter.keyword.trim().toLowerCase();
+  const kw = normalizeCardSearchText(filter.keyword);
   const filtered = items.filter((item) => {
     const m = item.manifest;
     if (filter.selectedOnly && item.cardId !== prefs.displayCardId && item.cardId !== prefs.lightBackgroundCardId) {
@@ -305,13 +302,13 @@ export function filterAndSortMyCards(
       if (!filter.skills.some((selected) => cats.includes(selected))) return false;
     }
     if (kw) {
-      const haystack = [
+      const haystack = normalizeCardSearchText([
         m.title,
-        resolveCharacterName(m.character, names?.characters),
-        resolveBandName(m.band, names?.bands),
+        resolveCharacterName(m.character),
+        resolveBandName(m.band),
         m.skill?.name ?? "",
         m.skill?.description ?? "",
-      ].join(" ").toLowerCase();
+      ].join(" "));
       if (!haystack.includes(kw)) return false;
     }
     return true;

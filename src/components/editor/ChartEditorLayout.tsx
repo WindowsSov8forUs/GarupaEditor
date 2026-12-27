@@ -58,6 +58,7 @@ import { CardBatchImportResultModal } from "../cards/CardBatchImportResultModal"
 import { CardConflictDialog } from "../cards/CardConflictDialog";
 import { CardDetailPage } from "../cards/CardDetailPage";
 import { CardEditorModal } from "../cards/CardEditorModal";
+import { resolveCharacterName } from "../../cards/cardDisplayMeta";
 import { CardLibraryPage } from "../cards/CardLibraryPage";
 import { useOfficialCardArt } from "../cards/useOfficialCardArt";
 import { isTauri } from "@tauri-apps/api/core";
@@ -1816,7 +1817,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
               official={{
                 situationId: entry.situationId,
                 title: entry.title,
-                characterName: entry.characterName,
+                characterName: resolveCharacterName({ kind: "official", characterId: entry.characterId }, { [entry.characterId]: entry.characterName }),
                 band: { kind: "official", bandId: entry.bandId },
                 rarity: entry.rarity,
                 attribute: entry.attribute,

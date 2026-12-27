@@ -1,6 +1,6 @@
 import { inspectPng } from "../resources/normalizeImagePng";
 import { observeResourceIntegrity } from "../resources/sha256";
-import { formatCardDisplayName } from "./cardDisplayMeta";
+import { formatCardDisplayName, normalizeCardSearchText, resolveCharacterName } from "./cardDisplayMeta";
 import {
   CARD_FORMAT,
   CARD_SCHEMA_VERSION,
@@ -213,7 +213,7 @@ export function filterAndSortOfficialCards(
   const kw = filter.keyword.trim().toLowerCase();
   const idMatch = /^#?(\d+)$/.exec(kw);
   const targetId = idMatch ? Number(idMatch[1]) : null;
-  const searchTerm = idMatch ? idMatch[1]! : kw;
+  const searchTerm = idMatch ? idMatch[1]! : normalizeCardSearchText(kw);
 
   const matched = entries.filter((entry) => {
     if (filter.rarities.length > 0 && !filter.rarities.includes(entry.rarity)) return false;
@@ -224,7 +224,8 @@ export function filterAndSortOfficialCards(
       if (!filter.skills.some((selected) => cats.includes(selected))) return false;
     }
     if (searchTerm) {
-      const hay = `${entry.situationId} ${entry.title} ${entry.characterName} ${entry.bandName} ${entry.skill?.name ?? ""} ${entry.skill?.description ?? ""}`.toLowerCase();
+      const displayCharacterName = resolveCharacterName({ kind: "official", characterId: entry.characterId }, { [entry.characterId]: entry.characterName });
+      const hay = normalizeCardSearchText(`${entry.situationId} ${entry.title} ${displayCharacterName} ${entry.characterName} ${entry.bandName} ${entry.skill?.name ?? ""} ${entry.skill?.description ?? ""}`);
       if (!hay.includes(searchTerm)) return false;
     }
     return true;
