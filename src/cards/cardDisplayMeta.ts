@@ -49,17 +49,16 @@ export const CARD_ATTRIBUTE_LABELS: Readonly<Record<CardAttribute, string>> = Ob
 });
 
 export const CARD_SKILL_CATEGORY_LABELS = Object.freeze({
-  all: "全部技能",
   none: "无技能",
   score_up: "得分提升",
-  perfect_score_up: "条件 / 完美得分提升",
-  life_recover: "回复生命",
+  perfect_score_up: "附带条件得分提升",
+  life_recover: "生命回复",
   judgment_upgrade: "判定强化",
   damage_shield: "生命减少无效",
   never_die: "生命值 0 回避",
 } as const);
 
-export type CardSkillCategory = Exclude<keyof typeof CARD_SKILL_CATEGORY_LABELS, "all">;
+export type CardSkillCategory = keyof typeof CARD_SKILL_CATEGORY_LABELS;
 
 export type CardSortKey =
   | "addedAt"
@@ -260,4 +259,189 @@ export function formatDeleteCardConfirmMessage(isDisplay: boolean, isLightBg: bo
     return "这张卡牌正在用作轻量背景，删除后将改为显示演出皮肤设定中的背景。\n删除后无法恢复，确定删除吗？";
   }
   return "确定删除这张卡牌吗？删除后无法恢复。";
+}
+
+export type CardPageCategory = "mine" | "official";
+
+export type MyCardSortBy =
+  | "total"
+  | "performance"
+  | "technique"
+  | "visual"
+  | "rarity"
+  | "addedAt"
+  | "updatedAt";
+
+export type OfficialCardSortBy =
+  | "total"
+  | "performance"
+  | "technique"
+  | "visual"
+  | "rarity"
+  | "releaseOrder"
+  | "situationId";
+
+export type CardSortBy = MyCardSortBy | OfficialCardSortBy;
+
+export const CARD_SORT_BY_LABELS: Readonly<Record<CardSortBy, string>> = Object.freeze({
+  total: "综合能力",
+  performance: "演出",
+  technique: "技巧",
+  visual: "形象",
+  rarity: "稀有度",
+  addedAt: "最近添加",
+  updatedAt: "最近修改",
+  releaseOrder: "发布顺序",
+  situationId: "卡牌编号",
+});
+
+export const MY_CARD_SORT_OPTIONS: readonly MyCardSortBy[] = Object.freeze([
+  "total",
+  "performance",
+  "technique",
+  "visual",
+  "rarity",
+  "addedAt",
+  "updatedAt",
+]);
+
+export const OFFICIAL_CARD_SORT_OPTIONS: readonly OfficialCardSortBy[] = Object.freeze([
+  "total",
+  "performance",
+  "technique",
+  "visual",
+  "rarity",
+  "releaseOrder",
+  "situationId",
+]);
+
+export interface CardCategoryFilterState<TSort extends CardSortBy = CardSortBy> {
+  readonly keyword: string;
+  readonly attributes: readonly CardAttribute[];
+  readonly rarities: readonly CardRarity[];
+  readonly characters: readonly string[];
+  readonly skills: readonly CardSkillCategory[];
+  readonly selectedOnly: boolean;
+  readonly sortBy: TSort;
+  readonly sortDirection: "desc" | "asc";
+}
+
+export type MyCardFilterState = CardCategoryFilterState<MyCardSortBy>;
+export type OfficialCardFilterState = CardCategoryFilterState<OfficialCardSortBy>;
+
+export const DEFAULT_MY_CARDS_FILTER: MyCardFilterState = Object.freeze({
+  keyword: "",
+  attributes: [],
+  rarities: [],
+  characters: [],
+  skills: [],
+  selectedOnly: false,
+  sortBy: "addedAt",
+  sortDirection: "desc",
+});
+
+export const DEFAULT_OFFICIAL_CARDS_FILTER: OfficialCardFilterState = Object.freeze({
+  keyword: "",
+  attributes: [],
+  rarities: [],
+  characters: [],
+  skills: [],
+  selectedOnly: false,
+  sortBy: "releaseOrder",
+  sortDirection: "desc",
+});
+
+export function getCardBandCharacterKey(band: CardBand, character: CardCharacter): string {
+  if (character.kind === "official") return `official:${character.characterId}`;
+  const bandKey = band.kind === "official" ? `o:${band.bandId}` : `c:${band.name}`;
+  return `custom:${bandKey}:${character.name}`;
+}
+
+export function hasActiveCardFilters(filter: CardCategoryFilterState<CardSortBy>, category: CardPageCategory): boolean {
+  return filter.attributes.length > 0
+    || filter.rarities.length > 0
+    || filter.characters.length > 0
+    || filter.skills.length > 0
+    || (category === "mine" && filter.selectedOnly);
+}
+
+export function getCardBadgeValue(
+  stats: { readonly performance: number; readonly technique: number; readonly visual: number },
+  sortBy: CardSortBy,
+): number {
+  switch (sortBy) {
+    case "performance": return stats.performance;
+    case "technique": return stats.technique;
+    case "visual": return stats.visual;
+    default: return getCardTotalPower(stats);
+  }
+}
+
+export function getCardSelectionStatusText(isDisplay: boolean, isLightBg: boolean): string | null {
+  if (isDisplay && isLightBg) return "展示・背景";
+  if (isDisplay) return "展示中";
+  if (isLightBg) return "背景中";
+  return null;
+}
+
+export function filterAndSortMyCards(
+  items: readonly StoredCustomCard[],
+  filter: MyCardFilterState,
+  prefs: CardSelectionPreferences,
+  names?: {
+    readonly bands?: Readonly<Record<number, string>>;
+    readonly characters?: Readonly<Record<number, string>>;
+  },
+): StoredCustomCard[] {
+  const kw = filter.keyword.trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    const m = item.manifest;
+    if (filter.selectedOnly && item.cardId !== prefs.displayCardId && item.cardId !== prefs.lightBackgroundCardId) {
+      return false;
+    }
+    if (filter.attributes.length > 0 && !filter.attributes.includes(m.attribute)) return false;
+    if (filter.rarities.length > 0 && !filter.rarities.includes(m.rarity)) return false;
+    if (filter.characters.length > 0 && !filter.characters.includes(getCardBandCharacterKey(m.band, m.character))) {
+      return false;
+    }
+    if (filter.skills.length > 0) {
+      const cats = getCardSkillCategories(m.skill);
+      if (!filter.skills.some((selected) => cats.includes(selected))) return false;
+    }
+    if (kw) {
+      const haystack = [
+        m.title,
+        resolveCharacterName(m.character, names?.characters),
+        resolveBandName(m.band, names?.bands),
+        m.skill?.name ?? "",
+        m.skill?.description ?? "",
+      ].join(" ").toLowerCase();
+      if (!haystack.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  const sign = filter.sortDirection === "asc" ? 1 : -1;
+  return filtered.slice().sort((left, right) => {
+    const valueOf = (card: StoredCustomCard): number => {
+      switch (filter.sortBy) {
+        case "performance": return card.manifest.stats.performance;
+        case "technique": return card.manifest.stats.technique;
+        case "visual": return card.manifest.stats.visual;
+        case "rarity": return card.manifest.rarity;
+        case "updatedAt": return card.updatedAt;
+        case "addedAt":
+          return card.addedAt;
+        case "total":
+          return getCardTotalPower(card.manifest.stats);
+      }
+    };
+    const diff = valueOf(left) - valueOf(right);
+    if (diff !== 0) return diff * sign;
+    const totalDiff = getCardTotalPower(right.manifest.stats) - getCardTotalPower(left.manifest.stats);
+    if (totalDiff !== 0) return totalDiff;
+    const updatedDiff = right.updatedAt - left.updatedAt;
+    if (updatedDiff !== 0) return updatedDiff;
+    return left.cardId.localeCompare(right.cardId);
+  });
 }

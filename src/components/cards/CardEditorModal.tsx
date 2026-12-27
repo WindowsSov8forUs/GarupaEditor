@@ -6,7 +6,7 @@ import {
   formatCardDisplayName,
 } from "../../cards/cardDisplayMeta";
 import { convertImageFileToRgbaPng, detectSupportedAudioMime } from "../../cards/cardImagePrep";
-import { saveCustomCard, type StoredCustomCard } from "../../cards/cardLibrary";
+import type { SaveCustomCardResult, StoredCustomCard } from "../../cards/cardLibrary";
 import { formatCustomCardError } from "../../cards/errors";
 import type { ResourceConsumerLease } from "../../resources/contracts";
 import {
@@ -25,7 +25,6 @@ import {
   type TimedEffect,
 } from "../../cards/manifest";
 import { standardCardStatsForRarity } from "../../cards/officialStats";
-import type { CardSelectionPreferences } from "../../app/editorSettingsSnapshot";
 import { useApplicationResourceManager } from "../../resources/applicationResourceContext";
 import { customCardResourceRef } from "../../resources/displayImage";
 import { observeResourceIntegrity } from "../../resources/sha256";
@@ -56,9 +55,9 @@ interface VariantDraft {
 export interface CardEditorModalProps {
   readonly open: boolean;
   readonly editingCard: StoredCustomCard | null;
-  readonly prefs: CardSelectionPreferences;
   readonly onClose: () => void;
-  readonly onSaved: (saved: StoredCustomCard, nextPrefs: CardSelectionPreferences) => void;
+  readonly onSaved: () => void;
+  readonly saveCard: (manifest: CustomCardManifest, media: Readonly<Record<string, Uint8Array>>) => Promise<SaveCustomCardResult>;
 }
 
 const VARIANT_TABS: readonly { key: CardVariant; label: string }[] = [
@@ -231,9 +230,9 @@ function variantDraftFromManifest(v: NonNullable<CustomCardManifest["variants"][
 export function CardEditorModal({
   open,
   editingCard,
-  prefs,
   onClose,
   onSaved,
+  saveCard,
 }: CardEditorModalProps) {
   const manager = useApplicationResourceManager();
   const isEdit = editingCard !== null;
@@ -627,9 +626,9 @@ export function CardEditorModal({
     setSaving(true);
     try {
       const manifest = validateAndBuildManifest();
-      const saved = await saveCustomCard(manager, manifest, newMedia, prefs);
+      await saveCard(manifest, newMedia);
       setDirty(false);
-      onSaved(saved.card, saved.prefs);
+      onSaved();
       return true;
     } catch (cause) {
       setError(cause instanceof CardEditorValidationError ? cause.message : formatCustomCardError(cause, "save_failed").message);

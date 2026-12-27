@@ -536,3 +536,59 @@ button.original-button.card-btn-compact {
   font-size: 12px;
   padding: 0 12px;
 }
+
+/* CardThumbnail bottom-right sort metric and top-center selection pill (180x180 space) */
+.card-thumbnail-param {
+  position: absolute;
+  left: 61px;
+  top: 142.5px;
+  width: 112px;
+  height: 29px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.card-thumbnail-param-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.card-thumbnail-param-text {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 24px;
+  line-height: 1;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.card-thumbnail-status {
+  position: absolute;
+  left: 42px;
+  top: 5px;
+  width: 96px;
+  height: 28px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.card-thumbnail-status-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.card-thumbnail-status-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  line-height: 1;
+  color: #ffffff;
+  white-space: nowrap;
+}

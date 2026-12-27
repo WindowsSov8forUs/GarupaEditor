@@ -52,6 +52,19 @@ import type { SimulatorWindowExit } from "../../app/simulator/transportContracts
 import { OriginalPageSwitch } from "../OriginalPageSwitch";
 import { LiveSelectionPage } from "../LiveSelectionPage";
 import { MusicSelectionPage } from "../MusicSelectionPage";
+import { createPortal } from "react-dom";
+import { StandardModal } from "../StandardModal";
+import { CardBatchImportResultModal } from "../cards/CardBatchImportResultModal";
+import { CardConflictDialog } from "../cards/CardConflictDialog";
+import { CardDetailView } from "../cards/CardDetailView";
+import { CardEditorModal } from "../cards/CardEditorModal";
+import { CardLibraryPage } from "../cards/CardLibraryPage";
+import {
+  LIGHT_BACKGROUND_CONFIRM_MESSAGE,
+  MISSING_STANDING_TRIM_MESSAGE,
+  SWITCH_WITHOUT_STANDING_TRIM_MESSAGE,
+  useCardLibraryController,
+} from "../cards/useCardLibraryController";
 import { MusicSourceChoiceDialog } from "../MusicSourceChoiceDialog";
 import { useMusicListEntry } from "./useMusicListEntry";
 import { musicPlaySelection, type MusicPlaySelection } from "../musicSelectionData";
@@ -511,6 +524,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     if (page === "entrance") setPageStack(stack => pushPage(stack, "search"));
   });
   const shownPage = backgroundPage === undefined ? "entrance" : backgroundPage;
+  const cardLibrary = useCardLibraryController({
+    cardPreferences: vm.cardSelectionPreferences,
+    onCardPreferencesChange: vm.setCardSelectionPreferences,
+  });
   const handleReturnToTitle = () => {
     if (isPlayToolSelected) onTogglePlayTool();
     setIsAppSettingsOpen(false);
@@ -1617,7 +1634,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         vm.showDialog("界面音效播放失败。", "error");
       }}>
     <OriginalMenuBackground type={shownPage === "live" ? (!recordMode && preparationMode.sessionMode === "rehearsal" ? 2 : 1)
-      : shownPage === "search" ? 1 : shownPage === "song" || shownPage === "songEdit" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
+      : shownPage === "search" ? 1 : shownPage === "song" || shownPage === "songEdit" || shownPage === "cards" || shownPage === "cardDetail" ? 257 : shownPage === "entrance" ? "home" : "editor"} onError={message => vm.showDialog(message, "error")} />
     <main className={`app-shell ${mobileRuntime ? "is-mobile-runtime" : ""}`}
       data-ui-layout={uiViewport.stacked ? "stacked" : "columns"}
       >
@@ -1657,9 +1674,9 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         stackPageKeys={pageStack.slice(0, -1).filter(entry => entry !== "editor")
           .map(entry => pageSwitchKey(entry, appOptionSettings.musicSelectionSource))}
         pageId={page}
-        section={page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
+        section={page === "cards" || page === "cardDetail" ? "卡牌" : page === "song" || page === "songEdit" ? "歌曲" : page === "entrance" ? "首页" : "演出"}
         title={page === "live" ? (recordMode ? "录制" : profile.wording[preparationMode.sessionMode === "rehearsal"
-          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
+          ? "header_mainTitle_freeLivePracticeMode" : "header_mainTitle_freeLive"]) : page === "cards" ? "卡牌库" : page === "cardDetail" ? "卡牌详情" : page === "song" ? "歌曲信息" : page === "songEdit" ? (songEditCreating ? "创建工程" : "编辑信息") : page === "search" ? "谱面搜索" : "选择功能"}
         onOpenMenu={openAppSettings} menuOpen={isAppSettingsOpen}
         onBack={() => {
           if (page === "entrance") handleReturnToTitle();
@@ -1695,7 +1712,36 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onImportProject={() => vm.projectFiles.choose(() => setPageStack(EDITOR_STACK))}
         onSearchCharts={() => { void listEntry.open(appOptionSettings.musicSelectionSource); }}
         cardPreferences={vm.cardSelectionPreferences}
-        onCardPreferencesChange={vm.setCardSelectionPreferences} /> : <SongInformationEditPage
+        portraitRevision={cardLibrary.portraitRevision}
+        cardBusy={cardLibrary.busy}
+        onOpenCardLibrary={() => {
+          cardLibrary.ensureLoaded();
+          setPageStack(stack => pushPage(stack, "cards"));
+        }} /> : page === "cards" ?
+      <CardLibraryPage
+        category={cardLibrary.category}
+        onCategoryChange={cardLibrary.setCategory}
+        myCards={cardLibrary.filteredMyCards}
+        brokenCards={cardLibrary.brokenCards}
+        prefs={vm.cardSelectionPreferences}
+        myFilter={cardLibrary.myFilter}
+        onMyFilterChange={cardLibrary.setMyFilter}
+        officialFilter={cardLibrary.officialFilter}
+        onOfficialFilterChange={cardLibrary.setOfficialFilter}
+        myScrollTop={cardLibrary.myScrollTop}
+        onMyScrollTopChange={cardLibrary.setMyScrollTop}
+        officialScrollTop={cardLibrary.officialScrollTop}
+        onOfficialScrollTopChange={cardLibrary.setOfficialScrollTop}
+        myScrollResetSeq={cardLibrary.myScrollResetSeq}
+        officialScrollResetSeq={cardLibrary.officialScrollResetSeq}
+        loading={cardLibrary.libraryLoading}
+        busy={cardLibrary.busy}
+        hasAnyMyCards={cardLibrary.cards.length > 0}
+        onOpenCreateCard={cardLibrary.openCreateCard}
+        onImportFiles={cardLibrary.openCardFilePicker}
+        onUseLocalImage={cardLibrary.openLocalImagePicker}
+        onSelectMyCard={card => cardLibrary.setSelectedCard({ kind: "mine", cardId: card.cardId })}
+        onDeleteBrokenCard={cardLibrary.requestDeleteCard} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
         mode={page === "song" ? "view" : songEditCreating ? "create" : "edit"}
         durationSec={vm.playbackClockTotalSec}
@@ -2128,6 +2174,131 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
       {/* The desktop live runs in its own window over this one; on mobile it is drawn in this page, which the
           cover (fixed, above everything) would hide. */}
       {!mobileRuntime && <LiveInProgressCover song={liveSong} jacketUrl={vm.coverImageSrc} />}
+      <input
+        ref={cardLibrary.localImageInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        hidden
+        disabled={cardLibrary.busy}
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          void cardLibrary.replaceLocalImage(file).then(ok => {
+            if (ok) setPageStack(HOME_STACK);
+          });
+        }}
+      />
+      <input
+        ref={cardLibrary.cardFileInputRef}
+        type="file"
+        accept=".gccard,.zip"
+        multiple
+        hidden
+        disabled={cardLibrary.busy}
+        onChange={event => {
+          const list = event.currentTarget.files;
+          void cardLibrary.handleImportCardFiles(list);
+          event.currentTarget.value = "";
+        }}
+      />
+      {createPortal(<>
+        {(() => {
+          const selected = cardLibrary.selectedCard;
+          if (!selected || selected.kind !== "mine") return null;
+          const current = cardLibrary.cards.find(item => item.cardId === selected.cardId);
+          if (!current) return null;
+          return (
+            <StandardModal open title="卡牌详情" onClose={() => cardLibrary.setSelectedCard(null)}>
+              <CardDetailView
+                card={current}
+                prefs={vm.cardSelectionPreferences}
+                busy={cardLibrary.busy}
+                onBack={() => cardLibrary.setSelectedCard(null)}
+                onSwitchVariant={variant => cardLibrary.requestSwitchVariant(current, variant)}
+                onToggleDisplayCard={() => cardLibrary.requestToggleDisplayCard(current)}
+                onToggleLightBackgroundCard={() => cardLibrary.requestToggleLightBackgroundCard(current.cardId)}
+                onEdit={() => cardLibrary.openEditCard(current)}
+                onExport={() => void cardLibrary.handleExportCard(current)}
+                onDelete={() => cardLibrary.requestDeleteCard(current.cardId)}
+              />
+            </StandardModal>
+          );
+        })()}
+        <CardEditorModal
+          open={cardLibrary.editorOpen}
+          editingCard={cardLibrary.editingCard}
+          prefs={vm.cardSelectionPreferences}
+          onClose={cardLibrary.closeEditor}
+          onSaved={cardLibrary.handleEditorSaved}
+        />
+        <CardConflictDialog
+          open={cardLibrary.conflictPrompt !== null}
+          existingCardName={cardLibrary.conflictPrompt?.existingName ?? ""}
+          batchMode={cardLibrary.conflictPrompt?.batchMode ?? false}
+          onResolve={cardLibrary.resolveConflict}
+        />
+        <CardBatchImportResultModal
+          open={cardLibrary.batchResult !== null}
+          summary={cardLibrary.batchResult?.summary ?? null}
+          failures={cardLibrary.batchResult?.failures ?? []}
+          onClose={cardLibrary.closeBatchResult}
+        />
+        <OriginalChoiceDialog
+          open={cardLibrary.pendingSwitchVariant !== null}
+          title="提示"
+          message={SWITCH_WITHOUT_STANDING_TRIM_MESSAGE}
+          busy={cardLibrary.busy}
+          choices={[
+            { label: "取消", tone: "gray", action: cardLibrary.cancelSwitchVariant },
+            { label: "切换", tone: "pink", action: cardLibrary.confirmSwitchVariant },
+          ]}
+          onClose={cardLibrary.cancelSwitchVariant}
+        />
+        <OriginalChoiceDialog
+          open={cardLibrary.missingStandingNoticeOpen}
+          title="提示"
+          message={MISSING_STANDING_TRIM_MESSAGE}
+          choices={[{ label: "确定", tone: "pink", action: cardLibrary.closeMissingStandingNotice }]}
+          onClose={cardLibrary.closeMissingStandingNotice}
+        />
+        <OriginalChoiceDialog
+          open={cardLibrary.pendingLightBgCardId !== null}
+          title="提示"
+          message={LIGHT_BACKGROUND_CONFIRM_MESSAGE}
+          busy={cardLibrary.busy}
+          choices={[
+            { label: "取消", tone: "gray", action: cardLibrary.cancelSelectLightBackground },
+            { label: "确定", tone: "pink", action: cardLibrary.confirmSelectLightBackground },
+          ]}
+          onClose={cardLibrary.cancelSelectLightBackground}
+        />
+        <OriginalChoiceDialog
+          open={cardLibrary.deleteConfirmCardId !== null}
+          title="警告"
+          message={cardLibrary.deleteConfirmMessage}
+          busy={cardLibrary.busy}
+          choices={[
+            { label: "取消", tone: "gray", action: cardLibrary.cancelDeleteCard },
+            {
+              label: "删除",
+              tone: "pink",
+              action: () => {
+                void cardLibrary.confirmDeleteCard().then((deletedId) => {
+                  if (deletedId && cardLibrary.selectedCard?.kind === "mine" && cardLibrary.selectedCard.cardId === deletedId) {
+                    cardLibrary.setSelectedCard(null);
+                  }
+                });
+              },
+            },
+          ]}
+          onClose={cardLibrary.cancelDeleteCard}
+        />
+        <OverlayDialogModal
+          dialog={cardLibrary.notice ?? (cardLibrary.error ? { tone: "error", message: cardLibrary.error } : null)}
+          onConfirm={cardLibrary.clearDialog}
+          onCancel={cardLibrary.clearDialog}
+        />
+      </>, document.body)}
       <ResourceLoadErrorDialog open={launchFailed} onConfirm={() => setLaunchFailed(false)} />
       <MvDownloadDialog open={mvDownloadAnswer !== null} onCancel={() => answerMvDownload(false)}
         onConfirm={() => answerMvDownload(true)} />

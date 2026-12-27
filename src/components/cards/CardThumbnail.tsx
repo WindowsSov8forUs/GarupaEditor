@@ -19,6 +19,8 @@ export interface CardThumbnailProps {
   readonly size?: number;
   readonly isDisplayCard?: boolean;
   readonly isLightBackgroundCard?: boolean;
+  readonly badgeValue?: number | null;
+  readonly statusText?: string | null;
 }
 
 /**
@@ -36,6 +38,8 @@ export function CardThumbnail({
   size = 132,
   isDisplayCard = false,
   isLightBackgroundCard = false,
+  badgeValue = null,
+  statusText = null,
 }: CardThumbnailProps) {
   const scale = size / 180;
   const frameSprite = getRarityFrameSprite(rarity, attribute);
@@ -49,7 +53,15 @@ export function CardThumbnail({
     <div className="card-thumbnail-root" style={{ width: size, height: size }}>
       <div className="card-thumbnail-stage" style={{ transform: `scale(${scale})` }}>
         {artUrl && (
-          <img className="card-thumbnail-art" data-optional-image="" src={artUrl} alt={alt} draggable={false} />
+          <img
+            className="card-thumbnail-art"
+            data-optional-image=""
+            src={artUrl}
+            alt={alt}
+            draggable={false}
+            decoding="async"
+            referrerPolicy="no-referrer"
+          />
         )}
         {/* frame: (0, 0), 180×180 */}
         <OriginalSprite
@@ -110,8 +122,34 @@ export function CardThumbnail({
             height: attrSize,
           }}
         />
+        {badgeValue !== null && (
+          <div className="card-thumbnail-param">
+            <OriginalSprite
+              atlas="menu"
+              sprite="bg_thumb_parameter"
+              scale={1}
+              spriteType={1}
+              className="card-thumbnail-param-bg"
+              style={{ width: 112, height: 29 }}
+            />
+            <span className="card-thumbnail-param-text">{badgeValue}</span>
+          </div>
+        )}
+        {statusText && (
+          <div className="card-thumbnail-status">
+            <OriginalSprite
+              atlas="menu"
+              sprite="label_round_pink"
+              scale={1}
+              spriteType={1}
+              className="card-thumbnail-status-bg"
+              style={{ width: 96, height: 28 }}
+            />
+            <span className="card-thumbnail-status-text">{statusText}</span>
+          </div>
+        )}
       </div>
-      {(isDisplayCard || isLightBackgroundCard) && (
+      {!statusText && (isDisplayCard || isLightBackgroundCard) && (
         <div className="card-thumbnail-badges">
           {isDisplayCard && <span className="card-status-badge is-display">当前展示图片</span>}
           {isLightBackgroundCard && <span className="card-status-badge is-light-bg">当前轻量背景</span>}
