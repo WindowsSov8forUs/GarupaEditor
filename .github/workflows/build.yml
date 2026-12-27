@@ -389,12 +389,23 @@ jobs:
     secrets: inherit
 
   build-macos-retry:
-    name: macOS (retry)
+    name: macOS (retry on Intel)
     needs: [create-release, build, build-macos]
     if: ${{ always() && !cancelled() && needs.build.result == 'success' && needs.build-macos.result != 'success' }}
     uses: ./.github/workflows/build-macos.yml
     with:
       tag: ${{ inputs.tag }}
+      runner: macos-15-intel
+    secrets: inherit
+
+  build-macos-retry-arm:
+    name: macOS (retry on ARM)
+    needs: [create-release, build, build-macos, build-macos-retry]
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' && needs.build-macos.result != 'success' && needs.build-macos-retry.result != 'success' }}
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ inputs.tag }}
+      runner: macos-15
     secrets: inherit
 
   publish:
@@ -523,8 +534,8 @@ jobs:
 
   update-macos-manifest:
     name: Update macOS updater manifest
-    needs: [publish, build-macos, build-macos-retry]
-    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-retry.result == 'success') }}
+    needs: [publish, build-macos, build-macos-retry, build-macos-retry-arm]
+    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-retry.result == 'success' || needs.build-macos-retry-arm.result == 'success') }}
     runs-on: ubuntu-24.04
     concurrency:
       group: updater-manifest
@@ -543,8 +554,8 @@ jobs:
 
   macos-missing:
     name: macOS missing notice
-    needs: [publish, build-macos, build-macos-retry]
-    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && needs.build-macos.result != 'success' && needs.build-macos-retry.result != 'success' }}
+    needs: [publish, build-macos, build-macos-retry, build-macos-retry-arm]
+    if: ${{ always() && !cancelled() && inputs.publish && needs.publish.result == 'success' && needs.build-macos.result != 'success' && needs.build-macos-retry.result != 'success' && needs.build-macos-retry-arm.result != 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Report missing macOS assets
@@ -554,11 +565,11 @@ jobs:
           {
             echo "### macOS 安装包尚未补传（$TAG）"
             echo
-            echo "Windows / Linux / Android 与前端热更新已正常发布；两次 \`macos-15\` 构建均未成功（常见原因为 GitHub macOS runner 排队超时）。"
+            echo "Windows / Linux / Android 与前端热更新已正常发布；三次 macOS 构建（ARM \`macos-15\`、Intel \`macos-15-intel\`、ARM \`macos-15\`）均未成功（常见原因为 GitHub macOS runner 排队超时）。"
             echo
             echo "补传方式（任选其一）："
             echo "1. 在本运行页面点击 **Re-run failed jobs**；"
-            echo "2. 打开 **Actions → Build macOS Release → Run workflow**，填入 \`tag: $TAG\` 单独补传并自动刷新更新清单。"
+            echo "2. 打开 **Actions → Build macOS Release → Run workflow**，填入 \`tag: $TAG\` 并可按需选择构建机（\`macos-15\` 或 \`macos-15-intel\`），单独补传并自动刷新更新清单。"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::$TAG 的非 macOS 平台已发布，但两次 macOS 构建均未成功；请点 Re-run failed jobs 或手动运行 Build macOS Release（tag: $TAG）补传。"
+          echo "::error::$TAG 的非 macOS 平台已发布，但三次 macOS 构建（ARM、Intel、ARM）均未成功；请点 Re-run failed jobs 或手动运行 Build macOS Release（tag: $TAG，可选构建机 macos-15 / macos-15-intel）补传。"
           exit 1
