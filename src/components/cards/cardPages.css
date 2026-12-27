@@ -328,3 +328,328 @@ button.original-button.card-page-broken-del {
   font-size: 16px;
 }
 
+/* MemberFilterDialog (decksortdialog 1064x680) */
+.card-filter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.card-filter-window {
+  position: relative;
+  width: 1064px;
+  height: 680px;
+  transform-origin: center center;
+  color: #505050;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.card-filter-window-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.card-filter-header {
+  position: absolute;
+  left: 29px;
+  top: 29px;
+  width: 803px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.card-filter-header-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.card-filter-title {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding-left: 40px;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1;
+  color: #505050;
+}
+
+button.original-button.card-filter-reset-btn {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  position: absolute;
+  right: 32px;
+  top: 25px;
+  width: 192px;
+  height: 48px;
+  font-size: 20px;
+}
+
+.card-filter-scroll {
+  position: absolute;
+  left: 20px;
+  top: 90px;
+  width: 1024px;
+  height: 472px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 22px 18px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-filter-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.card-filter-scroll::-webkit-scrollbar-track {
+  background: #e4e4e4;
+  border-radius: 4px;
+}
+
+.card-filter-scroll::-webkit-scrollbar-thumb {
+  background: #ff6e99;
+  border-radius: 4px;
+}
+
+.card-filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-filter-section-bar {
+  position: relative;
+  width: 980px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+
+.card-filter-section-bar-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.card-filter-section-title {
+  position: relative;
+  z-index: 1;
+  padding-left: 40px;
+  font-size: 20px;
+  line-height: 1;
+  color: #ffffff;
+}
+
+button.card-filter-fold-btn {
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-right: -4px;
+  padding: 0;
+}
+
+.card-filter-caption-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.card-filter-caption {
+  position: relative;
+  min-width: 93px;
+  height: 32px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: none;
+}
+
+.card-filter-caption-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.card-filter-caption-text {
+  position: relative;
+  z-index: 1;
+  font-size: 18px;
+  line-height: 1;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.card-filter-check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding-left: 16px;
+}
+
+button.card-filter-check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 8px;
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+  font-size: 20px;
+  font-weight: 400;
+  color: #505050;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.card-filter-check-item:hover {
+  background: rgba(255, 59, 114, 0.06);
+  border-radius: 8px;
+}
+
+.card-filter-check-item:focus-visible {
+  outline: 2px solid #ff3b72;
+  border-radius: 8px;
+}
+
+.card-filter-check-item.is-wide {
+  width: 295px;
+}
+
+.card-filter-check-item.is-rarity {
+  min-width: 112px;
+}
+
+.card-filter-check-item.is-sort {
+  width: 215px;
+}
+
+.card-filter-band-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+.card-filter-band-box {
+  border-radius: 10px;
+  background: #f5f5f5;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-filter-band-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+button.card-filter-band-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 6px;
+  cursor: pointer;
+  text-align: left;
+  color: #505050;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.card-filter-band-toggle:focus-visible {
+  outline: 2px solid #ff3b72;
+  border-radius: 6px;
+}
+
+.card-filter-band-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-filter-band-count {
+  font-size: 14px;
+  color: #ff3b72;
+  white-space: nowrap;
+}
+
+button.original-button.card-filter-band-all {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  width: 120px;
+  height: 36px;
+  font-size: 16px;
+}
+
+.card-filter-band-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 2px 0 4px 12px;
+}
+
+.card-filter-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+
+button.original-button.card-filter-footer-btn {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  width: 248px;
+  height: 72px;
+  font-size: 28px;
+}
+

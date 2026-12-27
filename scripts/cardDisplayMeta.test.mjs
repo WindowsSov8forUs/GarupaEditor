@@ -72,3 +72,72 @@ test("filterAndSortCustomCards handles keyword, multi-dimension filters, skill c
   const keyword = meta.filterAndSortCustomCards(items, { ...meta.DEFAULT_CARD_FILTER_STATE, keyword: "美竹兰" }, {});
   assert.deepEqual(keyword.map((x) => x.cardId.slice(-1)), ["2"]);
 });
+
+test("filterAndSortMyCards supports multi-select OR within dimension, AND across dimensions, custom band+character keys, and tie-breakers", () => {
+  const mk = (id, title, band, character, rarity, attr, stats, skill, addedAt, updatedAt) => ({
+    ref: { id: `user/cards/${id}` },
+    cardId: id,
+    addedAt,
+    updatedAt,
+    manifest: {
+      format: "GarupaEditor.CustomCard",
+      schemaVersion: 1,
+      cardId: id,
+      title,
+      character,
+      band,
+      rarity,
+      attribute: attr,
+      activeVariant: "normal",
+      variants: { normal: { fullArt: { sha256: "A".repeat(64), byteLength: 1, mimeType: "image/png", fileName: "a.png" }, squareThumb: { sha256: "A".repeat(64), byteLength: 1, mimeType: "image/png", fileName: "b.png" } } },
+      stats,
+      ...(skill ? { skill } : {}),
+    },
+  });
+  const items = [
+    mk("00000000-0000-4000-8000-000000000001", "A", { kind: "official", bandId: 1 }, { kind: "official", characterId: 1 }, 5, "cool", { performance: 12000, technique: 10000, visual: 10000 }, { name: "S1", description: "", durationSec: 7, timedEffects: [{ kind: "score_up", boostPct: 110, condition: { kind: "always" } }] }, 10, 100),
+    mk("00000000-0000-4000-8000-000000000002", "B", { kind: "official", bandId: 2 }, { kind: "official", characterId: 6 }, 4, "cool", { performance: 12000, technique: 11000, visual: 10000 }, undefined, 20, 200),
+    mk("00000000-0000-4000-8000-000000000003", "C", { kind: "official", bandId: 5 }, { kind: "official", characterId: 21 }, 4, "happy", { performance: 12000, technique: 10000, visual: 10000 }, { name: "S3", description: "", durationSec: 7, onceEffects: [{ kind: "life_delta", value: 300 }], timedEffects: [] }, 30, 300),
+    mk("00000000-0000-4000-8000-000000000004", "D", { kind: "custom", name: "BandX" }, { kind: "custom", name: "Alice" }, 3, "pure", { performance: 9000, technique: 9000, visual: 9000 }, { name: "S4", description: "", durationSec: 7, timedEffects: [{ kind: "damage_shield" }] }, 40, 400),
+    mk("00000000-0000-4000-8000-000000000005", "E", { kind: "custom", name: "BandY" }, { kind: "custom", name: "Alice" }, 3, "pure", { performance: 9000, technique: 9000, visual: 9000 }, { name: "S5", description: "", durationSec: 7, timedEffects: [{ kind: "never_die" }] }, 50, 500),
+  ];
+
+  // OR within attribute/rarity + AND across dimensions
+  const coolOrHappyHigh = meta.filterAndSortMyCards(items, {
+    ...meta.DEFAULT_MY_CARDS_FILTER,
+    attributes: ["cool", "happy"],
+    rarities: [4, 5],
+    sortBy: "performance",
+    sortDirection: "desc",
+  }, {});
+  // All three tie at performance=12000; tie-breaker orders by total power desc (2: 33000), then updatedAt desc (3 > 1)
+  assert.deepEqual(coolOrHappyHigh.map((x) => x.cardId.slice(-1)), ["2", "3", "1"]);
+
+  // Custom band+character key distinguishes identical custom character names across bands
+  const keyX = meta.getCardBandCharacterKey({ kind: "custom", name: "BandX" }, { kind: "custom", name: "Alice" });
+  const keyY = meta.getCardBandCharacterKey({ kind: "custom", name: "BandY" }, { kind: "custom", name: "Alice" });
+  assert.notEqual(keyX, keyY);
+  const onlyX = meta.filterAndSortMyCards(items, { ...meta.DEFAULT_MY_CARDS_FILTER, characters: [keyX] }, {});
+  assert.deepEqual(onlyX.map((x) => x.cardId.slice(-1)), ["4"]);
+
+  // Multi-select skills including `none`
+  const skillsMulti = meta.filterAndSortMyCards(items, {
+    ...meta.DEFAULT_MY_CARDS_FILTER,
+    skills: ["none", "never_die"],
+    sortBy: "addedAt",
+    sortDirection: "asc",
+  }, {});
+  assert.deepEqual(skillsMulti.map((x) => x.cardId.slice(-1)), ["2", "5"]);
+
+  // selectedOnly + hasActiveCardFilters
+  assert.equal(meta.hasActiveCardFilters(meta.DEFAULT_MY_CARDS_FILTER, "mine"), false);
+  assert.equal(meta.hasActiveCardFilters({ ...meta.DEFAULT_MY_CARDS_FILTER, keyword: "A" }, "mine"), false);
+  assert.equal(meta.hasActiveCardFilters({ ...meta.DEFAULT_MY_CARDS_FILTER, selectedOnly: true }, "mine"), true);
+  assert.equal(meta.hasActiveCardFilters({ ...meta.DEFAULT_MY_CARDS_FILTER, selectedOnly: true }, "official"), false);
+  assert.equal(meta.getCardBadgeValue({ performance: 1, technique: 2, visual: 3 }, "performance"), 1);
+  assert.equal(meta.getCardBadgeValue({ performance: 1, technique: 2, visual: 3 }, "addedAt"), 6);
+  assert.equal(meta.getCardSelectionStatusText(true, true), "展示・背景");
+  assert.equal(meta.getCardSelectionStatusText(true, false), "展示中");
+  assert.equal(meta.getCardSelectionStatusText(false, true), "背景中");
+  assert.equal(meta.getCardSelectionStatusText(false, false), null);
+});

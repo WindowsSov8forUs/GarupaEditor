@@ -59,6 +59,7 @@ import { CardConflictDialog } from "../cards/CardConflictDialog";
 import { CardDetailView } from "../cards/CardDetailView";
 import { CardEditorModal } from "../cards/CardEditorModal";
 import { CardLibraryPage } from "../cards/CardLibraryPage";
+import { MemberFilterDialog } from "../cards/MemberFilterDialog";
 import {
   LIGHT_BACKGROUND_CONFIRM_MESSAGE,
   MISSING_STANDING_TRIM_MESSAGE,
@@ -1740,6 +1741,7 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         onOpenCreateCard={cardLibrary.openCreateCard}
         onImportFiles={cardLibrary.openCardFilePicker}
         onUseLocalImage={cardLibrary.openLocalImagePicker}
+        onOpenFilterDialog={cardLibrary.openFilterDialog}
         onSelectMyCard={card => cardLibrary.setSelectedCard({ kind: "mine", cardId: card.cardId })}
         onDeleteBrokenCard={cardLibrary.requestDeleteCard} /> : <SongInformationEditPage
         key={page === "songEdit" ? `edit-${songEditSession}` : "view"}
@@ -2224,6 +2226,17 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             </StandardModal>
           );
         })()}
+        <MemberFilterDialog
+          open={cardLibrary.filterDialogOpen}
+          category={cardLibrary.category}
+          value={cardLibrary.category === "mine" ? cardLibrary.myFilter : cardLibrary.officialFilter}
+          myCards={cardLibrary.cards}
+          onApply={next => {
+            if (cardLibrary.category === "mine") cardLibrary.setMyFilter(next);
+            else cardLibrary.setOfficialFilter(next);
+          }}
+          onClose={cardLibrary.closeFilterDialog}
+        />
         <CardEditorModal
           open={cardLibrary.editorOpen}
           editingCard={cardLibrary.editingCard}

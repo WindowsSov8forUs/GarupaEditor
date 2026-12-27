@@ -110,6 +110,7 @@ export function useCardLibraryController({
     failures: readonly BatchImportFailureItem[];
   } | null>(null);
 
+  const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [deleteConfirmCardId, setDeleteConfirmCardId] = useState<string | null>(null);
   const [pendingSwitchVariant, setPendingSwitchVariant] = useState<{ cardId: string; variant: CardVariant } | null>(null);
   const [missingStandingNoticeOpen, setMissingStandingNoticeOpen] = useState(false);
@@ -478,7 +479,7 @@ export function useCardLibraryController({
     );
   }, [cardPreferences.displayCardId, cardPreferences.lightBackgroundCardId, deleteConfirmCardId]);
 
-  const hasAnyModalOpen = editorOpen
+  const hasAnyModalOpen = filterDialogOpen || editorOpen
     || conflictPrompt !== null
     || batchResult !== null
     || deleteConfirmCardId !== null
@@ -515,6 +516,9 @@ export function useCardLibraryController({
     setOfficialScrollTop,
     myScrollResetSeq,
     officialScrollResetSeq,
+    filterDialogOpen,
+    openFilterDialog: useCallback(() => setFilterDialogOpen(true), []),
+    closeFilterDialog: useCallback(() => setFilterDialogOpen(false), []),
     selectedCard,
     setSelectedCard,
     editorOpen,
