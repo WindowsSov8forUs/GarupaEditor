@@ -17,8 +17,6 @@ export interface CardThumbnailProps {
   readonly customBandEmblemUrl?: string | null;
   readonly variant: CardVariant;
   readonly size?: number;
-  readonly isDisplayCard?: boolean;
-  readonly isLightBackgroundCard?: boolean;
   readonly badgeValue?: number | null;
   readonly statusText?: string | null;
 }
@@ -36,8 +34,6 @@ export function CardThumbnail({
   customBandEmblemUrl = null,
   variant,
   size = 132,
-  isDisplayCard = false,
-  isLightBackgroundCard = false,
   badgeValue = null,
   statusText = null,
 }: CardThumbnailProps) {
@@ -149,12 +145,6 @@ export function CardThumbnail({
           </div>
         )}
       </div>
-      {!statusText && (isDisplayCard || isLightBackgroundCard) && (
-        <div className="card-thumbnail-badges">
-          {isDisplayCard && <span className="card-status-badge is-display">当前展示图片</span>}
-          {isLightBackgroundCard && <span className="card-status-badge is-light-bg">当前轻量背景</span>}
-        </div>
-      )}
     </div>
   );
 }

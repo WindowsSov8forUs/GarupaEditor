@@ -65,57 +65,36 @@ button.original-button.card-page-toolbar-btn {
 
 .card-page-search {
   position: absolute;
-  height: 44px;
+  height: 40px;
   display: flex;
   align-items: center;
   pointer-events: auto;
 }
 
-.card-page-search-bg {
-  position: absolute;
-  left: 0;
-  top: 0;
+.card-page-search .original-form-input {
   width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
 }
 
-.card-page-search-input {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: transparent;
-  padding: 0 34px 0 14px;
-  font-size: 18px;
-  color: #505050;
-  outline: none;
-  box-sizing: border-box;
-  user-select: text;
+.card-page-search .card-page-search-input {
+  padding-right: 76px;
 }
 
-.card-page-search-input::placeholder {
-  color: #7d7d7d;
-}
-
-.card-page-search-input:focus-visible {
-  box-shadow: inset 0 0 0 2px #ff3b72;
-  border-radius: 6px;
+.card-page-search .card-page-search-input::placeholder {
+  color: #8c8c8c;
+  opacity: 1;
 }
 
 .card-page-search-clear {
   position: absolute;
-  right: 6px;
+  right: 44px;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 2;
-  width: 26px;
-  height: 26px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: 50%;
-  background: rgba(80, 80, 80, 0.22);
+  background: rgba(80, 80, 80, 0.24);
   color: #ffffff;
   font-size: 16px;
   line-height: 1;
@@ -127,7 +106,7 @@ button.original-button.card-page-toolbar-btn {
 }
 
 .card-page-search-clear:hover {
-  background: rgba(80, 80, 80, 0.38);
+  background: rgba(80, 80, 80, 0.4);
 }
 
 .card-page-sort-badge {
@@ -245,36 +224,6 @@ button.original-button.card-page-toolbar-btn {
   z-index: 2;
 }
 
-/* Custom scrollbar (8x500 at world x=535) */
-.card-page-scrollbar {
-  position: absolute;
-  width: 24px;
-  height: 500px;
-  display: flex;
-  justify-content: center;
-  pointer-events: auto;
-  touch-action: none;
-  cursor: pointer;
-  z-index: 4;
-}
-
-.card-page-scrollbar-track {
-  position: relative;
-  width: 8px;
-  height: 500px;
-}
-
-.card-page-scrollbar-thumb {
-  position: absolute;
-  left: 0;
-  width: 8px;
-  cursor: grab;
-}
-
-.card-page-scrollbar-thumb:active {
-  cursor: grabbing;
-}
-
 /* Broken card placeholders */
 .card-page-broken-list {
   position: relative;
@@ -328,99 +277,29 @@ button.original-button.card-page-broken-del {
   font-size: 16px;
 }
 
-/* MemberFilterDialog (decksortdialog 1064x680) */
-.card-filter-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.card-filter-window {
-  position: relative;
-  width: 1064px;
-  height: 680px;
-  transform-origin: center center;
-  color: #505050;
+/* MemberFilterDialog (OriginalTransferDialog + OriginalFormButton + OriginalCheckBox/RadioOptions) */
+.card-filter-transfer-body {
+  grid-template-rows: auto minmax(0, 1fr) 72px;
+  gap: 10px;
   user-select: none;
-  box-sizing: border-box;
 }
 
-.card-filter-window-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.card-filter-transfer-page {
+  padding: 6px 12px 14px;
 }
 
-.card-filter-header {
-  position: absolute;
-  left: 29px;
-  top: 29px;
-  width: 803px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-}
-
-.card-filter-header-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.card-filter-title {
-  position: relative;
-  z-index: 1;
-  margin: 0;
-  padding-left: 40px;
-  font-size: 28px;
-  font-weight: 400;
-  line-height: 1;
-  color: #505050;
-}
-
-button.original-button.card-filter-reset-btn {
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  position: absolute;
-  right: 32px;
-  top: 25px;
-  width: 192px;
-  height: 48px;
-  font-size: 20px;
-}
-
-.card-filter-scroll {
-  position: absolute;
-  left: 20px;
-  top: 90px;
-  width: 1024px;
-  height: 472px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 6px 22px 18px;
-  box-sizing: border-box;
+.card-filter-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
-.card-filter-scroll::-webkit-scrollbar {
-  width: 8px;
-}
-
-.card-filter-scroll::-webkit-scrollbar-track {
-  background: #e4e4e4;
-  border-radius: 4px;
-}
-
-.card-filter-scroll::-webkit-scrollbar-thumb {
-  background: #ff6e99;
-  border-radius: 4px;
+.card-filter-top-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding-right: 12px;
+  flex: none;
 }
 
 .card-filter-section {
@@ -431,144 +310,80 @@ button.original-button.card-filter-reset-btn {
 
 .card-filter-section-bar {
   position: relative;
-  width: 980px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  width: 100%;
+  height: 34px;
   flex: none;
 }
 
-.card-filter-section-bar-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.card-filter-section-title {
+.card-filter-heading-layer {
   position: relative;
   z-index: 1;
-  padding-left: 40px;
-  font-size: 20px;
-  line-height: 1;
-  color: #ffffff;
+  isolation: isolate;
 }
 
 button.card-filter-fold-btn {
+  position: absolute;
+  right: 8px;
+  top: 16px;
+  transform: translateY(-50%);
+  z-index: 20;
+  width: 28px;
+  height: 28px;
   min-width: 0;
   min-height: 0;
-  border: none;
-  position: relative;
-  z-index: 2;
-  width: 44px;
-  height: 44px;
-  border: none;
+  padding: 0;
   border-radius: 50%;
+  border: 2px solid #ff3b72;
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  margin-right: -4px;
-  padding: 0;
 }
 
-.card-filter-caption-row {
+.card-filter-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
 }
 
-.card-filter-caption {
-  position: relative;
-  min-width: 93px;
-  height: 32px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  flex: none;
-}
-
-.card-filter-caption-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.card-filter-caption-text {
-  position: relative;
-  z-index: 1;
-  font-size: 18px;
-  line-height: 1;
-  color: #ffffff;
-  white-space: nowrap;
+.card-filter-right-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .card-filter-check-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 18px;
-  padding-left: 16px;
+  align-items: center;
+  gap: 10px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-button.card-filter-check-item {
+.card-filter-attr-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  box-shadow: none;
-  padding: 4px 8px;
-  min-width: 0;
-  min-height: 0;
-  cursor: pointer;
-  font-size: 20px;
-  font-weight: 400;
-  color: #505050;
-  line-height: 1.25;
-  text-align: left;
-}
-
-.card-filter-check-item:hover {
-  background: rgba(255, 59, 114, 0.06);
-  border-radius: 8px;
-}
-
-.card-filter-check-item:focus-visible {
-  outline: 2px solid #ff3b72;
-  border-radius: 8px;
-}
-
-.card-filter-check-item.is-wide {
-  width: 295px;
-}
-
-.card-filter-check-item.is-rarity {
-  min-width: 112px;
-}
-
-.card-filter-check-item.is-sort {
-  width: 215px;
+  gap: 4px;
 }
 
 .card-filter-band-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-left: 6px;
+  gap: 10px;
 }
 
 .card-filter-band-box {
   border-radius: 10px;
-  background: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  background: #fafafa;
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .card-filter-band-head {
@@ -579,34 +394,40 @@ button.card-filter-check-item {
 }
 
 button.card-filter-band-toggle {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 6px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  padding: 2px 6px;
+  gap: 8px;
+  font-size: 19px;
+  color: #505050;
   cursor: pointer;
   text-align: left;
-  color: #505050;
-  font-size: 20px;
-  font-weight: 400;
 }
 
-.card-filter-band-toggle:focus-visible {
+button.card-filter-band-toggle:focus-visible {
   outline: 2px solid #ff3b72;
   border-radius: 6px;
 }
 
+.card-filter-band-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .card-filter-band-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 19px;
+  color: #505050;
   white-space: nowrap;
 }
 
@@ -616,41 +437,16 @@ button.card-filter-band-toggle {
   white-space: nowrap;
 }
 
-button.original-button.card-filter-band-all {
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  flex: none;
-  width: 120px;
-  height: 36px;
-  font-size: 16px;
-}
-
 .card-filter-band-members {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 2px 0 4px 12px;
+  gap: 8px 12px;
+  padding: 4px 6px 2px;
 }
 
-.card-filter-footer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 22px;
-}
-
-button.original-button.card-filter-footer-btn {
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  width: 248px;
-  height: 72px;
-  font-size: 28px;
+.card-filter-radio-wrap {
+  padding-left: 6px;
+  overflow: visible;
 }
 
 /* CardDetailPage (situationdetail coordinates in 1334x750 design space) */
@@ -875,6 +671,26 @@ button.original-button.card-detail-mini-btn {
   min-width: 0;
   min-height: 0;
   pointer-events: auto;
+}
+
+.card-detail-official-meta {
+  position: absolute;
+  left: 24px;
+  top: 486px;
+  width: 496px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #f5f5f7;
+  border: 1px solid #e0e0e4;
+  color: #505050;
+  font-size: 18px;
+  line-height: 1.4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .card-detail-big-btns {

@@ -39,6 +39,7 @@ import { ExportJsonModal } from "../ExportJsonModal";
 import { ChartCodeEditModal } from "../ChartCodeEditModal";
 import { SongInformationEditPage } from "../SongInformationEditPage";
 import { OriginalChoiceDialog } from "../OriginalChoiceDialog";
+import { OriginalButton } from "../OriginalUi";
 import { SONG_INFORMATION_CONTENT_BOUNDS } from "../OriginalSongDetailParts";
 import { LivePreparationPage, MvDownloadDialog } from "../LivePreparationPage";
 import { ResourceLoadErrorDialog } from "../OriginalConfirmDialog";
@@ -58,7 +59,8 @@ import { CardConflictDialog } from "../cards/CardConflictDialog";
 import { CardDetailPage } from "../cards/CardDetailPage";
 import { CardEditorModal } from "../cards/CardEditorModal";
 import { CardLibraryPage } from "../cards/CardLibraryPage";
-import { getAdjacentCardIndex } from "../../cards/cardPagination";
+import { useOfficialCardArt } from "../cards/useOfficialCardArt";
+import { isTauri } from "@tauri-apps/api/core";
 import { MemberFilterDialog } from "../cards/MemberFilterDialog";
 import {
   LIGHT_BACKGROUND_CONFIRM_MESSAGE,
@@ -529,6 +531,22 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
     cardPreferences: vm.cardSelectionPreferences,
     onCardPreferencesChange: vm.setCardSelectionPreferences,
   });
+  const inCardPages = page === "cards" || page === "cardDetail";
+  useLayoutEffect(() => {
+    cardLibrary.setCardPagesActive(inCardPages);
+  }, [cardLibrary.setCardPagesActive, inCardPages]);
+
+  const activeOfficialEntry = useMemo(() => {
+    if (cardLibrary.selectedCard?.kind !== "official") return null;
+    const id = cardLibrary.selectedCard.situationId;
+    return cardLibrary.filteredOfficialCards.find(item => item.situationId === id)
+      ?? cardLibrary.officialEntries.find(item => item.situationId === id)
+      ?? null;
+  }, [cardLibrary.filteredOfficialCards, cardLibrary.officialEntries, cardLibrary.selectedCard]);
+  const officialArt = useOfficialCardArt(
+    page === "cardDetail" ? activeOfficialEntry : null,
+    cardLibrary.officialPreviewVariant,
+  );
   const handleReturnToTitle = () => {
     if (isPlayToolSelected) onTogglePlayTool();
     setIsAppSettingsOpen(false);
@@ -1746,8 +1764,73 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
           cardLibrary.setSelectedCard({ kind: "mine", cardId: card.cardId });
           setPageStack(stack => pushPage(stack, "cardDetail"));
         }}
-        onDeleteBrokenCard={cardLibrary.requestDeleteCard} /> : page === "cardDetail" ? (() => {
+        onDeleteBrokenCard={cardLibrary.requestDeleteCard}
+        officialCards={cardLibrary.filteredOfficialCards}
+        officialAvailable={isTauri()}
+        officialLoading={cardLibrary.officialCatalogLoading}
+        officialRefreshing={cardLibrary.officialCatalogRefreshing}
+        officialStaleBanner={cardLibrary.officialStaleBanner}
+        officialCatalogError={cardLibrary.officialCatalogError}
+        includeLimitBreak={cardLibrary.includeLimitBreak}
+        onRetryOfficialCatalog={() => void cardLibrary.reloadOfficialCatalog()}
+        onSelectOfficialCard={entry => {
+          cardLibrary.setOfficialPreviewVariant(entry.expectedVariants.includes("after_training") ? "after_training" : "normal");
+          cardLibrary.setSelectedCard({ kind: "official", situationId: entry.situationId });
+          setPageStack(stack => pushPage(stack, "cardDetail"));
+        }} /> : page === "cardDetail" ? (() => {
         const selected = cardLibrary.selectedCard;
+        if (selected?.kind === "official") {
+          const officialList = cardLibrary.filteredOfficialCards;
+          const idx = officialList.findIndex(item => item.situationId === selected.situationId);
+          const entry = activeOfficialEntry;
+          if (!entry) return <div />;
+          const listIdx = idx >= 0 ? idx : 0;
+          const listTotal = idx >= 0 ? officialList.length : 1;
+          const stats = cardLibrary.includeLimitBreak ? entry.statsWithFullLimitBreak : entry.statsWithoutLimitBreak;
+          return (
+            <CardDetailPage
+              mode="official"
+              official={{
+                situationId: entry.situationId,
+                title: entry.title,
+                characterName: entry.characterName,
+                band: { kind: "official", bandId: entry.bandId },
+                rarity: entry.rarity,
+                attribute: entry.attribute,
+                stats,
+                skill: entry.skill,
+                hasTraining: entry.expectedVariants.length > 1,
+                activeVariant: entry.expectedVariants.includes(cardLibrary.officialPreviewVariant)
+                  ? cardLibrary.officialPreviewVariant
+                  : (entry.expectedVariants[0] ?? "normal"),
+                availableServers: entry.availableServers,
+                sdResourceName: entry.sdResourceName,
+                artUrl: officialArt.url,
+                artLoading: officialArt.loading,
+                artError: officialArt.error,
+                onRetryArt: officialArt.retry,
+              }}
+              index={listIdx}
+              total={listTotal}
+              prefs={vm.cardSelectionPreferences}
+              busy={cardLibrary.busy || cardLibrary.officialDownloading !== null}
+              onNavigate={delta => {
+                if (idx < 0) return;
+                const target = listIdx + delta;
+                if (target >= 0 && target < listTotal) {
+                  const next = officialList[target]!;
+                  cardLibrary.setOfficialPreviewVariant(next.expectedVariants.includes("after_training") ? "after_training" : "normal");
+                  cardLibrary.setSelectedCard({ kind: "official", situationId: next.situationId });
+                }
+              }}
+              onSwitchVariant={variant => cardLibrary.setOfficialPreviewVariant(variant)}
+              includeLimitBreak={cardLibrary.includeLimitBreak}
+              onIncludeLimitBreakChange={cardLibrary.setIncludeLimitBreak}
+              onImportOfficial={() => void cardLibrary.requestImportOfficialCard(entry)}
+              officialImportDisabled={!isTauri() || cardLibrary.officialDownloading !== null}
+            />
+          );
+        }
         const myList = cardLibrary.filteredMyCards;
         const activeId = selected?.kind === "mine" ? selected.cardId : "";
         const idx = myList.findIndex(item => item.cardId === activeId);
@@ -1763,12 +1846,10 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
             total={listTotal}
             prefs={vm.cardSelectionPreferences}
             busy={cardLibrary.busy}
-            hasModalOpen={cardLibrary.hasAnyModalOpen}
-            onBack={() => setPageStack(popPage)}
             onNavigate={delta => {
               if (idx < 0) return;
-              const target = getAdjacentCardIndex(listTotal, listIdx, delta);
-              if (target !== null) {
+              const target = listIdx + delta;
+              if (target >= 0 && target < listTotal) {
                 cardLibrary.setSelectedCard({ kind: "mine", cardId: myList[target]!.cardId });
               }
             }}
@@ -2241,29 +2322,54 @@ export function ChartEditorLayout({ vm }: ChartEditorLayoutProps) {
         }}
       />
       {createPortal(<>
-        <MemberFilterDialog
-          open={cardLibrary.filterDialogOpen}
-          category={cardLibrary.category}
-          value={cardLibrary.category === "mine" ? cardLibrary.myFilter : cardLibrary.officialFilter}
-          myCards={cardLibrary.cards}
-          onApply={next => {
-            if (cardLibrary.category === "mine") cardLibrary.setMyFilter(next);
-            else cardLibrary.setOfficialFilter(next);
-          }}
-          onClose={cardLibrary.closeFilterDialog}
-        />
+        {cardLibrary.category === "mine" ? (
+          <MemberFilterDialog
+            open={cardLibrary.filterDialogOpen}
+            category="mine"
+            value={cardLibrary.myFilter}
+            myCards={cardLibrary.cards}
+            onApply={cardLibrary.setMyFilter}
+            onClose={cardLibrary.closeFilterDialog}
+          />
+        ) : (
+          <MemberFilterDialog
+            open={cardLibrary.filterDialogOpen}
+            category="official"
+            value={cardLibrary.officialFilter}
+            myCards={cardLibrary.cards}
+            onApply={cardLibrary.setOfficialFilter}
+            onClose={cardLibrary.closeFilterDialog}
+          />
+        )}
         <CardEditorModal
           open={cardLibrary.editorOpen}
           editingCard={cardLibrary.editingCard}
-          prefs={vm.cardSelectionPreferences}
           onClose={cardLibrary.closeEditor}
           onSaved={cardLibrary.handleEditorSaved}
+          saveCard={cardLibrary.saveCardQueued}
         />
         <CardConflictDialog
           open={cardLibrary.conflictPrompt !== null}
           existingCardName={cardLibrary.conflictPrompt?.existingName ?? ""}
           batchMode={cardLibrary.conflictPrompt?.batchMode ?? false}
           onResolve={cardLibrary.resolveConflict}
+        />
+        {cardLibrary.officialDownloading && (
+          <div className="card-download-pill" data-original-dialog-overlay="" role="status" aria-live="polite">
+            <span>{`正在从 Bestdori 下载卡面资源（${cardLibrary.officialDownloading.done}/${cardLibrary.officialDownloading.total}）……`}</span>
+            <OriginalButton
+              tone="gray"
+              disabled={Boolean(cardLibrary.officialDownloading.saving)}
+              onClick={cardLibrary.cancelOfficialDownload}
+            >
+              取消
+            </OriginalButton>
+          </div>
+        )}
+        <CardConflictDialog
+          open={cardLibrary.officialConflict !== null}
+          existingCardName={cardLibrary.officialConflict?.existingName ?? ""}
+          onResolve={cardLibrary.resolveOfficialConflict}
         />
         <CardBatchImportResultModal
           open={cardLibrary.batchResult !== null}

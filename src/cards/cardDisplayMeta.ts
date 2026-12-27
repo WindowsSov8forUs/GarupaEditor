@@ -60,49 +60,6 @@ export const CARD_SKILL_CATEGORY_LABELS = Object.freeze({
 
 export type CardSkillCategory = keyof typeof CARD_SKILL_CATEGORY_LABELS;
 
-export type CardSortKey =
-  | "addedAt"
-  | "updatedAt"
-  | "rarity"
-  | "totalPower"
-  | "performance"
-  | "technique"
-  | "visual";
-
-export const CARD_SORT_LABELS: Readonly<Record<CardSortKey, string>> = Object.freeze({
-  addedAt: "最近添加",
-  updatedAt: "最近修改",
-  rarity: "稀有度",
-  totalPower: "综合能力",
-  performance: "演出",
-  technique: "技巧",
-  visual: "形象",
-});
-
-export interface CardFilterState {
-  readonly keyword: string;
-  readonly rarities: readonly CardRarity[];
-  readonly attributes: readonly CardAttribute[];
-  readonly bandIds: readonly (number | "custom")[];
-  readonly characterKey: string; // "" = all, "official:<id>", "custom:<name>"
-  readonly skillCategory: CardSkillCategory | "all";
-  readonly selectedOnly: boolean;
-  readonly sortKey: CardSortKey;
-  readonly sortOrder: "asc" | "desc";
-}
-
-export const DEFAULT_CARD_FILTER_STATE: CardFilterState = Object.freeze({
-  keyword: "",
-  rarities: [],
-  attributes: [],
-  bandIds: [],
-  characterKey: "",
-  skillCategory: "all",
-  selectedOnly: false,
-  sortKey: "addedAt",
-  sortOrder: "desc",
-});
-
 export function getRarityFrameSprite(rarity: CardRarity, attribute: CardAttribute): string {
   switch (rarity) {
     case 1: return `frame_n_${attribute}`;
@@ -151,10 +108,6 @@ export function formatCardDisplayName(
   return title ? `[${title}]${name}` : name;
 }
 
-export function getCardCharacterKey(character: CardCharacter): string {
-  return character.kind === "official" ? `official:${character.characterId}` : `custom:${character.name}`;
-}
-
 export function getCardTotalPower(stats: { performance: number; technique: number; visual: number }): number {
   return stats.performance + stats.technique + stats.visual;
 }
@@ -189,63 +142,6 @@ export function hasStandingTrim(manifest: CustomCardManifest, variant: CardVaria
 
 export function isDualVariantCard(manifest: CustomCardManifest): boolean {
   return Boolean(manifest.variants.normal && manifest.variants.after_training);
-}
-
-export function filterAndSortCustomCards(
-  items: readonly StoredCustomCard[],
-  filter: CardFilterState,
-  prefs: CardSelectionPreferences,
-  names?: {
-    readonly bands?: Readonly<Record<number, string>>;
-    readonly characters?: Readonly<Record<number, string>>;
-  },
-): StoredCustomCard[] {
-  const kw = filter.keyword.trim().toLowerCase();
-  const filtered = items.filter((item) => {
-    const m = item.manifest;
-    if (filter.selectedOnly && item.cardId !== prefs.displayCardId && item.cardId !== prefs.lightBackgroundCardId) {
-      return false;
-    }
-    if (filter.rarities.length > 0 && !filter.rarities.includes(m.rarity)) return false;
-    if (filter.attributes.length > 0 && !filter.attributes.includes(m.attribute)) return false;
-    if (filter.bandIds.length > 0) {
-      const bandKey: number | "custom" = m.band.kind === "official" ? m.band.bandId : "custom";
-      if (!filter.bandIds.includes(bandKey)) return false;
-    }
-    if (filter.characterKey && getCardCharacterKey(m.character) !== filter.characterKey) return false;
-    if (filter.skillCategory !== "all" && !getCardSkillCategories(m.skill).includes(filter.skillCategory)) return false;
-    if (kw) {
-      const haystack = [
-        m.title,
-        resolveCharacterName(m.character, names?.characters),
-        resolveBandName(m.band, names?.bands),
-        m.skill?.name ?? "",
-        m.skill?.description ?? "",
-      ].join(" ").toLowerCase();
-      if (!haystack.includes(kw)) return false;
-    }
-    return true;
-  });
-
-  const sign = filter.sortOrder === "asc" ? 1 : -1;
-  return filtered.slice().sort((left, right) => {
-    const valueOf = (card: StoredCustomCard): number => {
-      switch (filter.sortKey) {
-        case "addedAt": return card.addedAt;
-        case "updatedAt": return card.updatedAt;
-        case "rarity": return card.manifest.rarity;
-        case "totalPower": return getCardTotalPower(card.manifest.stats);
-        case "performance": return card.manifest.stats.performance;
-        case "technique": return card.manifest.stats.technique;
-        case "visual": return card.manifest.stats.visual;
-      }
-    };
-    const diff = valueOf(left) - valueOf(right);
-    if (diff !== 0) return diff * sign;
-    const updatedDiff = right.updatedAt - left.updatedAt;
-    if (updatedDiff !== 0) return updatedDiff;
-    return left.cardId.localeCompare(right.cardId);
-  });
 }
 
 export function formatDeleteCardConfirmMessage(isDisplay: boolean, isLightBg: boolean): string {

@@ -10,6 +10,7 @@ import {
   setCardActiveVariant,
   type BrokenCustomCard,
   type CustomCardListResult,
+  type SaveCustomCardResult,
   type StoredCustomCard,
 } from "../../cards/cardLibrary";
 import {
@@ -28,8 +29,23 @@ import {
   hasStandingTrim,
   type CardCategoryFilterState,
   type CardPageCategory,
+  type CardSortBy,
+  type MyCardFilterState,
+  type OfficialCardFilterState,
 } from "../../cards/cardDisplayMeta";
 import { formatCustomCardError, type FormattedCustomCardOutcome } from "../../cards/errors";
+import {
+  buildOfficialCardCatalog,
+  fetchOfficialCardVariantImages,
+  type OfficialCardCatalogEntry,
+  type OfficialCardVariantImages,
+} from "../../cards/officialCatalog";
+import {
+  buildManifestFromOfficialEntry,
+  filterAndSortOfficialCards,
+} from "../../cards/officialImport";
+import { ensureOfficialMusicLibrary, getCachedOfficialMasters } from "../../services/officialMusicLibrary";
+import { originalLoading } from "../originalLoadingState";
 import { extractGccardsFromZip, readGccardArchive, writeGccardArchive } from "../../cards/gccardArchive";
 import { generateCardId, type CardVariant, type CustomCardManifest } from "../../cards/manifest";
 import type { CardSelectionPreferences } from "../../app/editorSettingsSnapshot";
@@ -66,6 +82,35 @@ export const LIGHT_BACKGROUND_CONFIRM_MESSAGE =
 export const SWITCH_WITHOUT_STANDING_TRIM_MESSAGE =
   "该形态没有透明立绘。\n切换后首页与结算将恢复为本地图片或默认图片，确定切换吗？";
 
+function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function didFilterChange<TSort extends CardSortBy>(
+  prev: CardCategoryFilterState<TSort>,
+  next: CardCategoryFilterState<TSort>,
+): boolean {
+  return prev.keyword !== next.keyword
+    || prev.selectedOnly !== next.selectedOnly
+    || prev.sortBy !== next.sortBy
+    || prev.sortDirection !== next.sortDirection
+    || !sameArray(prev.attributes, next.attributes)
+    || !sameArray(prev.rarities, next.rarities)
+    || !sameArray(prev.characters, next.characters)
+    || !sameArray(prev.skills, next.skills);
+}
+
+function isStatSort(sortBy: CardSortBy): boolean {
+  return sortBy === "total"
+    || sortBy === "performance"
+    || sortBy === "technique"
+    || sortBy === "visual";
+}
+
 export interface CardLibraryControllerOptions {
   readonly cardPreferences: CardSelectionPreferences;
   readonly onCardPreferencesChange: (next: CardSelectionPreferences) => void;
@@ -80,6 +125,23 @@ export function useCardLibraryController({
   const cardFileInputRef = useRef<HTMLInputElement>(null);
   const hasRequestedLoadRef = useRef(false);
 
+  // Live selection preferences & serial write queue so concurrent/background saves never clobber newer selections.
+  const cardPrefsRef = useRef<CardSelectionPreferences>(cardPreferences);
+  cardPrefsRef.current = cardPreferences;
+  const writeQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const inCardPagesRef = useRef(false);
+
+  const enqueueWrite = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = writeQueueRef.current.then(task, task);
+    writeQueueRef.current = run.then(() => undefined, () => undefined);
+    return run;
+  }, []);
+
+  const commitPrefs = useCallback((next: CardSelectionPreferences) => {
+    cardPrefsRef.current = next;
+    onCardPreferencesChange(next);
+  }, [onCardPreferencesChange]);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "info" | "error"; message: string } | null>(null);
@@ -89,9 +151,9 @@ export function useCardLibraryController({
   const [brokenCards, setBrokenCards] = useState<BrokenCustomCard[]>([]);
 
   const [category, setCategory] = useState<CardPageCategory>("mine");
-  const [myFilter, setMyFilterState] = useState<CardCategoryFilterState>(DEFAULT_MY_CARDS_FILTER);
-  const [officialFilter, setOfficialFilterState] = useState<CardCategoryFilterState>(DEFAULT_OFFICIAL_CARDS_FILTER);
-  const [includeLimitBreak, setIncludeLimitBreak] = useState(false);
+  const [myFilter, setMyFilterState] = useState<MyCardFilterState>(DEFAULT_MY_CARDS_FILTER);
+  const [officialFilter, setOfficialFilterState] = useState<OfficialCardFilterState>(DEFAULT_OFFICIAL_CARDS_FILTER);
+  const [includeLimitBreak, setIncludeLimitBreakState] = useState(false);
   const [myScrollTop, setMyScrollTop] = useState(0);
   const [officialScrollTop, setOfficialScrollTop] = useState(0);
   const [myScrollResetSeq, setMyScrollResetSeq] = useState(0);
@@ -112,6 +174,24 @@ export function useCardLibraryController({
 
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [deleteConfirmCardId, setDeleteConfirmCardId] = useState<string | null>(null);
+
+  const [officialEntries, setOfficialEntries] = useState<readonly OfficialCardCatalogEntry[]>([]);
+  const [officialCatalogLoading, setOfficialCatalogLoading] = useState(false);
+  const [officialCatalogRefreshing, setOfficialCatalogRefreshing] = useState(false);
+  const [officialStaleBanner, setOfficialStaleBanner] = useState<string | null>(null);
+  const [officialCatalogError, setOfficialCatalogError] = useState<string | null>(null);
+  const officialCatalogSucceededRef = useRef(false);
+  const officialCatalogInFlightRef = useRef(false);
+  const [officialPreviewVariant, setOfficialPreviewVariant] = useState<CardVariant>("normal");
+
+  const [officialDownloading, setOfficialDownloading] = useState<{ done: number; total: number; saving?: boolean } | null>(null);
+  const officialAbortRef = useRef<AbortController | null>(null);
+  const officialImportSessionRef = useRef(0);
+  const officialSavingRef = useRef(false);
+  const [officialConflict, setOfficialConflict] = useState<{
+    entry: OfficialCardCatalogEntry;
+    existingName: string;
+  } | null>(null);
   const [pendingSwitchVariant, setPendingSwitchVariant] = useState<{ cardId: string; variant: CardVariant } | null>(null);
   const [missingStandingNoticeOpen, setMissingStandingNoticeOpen] = useState(false);
   const [pendingLightBgCardId, setPendingLightBgCardId] = useState<string | null>(null);
@@ -135,17 +215,9 @@ export function useCardLibraryController({
     }
   }, [manager]);
 
-  const ensureLoaded = useCallback(() => {
-    if (!hasRequestedLoadRef.current) {
-      hasRequestedLoadRef.current = true;
-      setLibraryLoading(true);
-    }
-    void reloadCards("browse");
-  }, [reloadCards]);
-
-  const setMyFilter = useCallback((next: CardCategoryFilterState) => {
+  const setMyFilter = useCallback((next: MyCardFilterState) => {
     setMyFilterState((prev) => {
-      if (prev.sortBy !== next.sortBy || prev.sortDirection !== next.sortDirection) {
+      if (didFilterChange(prev, next)) {
         setMyScrollResetSeq((seq) => seq + 1);
         setMyScrollTop(0);
       }
@@ -153,9 +225,9 @@ export function useCardLibraryController({
     });
   }, []);
 
-  const setOfficialFilter = useCallback((next: CardCategoryFilterState) => {
+  const setOfficialFilter = useCallback((next: OfficialCardFilterState) => {
     setOfficialFilterState((prev) => {
-      if (prev.sortBy !== next.sortBy || prev.sortDirection !== next.sortDirection) {
+      if (didFilterChange(prev, next)) {
         setOfficialScrollResetSeq((seq) => seq + 1);
         setOfficialScrollTop(0);
       }
@@ -163,10 +235,229 @@ export function useCardLibraryController({
     });
   }, []);
 
+  const setIncludeLimitBreak = useCallback((next: boolean) => {
+    setIncludeLimitBreakState((prev) => {
+      if (prev !== next && isStatSort(officialFilter.sortBy)) {
+        setOfficialScrollResetSeq((seq) => seq + 1);
+        setOfficialScrollTop(0);
+      }
+      return next;
+    });
+  }, [officialFilter.sortBy]);
+
   const filteredMyCards = useMemo(
     () => filterAndSortMyCards(cards, myFilter, cardPreferences),
     [cards, myFilter, cardPreferences],
   );
+
+  const filteredOfficialCards = useMemo(
+    () => filterAndSortOfficialCards(officialEntries, officialFilter, includeLimitBreak),
+    [officialEntries, officialFilter, includeLimitBreak],
+  );
+
+  useEffect(() => {
+    if (!officialDownloading) return;
+    return originalLoading.hold("network", {}, { downloadProgress: true }).release;
+  }, [officialDownloading !== null]);
+
+  useEffect(() => () => {
+    officialImportSessionRef.current += 1;
+    officialSavingRef.current = false;
+    officialAbortRef.current?.abort();
+    officialAbortRef.current = null;
+  }, []);
+
+  const abortOfficialDownloadSilently = useCallback(() => {
+    if (officialSavingRef.current || !officialAbortRef.current) return;
+    officialImportSessionRef.current += 1;
+    const controller = officialAbortRef.current;
+    officialAbortRef.current = null;
+    controller.abort();
+    setOfficialDownloading(null);
+  }, []);
+
+  const setCardPagesActive = useCallback((active: boolean) => {
+    const wasActive = inCardPagesRef.current;
+    inCardPagesRef.current = active;
+    if (wasActive && !active) {
+      abortOfficialDownloadSilently();
+      setOfficialConflict(null);
+    }
+  }, [abortOfficialDownloadSilently]);
+
+  const loadOfficialCatalog = useCallback(async () => {
+    if (!isTauri()) return;
+    if (officialCatalogInFlightRef.current) return;
+    officialCatalogInFlightRef.current = true;
+    setOfficialCatalogError(null);
+    setOfficialStaleBanner(null);
+    const cachedBefore = getCachedOfficialMasters();
+    const hasCachedBefore = Object.keys(cachedBefore).length > 0;
+    if (hasCachedBefore) {
+      setOfficialEntries(buildOfficialCardCatalog(cachedBefore).entries);
+      setOfficialCatalogRefreshing(true);
+    } else {
+      setOfficialCatalogLoading(true);
+    }
+    try {
+      const refreshed = await ensureOfficialMusicLibrary(manager);
+      const masters = getCachedOfficialMasters();
+      const masterCount = Object.keys(masters).length;
+      if (masterCount === 0) {
+        throw new Error("no official masters available");
+      }
+      setOfficialEntries(buildOfficialCardCatalog(masters).entries);
+      const isComplete = !refreshed.error && masterCount >= 4;
+      officialCatalogSucceededRef.current = isComplete;
+      setOfficialStaleBanner(isComplete ? null : "部分服务器卡牌目录未能更新，已显示可用数据");
+    } catch {
+      officialCatalogSucceededRef.current = false;
+      if (hasCachedBefore) {
+        setOfficialStaleBanner("未能更新官方卡牌目录，当前显示已缓存的旧目录");
+      } else {
+        setOfficialCatalogError("无法加载官方卡牌目录。\n请检查网络连接后重试。");
+      }
+    } finally {
+      officialCatalogInFlightRef.current = false;
+      setOfficialCatalogLoading(false);
+      setOfficialCatalogRefreshing(false);
+    }
+  }, [manager]);
+
+  const ensureOfficialCatalogLoaded = useCallback(() => {
+    if (!isTauri()) return;
+    if (officialCatalogSucceededRef.current || officialCatalogInFlightRef.current) return;
+    void loadOfficialCatalog();
+  }, [loadOfficialCatalog]);
+
+  const ensureLoaded = useCallback(() => {
+    if (!hasRequestedLoadRef.current) {
+      hasRequestedLoadRef.current = true;
+      setLibraryLoading(true);
+    }
+    void reloadCards("browse");
+    if (category === "official") ensureOfficialCatalogLoaded();
+  }, [category, ensureOfficialCatalogLoaded, reloadCards]);
+
+  const setCategoryWithLoad = useCallback((next: CardPageCategory) => {
+    setCategory(next);
+    if (next === "official") ensureOfficialCatalogLoaded();
+  }, [ensureOfficialCatalogLoaded]);
+
+  const runOfficialImport = useCallback(async (entry: OfficialCardCatalogEntry, cardIdOverride?: string) => {
+    const sessionId = ++officialImportSessionRef.current;
+    const controller = new AbortController();
+    officialAbortRef.current = controller;
+    const isStale = () => officialImportSessionRef.current !== sessionId || controller.signal.aborted;
+    officialSavingRef.current = false;
+    const totalTasks = entry.expectedVariants.length * 3;
+    let done = 0;
+    setOfficialDownloading({ done: 0, total: totalTasks });
+
+    try {
+      const downloadedByVariant: Partial<Record<CardVariant, OfficialCardVariantImages>> = {};
+      let sawCorrupt = false;
+      for (const variant of entry.expectedVariants) {
+        const fetched = await fetchOfficialCardVariantImages(entry, variant, {
+          signal: controller.signal,
+          onSlotDone: () => {
+            if (isStale()) return;
+            done += 1;
+            setOfficialDownloading((prev) => (prev ? { ...prev, done } : null));
+          },
+          onCorrupt: () => {
+            if (!isStale()) sawCorrupt = true;
+          },
+        });
+        if (isStale()) return;
+        downloadedByVariant[variant] = fetched;
+      }
+
+      if (isStale()) return;
+
+      const usable = entry.expectedVariants.filter(
+        (variant) => downloadedByVariant[variant]?.fullArt && downloadedByVariant[variant]?.squareThumb,
+      );
+      if (usable.length === 0) {
+        if (inCardPagesRef.current) {
+          setNotice({
+            tone: "error",
+            message: sawCorrupt
+              ? "从 Bestdori 下载的图片资源无效或已损坏，无法导入。\n请检查网络后重试。"
+              : "无法从 Bestdori 获取该卡牌的有效卡面资源，导入失败。\n请检查网络后重试，或选择其他卡牌。",
+          });
+        }
+        return;
+      }
+
+      if (isStale()) return;
+      officialSavingRef.current = true;
+      setOfficialDownloading((prev) => (prev ? { ...prev, saving: true } : null));
+      const built = await buildManifestFromOfficialEntry(entry, downloadedByVariant, {
+        includeFullLimitBreak: includeLimitBreak,
+        cardIdOverride,
+      });
+      await enqueueWrite(async () => {
+        const saved = await saveCustomCard(manager, built.manifest, built.media, cardPrefsRef.current);
+        commitPrefs(saved.prefs);
+      });
+      if (officialImportSessionRef.current !== sessionId) return;
+      await reloadCards();
+      setPortraitRevision((value) => value + 1);
+      if (inCardPagesRef.current) {
+        setNotice({ tone: "info", message: built.outcome.message });
+      }
+    } catch (cause) {
+      if (isStale() || (cause instanceof DOMException && cause.name === "AbortError")) return;
+      appLog("error", "cards.official.import-failed", { situationId: entry.situationId, cause });
+      if (inCardPagesRef.current) {
+        setNotice({ tone: "error", message: formatCustomCardError(cause, "save_failed").message });
+      }
+    } finally {
+      if (officialImportSessionRef.current === sessionId) {
+        officialSavingRef.current = false;
+        officialAbortRef.current = null;
+        setOfficialDownloading(null);
+      }
+    }
+  }, [commitPrefs, enqueueWrite, includeLimitBreak, manager, reloadCards]);
+
+  const requestImportOfficialCard = useCallback(async (entry: OfficialCardCatalogEntry) => {
+    if (officialDownloading) return;
+    // Re-read library (including unreadable cards) before checking conflicts; abort on read failure.
+    const freshList = await reloadCards("import");
+    if (freshList === null) return;
+    const existing = freshList.cards.find((card) => card.cardId === entry.cardId);
+    if (existing) {
+      setOfficialConflict({ entry, existingName: formatCardDisplayName(existing.manifest) });
+      return;
+    }
+    if (freshList.broken.some((card) => card.cardId === entry.cardId)) {
+      setOfficialConflict({ entry, existingName: "" });
+      return;
+    }
+    void runOfficialImport(entry);
+  }, [officialDownloading, reloadCards, runOfficialImport]);
+
+  const resolveOfficialConflict = useCallback((resolution: CardConflictResolution) => {
+    const current = officialConflict;
+    setOfficialConflict(null);
+    if (!current) return;
+    if (resolution === "overwrite") void runOfficialImport(current.entry);
+    else if (resolution === "save_as_new") void runOfficialImport(current.entry, generateCardId());
+  }, [officialConflict, runOfficialImport]);
+
+  const cancelOfficialDownload = useCallback(() => {
+    if (officialSavingRef.current) return;
+    officialImportSessionRef.current += 1;
+    const controller = officialAbortRef.current;
+    officialAbortRef.current = null;
+    controller?.abort();
+    setOfficialDownloading(null);
+    if (inCardPagesRef.current) {
+      setNotice({ tone: "info", message: "已取消导入" });
+    }
+  }, []);
 
   useEffect(() => {
     if (!editingCard) return;
@@ -187,6 +478,16 @@ export function useCardLibraryController({
     resolver?.({ resolution, applyRemaining });
   }, []);
 
+  const saveCardQueued = useCallback(async (
+    manifest: CustomCardManifest,
+    media: Readonly<Record<string, Uint8Array>>,
+  ): Promise<SaveCustomCardResult> =>
+    enqueueWrite(async () => {
+      const saved = await saveCustomCard(manager, manifest, media, cardPrefsRef.current);
+      commitPrefs(saved.prefs);
+      return saved;
+    }), [commitPrefs, enqueueWrite, manager]);
+
   const replaceLocalImage = useCallback(async (file: File | undefined): Promise<boolean> => {
     if (!file || busy) return false;
     setBusy(true); setError(null);
@@ -195,12 +496,14 @@ export function useCardLibraryController({
       const decoded = await createImageBitmap(file);
       decoded.close();
       const png = await normalizeSourcePng(new Uint8Array(await file.arrayBuffer()), file.name, null);
-      const installed = await manager.setDisplayImage(png);
-      if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
-      if (cardPreferences.displayCardId) {
-        const nextPrefs = await selectDisplayCard(manager, null, cardPreferences);
-        onCardPreferencesChange(nextPrefs);
-      }
+      await enqueueWrite(async () => {
+        const installed = await manager.setDisplayImage(png);
+        if (installed.status === "rejected") throw new ResourceFailureError(installed.failure);
+        if (cardPrefsRef.current.displayCardId) {
+          const nextPrefs = await selectDisplayCard(manager, null, cardPrefsRef.current);
+          commitPrefs(nextPrefs);
+        }
+      });
       setPortraitRevision((value) => value + 1);
       return true;
     } catch (cause) {
@@ -210,7 +513,7 @@ export function useCardLibraryController({
     } finally {
       setBusy(false);
     }
-  }, [busy, cardPreferences, manager, onCardPreferencesChange]);
+  }, [busy, commitPrefs, enqueueWrite, manager]);
 
   const handleImportCardFiles = useCallback(async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0 || busy) return;
@@ -218,13 +521,16 @@ export function useCardLibraryController({
     setBusy(true); setError(null);
     try {
       // Abort import if reading the local library fails, preventing silent overwrite.
-      const currentList = await reloadCards("import");
-      if (currentList === null) return;
+      const freshList = await reloadCards("import");
+      if (freshList === null) return;
+      const knownById = new Map<string, string>();
+      for (const card of freshList.cards) {
+        knownById.set(card.cardId, formatCardDisplayName(card.manifest));
+      }
+      for (const broken of freshList.broken) {
+        if (!knownById.has(broken.cardId)) knownById.set(broken.cardId, "");
+      }
 
-      const knownById = new Map<string, string>([
-        ...currentList.cards.map((item): [string, string] => [item.cardId, formatCardDisplayName(item.manifest)]),
-        ...currentList.broken.map((item): [string, string] => [item.cardId, ""]),
-      ]);
       const candidates: PendingImportCandidate[] = [];
       const failures: BatchImportFailureItem[] = [];
       let singleOuterOutcome: { tone: "info" | "error"; message: string } | null = null;
@@ -270,7 +576,6 @@ export function useCardLibraryController({
       const batchMode = candidates.length > 1;
       const singleCandidate = files.length === 1 && candidates.length === 1 && failures.length === 0;
       let rememberedAction: CardConflictResolution | null = null;
-      let currentPrefs = cardPreferences;
       let imported = 0;
       let skipped = 0;
       let lastImportedName: string | undefined;
@@ -297,8 +602,11 @@ export function useCardLibraryController({
           }
         }
         try {
-          const saved = await saveCustomCard(manager, targetManifest, candidate.media, currentPrefs);
-          currentPrefs = saved.prefs;
+          const saved = await enqueueWrite(async () => {
+            const result = await saveCustomCard(manager, targetManifest, candidate.media, cardPrefsRef.current);
+            commitPrefs(result.prefs);
+            return result;
+          });
           lastImportedName = formatCardDisplayName(saved.card.manifest);
           knownById.set(saved.card.cardId, lastImportedName);
           imported += 1;
@@ -310,7 +618,6 @@ export function useCardLibraryController({
         }
       }
 
-      onCardPreferencesChange(currentPrefs);
       await reloadCards();
       setPortraitRevision((value) => value + 1);
 
@@ -328,7 +635,7 @@ export function useCardLibraryController({
     } finally {
       setBusy(false);
     }
-  }, [askConflict, busy, cardPreferences, manager, onCardPreferencesChange, reloadCards]);
+  }, [askConflict, busy, commitPrefs, enqueueWrite, manager, reloadCards]);
 
   const handleExportCard = useCallback(async (card: StoredCustomCard) => {
     if (busy) return;
@@ -385,7 +692,7 @@ export function useCardLibraryController({
     if (busy) return false;
     setBusy(true); setError(null);
     try {
-      await work();
+      await enqueueWrite(work);
       await reloadCards();
       setPortraitRevision((value) => value + 1);
       return true;
@@ -396,65 +703,66 @@ export function useCardLibraryController({
     } finally {
       setBusy(false);
     }
-  }, [busy, reloadCards]);
+  }, [busy, enqueueWrite, reloadCards]);
 
   const requestSwitchVariant = useCallback((card: StoredCustomCard, variant: CardVariant) => {
     if (variant === card.manifest.activeVariant) return;
     if (!card.manifest.variants[variant]) return;
-    const isDisplay = cardPreferences.displayCardId === card.cardId;
+    const isDisplay = cardPrefsRef.current.displayCardId === card.cardId;
     if (isDisplay && !hasStandingTrim(card.manifest, variant)) {
       setPendingSwitchVariant({ cardId: card.cardId, variant });
       return;
     }
     void runCardAction(async () => {
-      const result = await setCardActiveVariant(manager, card.cardId, variant, cardPreferences);
-      onCardPreferencesChange(result.prefs);
+      const result = await setCardActiveVariant(manager, card.cardId, variant, cardPrefsRef.current);
+      commitPrefs(result.prefs);
     }, "切换特训形态失败");
-  }, [cardPreferences, manager, onCardPreferencesChange, runCardAction]);
+  }, [commitPrefs, manager, runCardAction]);
 
   const confirmSwitchVariant = useCallback(() => {
     const target = pendingSwitchVariant;
     setPendingSwitchVariant(null);
     if (!target) return;
     void runCardAction(async () => {
-      const result = await setCardActiveVariant(manager, target.cardId, target.variant, cardPreferences);
-      onCardPreferencesChange(result.prefs);
+      const result = await setCardActiveVariant(manager, target.cardId, target.variant, cardPrefsRef.current);
+      commitPrefs(result.prefs);
     }, "切换特训形态失败");
-  }, [cardPreferences, manager, onCardPreferencesChange, pendingSwitchVariant, runCardAction]);
+  }, [commitPrefs, manager, pendingSwitchVariant, runCardAction]);
 
   const requestToggleDisplayCard = useCallback((card: StoredCustomCard) => {
-    const isDisplay = cardPreferences.displayCardId === card.cardId;
+    const isDisplay = cardPrefsRef.current.displayCardId === card.cardId;
     if (!isDisplay && !hasStandingTrim(card.manifest, card.manifest.activeVariant)) {
       setMissingStandingNoticeOpen(true);
       return;
     }
     void runCardAction(async () => {
-      const nextPrefs = await selectDisplayCard(manager, isDisplay ? null : card.cardId, cardPreferences);
-      onCardPreferencesChange(nextPrefs);
+      const currentlyDisplay = cardPrefsRef.current.displayCardId === card.cardId;
+      const nextPrefs = await selectDisplayCard(manager, currentlyDisplay ? null : card.cardId, cardPrefsRef.current);
+      commitPrefs(nextPrefs);
     }, "更新展示图片失败");
-  }, [cardPreferences, manager, onCardPreferencesChange, runCardAction]);
+  }, [commitPrefs, manager, runCardAction]);
 
   const requestToggleLightBackgroundCard = useCallback((cardId: string) => {
-    const isLightBg = cardPreferences.lightBackgroundCardId === cardId;
+    const isLightBg = cardPrefsRef.current.lightBackgroundCardId === cardId;
     if (!isLightBg) {
       setPendingLightBgCardId(cardId);
       return;
     }
     void runCardAction(async () => {
-      const nextPrefs = await selectLightBackgroundCard(manager, null, cardPreferences);
-      onCardPreferencesChange(nextPrefs);
+      const nextPrefs = await selectLightBackgroundCard(manager, null, cardPrefsRef.current);
+      commitPrefs(nextPrefs);
     }, "更新轻量背景失败");
-  }, [cardPreferences, manager, onCardPreferencesChange, runCardAction]);
+  }, [commitPrefs, manager, runCardAction]);
 
   const confirmSelectLightBackground = useCallback(() => {
     const cardId = pendingLightBgCardId;
     setPendingLightBgCardId(null);
     if (!cardId) return;
     void runCardAction(async () => {
-      const nextPrefs = await selectLightBackgroundCard(manager, cardId, cardPreferences);
-      onCardPreferencesChange(nextPrefs);
+      const nextPrefs = await selectLightBackgroundCard(manager, cardId, cardPrefsRef.current);
+      commitPrefs(nextPrefs);
     }, "更新轻量背景失败");
-  }, [cardPreferences, manager, onCardPreferencesChange, pendingLightBgCardId, runCardAction]);
+  }, [commitPrefs, manager, pendingLightBgCardId, runCardAction]);
 
   const requestDeleteCard = useCallback((cardId: string) => {
     setDeleteConfirmCardId(cardId);
@@ -465,11 +773,11 @@ export function useCardLibraryController({
     setDeleteConfirmCardId(null);
     if (!cardId) return null;
     const ok = await runCardAction(async () => {
-      const result = await deleteCustomCard(manager, cardId, cardPreferences);
-      onCardPreferencesChange(result.prefs);
+      const result = await deleteCustomCard(manager, cardId, cardPrefsRef.current);
+      commitPrefs(result.prefs);
     }, "删除卡牌失败");
     return ok ? cardId : null;
-  }, [cardPreferences, deleteConfirmCardId, manager, onCardPreferencesChange, runCardAction]);
+  }, [commitPrefs, deleteConfirmCardId, manager, runCardAction]);
 
   const deleteConfirmMessage = useMemo(() => {
     if (!deleteConfirmCardId) return "";
@@ -479,31 +787,33 @@ export function useCardLibraryController({
     );
   }, [cardPreferences.displayCardId, cardPreferences.lightBackgroundCardId, deleteConfirmCardId]);
 
-  const hasAnyModalOpen = filterDialogOpen || editorOpen
-    || conflictPrompt !== null
-    || batchResult !== null
-    || deleteConfirmCardId !== null
-    || pendingSwitchVariant !== null
-    || missingStandingNoticeOpen
-    || pendingLightBgCardId !== null
-    || notice !== null
-    || error !== null;
-
   return {
-    cardPreferences,
-    onCardPreferencesChange,
     busy,
     error,
     notice,
     clearDialog: useCallback(() => { setNotice(null); setError(null); }, []),
-    setNotice,
     portraitRevision,
     libraryLoading,
     cards,
     brokenCards,
     filteredMyCards,
+    officialEntries,
+    filteredOfficialCards,
+    officialCatalogLoading,
+    officialCatalogRefreshing,
+    officialStaleBanner,
+    officialCatalogError,
+    reloadOfficialCatalog: loadOfficialCatalog,
+    officialPreviewVariant,
+    setOfficialPreviewVariant,
+    officialDownloading,
+    cancelOfficialDownload,
+    setCardPagesActive,
+    officialConflict,
+    resolveOfficialConflict,
+    requestImportOfficialCard,
     category,
-    setCategory,
+    setCategory: setCategoryWithLoad,
     myFilter,
     setMyFilter,
     officialFilter,
@@ -526,13 +836,13 @@ export function useCardLibraryController({
     openCreateCard: useCallback(() => { setEditingCard(null); setEditorOpen(true); }, []),
     openEditCard: useCallback((card: StoredCustomCard) => { setEditingCard(card); setEditorOpen(true); }, []),
     closeEditor: useCallback(() => { setEditorOpen(false); setEditingCard(null); }, []),
-    handleEditorSaved: useCallback((_saved: StoredCustomCard, nextPrefs: CardSelectionPreferences) => {
-      onCardPreferencesChange(nextPrefs);
+    saveCardQueued,
+    handleEditorSaved: useCallback(() => {
       setEditorOpen(false);
       setEditingCard(null);
       void reloadCards();
       setPortraitRevision((value) => value + 1);
-    }, [onCardPreferencesChange, reloadCards]),
+    }, [reloadCards]),
     conflictPrompt,
     resolveConflict,
     batchResult,
@@ -560,9 +870,7 @@ export function useCardLibraryController({
     deleteConfirmMessage,
     confirmDeleteCard,
     cancelDeleteCard: useCallback(() => setDeleteConfirmCardId(null), []),
-    reloadCards,
     ensureLoaded,
-    hasAnyModalOpen,
   };
 }
 
